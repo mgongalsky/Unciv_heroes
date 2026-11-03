@@ -75,8 +75,8 @@ data class CompatibilityVersion(
 
 class GameInfo : IsPartOfGameInfoSerialization, HasGameInfoSerializationVersion, Json.Serializable {
     companion object {
-        /** Формат 6 добавляет сценарные условия и сохраняемый результат победы, неизвестные старым версиям. */
-        const val CURRENT_COMPATIBILITY_NUMBER = 6
+        /** Формат 8 добавляет авторский сюжет и прогресс партии с очередью незавершённых последствий. */
+        const val CURRENT_COMPATIBILITY_NUMBER = 8
 
         val CURRENT_COMPATIBILITY_VERSION = CompatibilityVersion(CURRENT_COMPATIBILITY_NUMBER, UncivGame.VERSION)
 
@@ -235,7 +235,7 @@ class GameInfo : IsPartOfGameInfoSerialization, HasGameInfoSerializationVersion,
         }
     }
 
-    /** Копирует мир и результат партии; gameParameters сохраняет прежний контракт общей ссылки. */
+    /** Копирует мир, результат партии и сюжетный прогресс; gameParameters сохраняет прежний контракт общей ссылки. */
     fun clone(): GameInfo {
         val toReturn = GameInfo()
         toReturn.tileMap = tileMap.clone()
@@ -260,6 +260,9 @@ class GameInfo : IsPartOfGameInfoSerialization, HasGameInfoSerializationVersion,
         toReturn.victoryWinner = victoryWinner
         toReturn.victoryType = victoryType
         toReturn.scenarioVictoryParticipants.putAll(scenarioVictoryParticipants)
+        toReturn.storyProgress = storyProgress.deepCopy()
+        toReturn.storyPendingAttack = storyPendingAttack?.copy()
+        toReturn.storyAttackCancelled = storyAttackCancelled
         return toReturn
     }
 
@@ -360,8 +363,9 @@ class GameInfo : IsPartOfGameInfoSerialization, HasGameInfoSerializationVersion,
     //endregion
     //region State changing functions
 
-    /** Выполняет цепочку ходов до человека либо сохраняемого результата победы. */
+    /** Выполняет цепочку ходов до человека либо сохраняемого результата победы; сюжетная очередь удерживает текущий ход. */
     fun nextTurn() {
+        if (com.unciv.logic.story.StoryRuntime.isBlocked(this)) return
         if (shouldStopForVictory) {
             simulateUntilWin = false
             return
@@ -380,8 +384,7 @@ class GameInfo : IsPartOfGameInfoSerialization, HasGameInfoSerializationVersion,
                 turns++
                 for (city in getCities().filter { it.state.ownership == CityOwnership.Neutral }) city.completeNeutralRound()
                 if (UncivGame.Current.simulateUntilTurnForDebug != 0) debug(
-                    "Starting simulation of turn %s",
-                    turns
+                    "Starting simulation of turn %s", turns
                 )
             }
             thisPlayer = civilizations[currentPlayerIndex]
@@ -399,7 +402,6 @@ class GameInfo : IsPartOfGameInfoSerialization, HasGameInfoSerializationVersion,
                 NextTurnAutomation.automateCivMoves(thisPlayer)
                 thisPlayer.victoryManager.hasWon()
                 if (shouldStopForVictory) {
-                    // Сохраняем точную границу остановки без endTurn и повторного startTurn.
                     currentPlayer = thisPlayer.civName
                     currentPlayerCiv = thisPlayer
                     currentTurnStartTime = System.currentTimeMillis()
@@ -416,6 +418,8 @@ class GameInfo : IsPartOfGameInfoSerialization, HasGameInfoSerializationVersion,
         currentPlayer = thisPlayer.civName
         currentPlayerCiv = getCivilization(currentPlayer)
         thisPlayer.startTurn()
+        // Чужое человеческое вступление не блокирует предыдущего игрока; очередь создаётся на своём ходу.
+        com.unciv.logic.story.StoryRuntime.startParticipant(this, currentPlayer)
         if (currentPlayerCiv.isSpectator()) currentPlayerCiv.popupAlerts.clear()
         if (turns % 10 == 0)
             UncivGame.Current.musicController.chooseTrack(
@@ -733,6 +737,15 @@ class GameInfo : IsPartOfGameInfoSerialization, HasGameInfoSerializationVersion,
     /** Автоматизация останавливается на результате; явное продолжение разрешает её вне симуляции до победы. */
     val shouldStopForVictory: Boolean
         get() = victoryWinner.isNotEmpty() && (!oneMoreTurnMode || simulateUntilWin)
+
+    /** Прогресс сюжета принадлежит партии: флаги, выполненные триггеры и незавершённая очередь сохраняются вместе с миром. */
+    var storyProgress = com.unciv.pure.domain.story.StoryProgress()
+
+    /** Контекст атаки, ожидающей сюжетного решения; хранит значения вместо callback или боевых объектов. */
+    var storyPendingAttack: com.unciv.pure.domain.story.StoryEvent? = null
+
+    /** Решение отменить текущую отложенную атаку сохраняется до обработки её продолжения. */
+    var storyAttackCancelled = false
 }
 
 /**

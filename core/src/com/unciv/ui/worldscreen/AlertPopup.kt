@@ -42,6 +42,8 @@ import java.util.*
  * @see AlertType
  */
 class AlertPopup(val worldScreen: WorldScreen, val popupAlert: PopupAlert): Popup(worldScreen) {
+    private val royalContentWidth: Float = configureRoyalTextAlert()
+
 
     private fun getCloseButton(text: String, key: Char = Char.MIN_VALUE, action: (() -> Unit)? = null): TextButton {
         // Popup.addCloseButton is close but AlertPopup needs the flexibility to add these inside a wrapper
@@ -61,7 +63,9 @@ class AlertPopup(val worldScreen: WorldScreen, val popupAlert: PopupAlert): Popu
     }
 
     fun addLeaderName(civInfo: CivilizationInfo) {
-        add(LeaderIntroTable(civInfo))
+        add(LeaderIntroTable(civInfo, parchmentWidth = royalContentWidth)).apply {
+            if (royalContentWidth > 0f) width(royalContentWidth)
+        }
         addSeparator()
     }
 
@@ -191,45 +195,61 @@ class AlertPopup(val worldScreen: WorldScreen, val popupAlert: PopupAlert): Popu
             }
             AlertType.WonderBuilt -> {
                 val wonder = worldScreen.gameInfo.ruleSet.buildings[popupAlert.value]!!
-                addGoodSizedLabel(wonder.name)
-                addSeparator()
-                if(ImageGetter.wonderImageExists(wonder.name)) {    // Wonder Graphic exists
-                    if(worldScreen.stage.height * 3 > worldScreen.stage.width * 4) {    // Portrait
-                        add(ImageGetter.getWonderImage(wonder.name))
-                            .width(worldScreen.stage.width / 1.5f)
-                            .height(worldScreen.stage.width / 3)
-                            .row()
+                if (royalContentWidth > 0f) {
+                    val hasImage = ImageGetter.wonderImageExists(wonder.name)
+                    val illustration = if (hasImage) ImageGetter.getWonderImage(wonder.name)
+                        else ImageGetter.getPortraitImage(wonder.name, 100f)
+                    addRoyalDiscoveryContent(
+                        wonder.name, wonder.quote, wonder.getShortDescription(), illustration, hasImage
+                    )
+                } else {
+                    addGoodSizedLabel(wonder.name)
+                    addSeparator()
+                    if(ImageGetter.wonderImageExists(wonder.name)) {    // Wonder Graphic exists
+                        if(worldScreen.stage.height * 3 > worldScreen.stage.width * 4) {    // Portrait
+                            add(ImageGetter.getWonderImage(wonder.name))
+                                .width(worldScreen.stage.width / 1.5f)
+                                .height(worldScreen.stage.width / 3)
+                                .row()
+                        }
+                        else {  // Landscape (or squareish)
+                            add(ImageGetter.getWonderImage(wonder.name))
+                                .width(worldScreen.stage.width / 2.5f)
+                                .height(worldScreen.stage.width / 5)
+                                .row()
+                        }
+                    } else {    // Fallback
+                        add(ImageGetter.getPortraitImage(wonder.name, 100f)).pad(20f).row()
                     }
-                    else {  // Landscape (or squareish)
-                        add(ImageGetter.getWonderImage(wonder.name))
-                            .width(worldScreen.stage.width / 2.5f)
-                            .height(worldScreen.stage.width / 5)
-                            .row()
-                    }
-                } else {    // Fallback
-                    add(ImageGetter.getPortraitImage(wonder.name, 100f)).pad(20f).row()
-                }
 
-                val centerTable = Table()
-                centerTable.add(wonder.quote.toLabel().apply { wrap = true }).width(worldScreen.stage.width / 3).pad(10f)
-                centerTable.add(wonder.getShortDescription()
-                        .toLabel().apply { wrap = true }).width(worldScreen.stage.width / 3).pad(10f)
-                add(centerTable).row()
-                add(getCloseButton(Constants.close))
+                    val centerTable = Table()
+                    centerTable.add(wonder.quote.toLabel().apply { wrap = true }).width(worldScreen.stage.width / 3).pad(10f)
+                    centerTable.add(wonder.getShortDescription()
+                            .toLabel().apply { wrap = true }).width(worldScreen.stage.width / 3).pad(10f)
+                    add(centerTable).row()
+                    add(getCloseButton(Constants.close))
+                }
                 UncivGame.Current.musicController.chooseTrack(wonder.name, MusicMood.Wonder, MusicTrackChooserFlags.setSpecific)
             }
             AlertType.TechResearched -> {
                 val gameBasics = worldScreen.gameInfo.ruleSet
                 val tech = gameBasics.technologies[popupAlert.value]!!
-                addGoodSizedLabel(tech.name)
-                addSeparator()
-                val centerTable = Table()
-                centerTable.add(tech.quote.toLabel().apply { wrap = true }).width(worldScreen.stage.width / 3)
-                centerTable.add(ImageGetter.getTechIconGroup(tech.name, 100f)).pad(20f)
-                val descriptionScroll = ScrollPane(tech.getDescription(gameBasics).toLabel().apply { wrap = true })
-                centerTable.add(descriptionScroll).width(worldScreen.stage.width / 3).maxHeight(worldScreen.stage.height / 2)
-                add(centerTable).row()
-                add(getCloseButton(Constants.close))
+                if (royalContentWidth > 0f) {
+                    addRoyalDiscoveryContent(
+                        tech.name, tech.quote, tech.getDescription(gameBasics),
+                        ImageGetter.getTechIconGroup(tech.name, 100f), false
+                    )
+                } else {
+                    addGoodSizedLabel(tech.name)
+                    addSeparator()
+                    val centerTable = Table()
+                    centerTable.add(tech.quote.toLabel().apply { wrap = true }).width(worldScreen.stage.width / 3)
+                    centerTable.add(ImageGetter.getTechIconGroup(tech.name, 100f)).pad(20f)
+                    val descriptionScroll = ScrollPane(tech.getDescription(gameBasics).toLabel().apply { wrap = true })
+                    centerTable.add(descriptionScroll).width(worldScreen.stage.width / 3).maxHeight(worldScreen.stage.height / 2)
+                    add(centerTable).row()
+                    add(getCloseButton(Constants.close))
+                }
                 UncivGame.Current.musicController.chooseTrack(tech.name, MusicMood.Researched, MusicTrackChooserFlags.setSpecific)
             }
             AlertType.GoldenAge -> {
@@ -313,6 +333,64 @@ class AlertPopup(val worldScreen: WorldScreen, val popupAlert: PopupAlert): Popu
                 }).row()
             }
             AlertType.RecapturedCivilian -> addRecapturedCivilianTable()
+        }
+    }
+
+    private fun configureRoyalTextAlert(): Float {
+        if (worldScreen.game.settings.skin != "Minimal") return 0f
+        innerTable.background =
+                com.unciv.ui.utils.RoyalPanelDrawable(com.unciv.ui.utils.BaseScreen.skin)
+        innerTable.pad(52f).padTop(58f)
+        val scroll = children.filterIsInstance<ScrollPane>().single()
+        val style = scroll.style
+        val chrome = innerTable.padLeft + innerTable.padRight + 10f +
+                maxOf(style.vScroll?.minWidth ?: 0f, style.vScrollKnob?.minWidth ?: 0f) +
+                (style.background?.leftWidth ?: 0f) + (style.background?.rightWidth ?: 0f)
+        val contentWidth = minOf(700f, stageToShowOn.width - 24f - chrome).coerceAtLeast(1f)
+        getCell(scroll).width(contentWidth + chrome)
+            .maxHeight((stageToShowOn.height - 24f).coerceAtLeast(1f))
+        return contentWidth
+    }
+
+    init {
+        if (royalContentWidth > 0f) {
+            fun configureButton(table: Table, button: TextButton) {
+                button.label.wrap = true
+                button.labelCell.width(
+                    (royalContentWidth - button.padLeft - button.padRight - 20f).coerceAtLeast(1f)
+                ).pad(10f)
+                table.getCell(button).width(royalContentWidth).minHeight(48f).fillX()
+            }
+            for (actor in innerTable.children) {
+                when (actor) {
+                    is com.badlogic.gdx.scenes.scene2d.ui.Label -> {
+                        actor.color = com.badlogic.gdx.graphics.Color.valueOf("453925")
+                        actor.wrap = true
+                        innerTable.getCell(actor).width(royalContentWidth)
+                    }
+
+                    is TextButton -> configureButton(innerTable, actor)
+                    is Table -> {
+                        if (popupAlert.type in setOf(
+                                    AlertType.WarDeclaration,
+                                    AlertType.BorderConflict,
+                                    AlertType.RecapturedCivilian
+                                ) && actor.children.size > 0 && actor.children.all { it is TextButton }
+                        ) {
+                            val buttons = actor.children.filterIsInstance<TextButton>()
+                            actor.clearChildren()
+                            actor.defaults().pad(0f)
+                            actor.name = "alertResponses"
+                            for (button in buttons) {
+                                actor.add(button).padBottom(10f)
+                                configureButton(actor, button)
+                                actor.row()
+                            }
+                            innerTable.getCell(actor).width(royalContentWidth)
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -429,5 +507,43 @@ class AlertPopup(val worldScreen: WorldScreen, val popupAlert: PopupAlert): Popu
     override fun close() {
         worldScreen.viewingCiv.popupAlerts.remove(popupAlert)
         super.close()
+    }
+    private fun addRoyalDiscoveryContent(
+        title: String,
+        quote: String,
+        description: String,
+        illustration: com.badlogic.gdx.scenes.scene2d.Actor,
+        wideIllustration: Boolean
+    ) {
+        addGoodSizedLabel(title).row()
+        addSeparator()
+        illustration.name = "alertDiscoveryIllustration"
+        (illustration as? com.badlogic.gdx.scenes.scene2d.ui.Image)
+            ?.setScaling(com.badlogic.gdx.utils.Scaling.fit)
+        val imageWidth = if (wideIllustration) royalContentWidth else minOf(100f, royalContentWidth)
+        val imageHeight = if (wideIllustration) imageWidth / 2f else imageWidth
+        add(illustration).size(imageWidth, imageHeight).padTop(10f).padBottom(10f).row()
+        val stacked = royalContentWidth < 500f
+        val columnWidth = if (stacked) royalContentWidth else (royalContentWidth - 20f) / 2f
+        fun paragraph(text: String, actorName: String) = text.toLabel(
+            fontColor = com.badlogic.gdx.graphics.Color.valueOf("453925")
+        ).apply {
+            name = actorName
+            wrap = true
+            setAlignment(com.badlogic.gdx.utils.Align.left)
+        }
+
+        val content = Table().apply { name = "alertDiscoveryText" }
+        val quoteLabel = paragraph(quote, "alertDiscoveryQuote")
+        val descriptionLabel = paragraph(description, "alertDiscoveryDescription")
+        if (stacked) {
+            content.add(quoteLabel).width(columnWidth).top().padBottom(15f).row()
+            content.add(descriptionLabel).width(columnWidth).top().row()
+        } else {
+            content.add(quoteLabel).width(columnWidth).top().padRight(20f)
+            content.add(descriptionLabel).width(columnWidth).top().row()
+        }
+        add(content).width(royalContentWidth).row()
+        add(getCloseButton(Constants.close)).row()
     }
 }

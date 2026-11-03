@@ -69,14 +69,15 @@ class ExpanderTab(
         headerIcon.setSize(arrowSize, arrowSize)
         headerIcon.setOrigin(Align.center)
         headerIcon.rotation = 180f
-        headerIcon.color = arrowColor
+        headerIcon.color = if (UncivGame.Current.settings.skin == "Minimal") Color.valueOf("453925") else arrowColor
         header.background(
             BaseScreen.skinStrings.getUiBackground(
                 "General/ExpanderTab",
-                tintColor = BaseScreen.skinStrings.skinConfig.baseColor
+                tintColor = if (UncivGame.Current.settings.skin == "Minimal") Color.valueOf("D7C89F") else BaseScreen.skinStrings.skinConfig.baseColor
             )
         )
         if (icon != null) header.add(icon)
+        if (UncivGame.Current.settings.skin == "Minimal") RoyalUi.applyPaperText(headerLabel)
         header.add(headerLabel)
         header.add(headerIcon).size(arrowSize).align(Align.center)
         header.touchable= Touchable.enabled
@@ -130,5 +131,29 @@ class ExpanderTab(
     /** Change header label text after initialization */
     fun setText(text: String) {
         headerLabel.setText(text)
+    }
+
+    /** Applies local header colors and wraps its title within the supplied total width. */
+    fun setHeaderAppearance(
+        background: com.badlogic.gdx.scenes.scene2d.utils.Drawable,
+        textColor: Color,
+        width: Float
+    ) {
+        header.background = background
+        headerLabel.style =
+            com.badlogic.gdx.scenes.scene2d.ui.Label.LabelStyle(headerLabel.style).apply {
+                fontColor = textColor.cpy()
+            }
+        headerIcon.color = textColor
+        headerLabel.setWrap(true)
+        val labelCell = header.getCell(headerLabel)
+        var reservedWidth = header.padLeft + header.padRight
+        for (cell in header.cells) {
+            reservedWidth += cell.padLeft + cell.padRight
+            if (cell.actor !== headerLabel) reservedWidth += cell.prefWidth
+        }
+        labelCell.width((width - reservedWidth).coerceAtLeast(1f)).growX()
+        getCell(header).width(width)
+        invalidateHierarchy()
     }
 }

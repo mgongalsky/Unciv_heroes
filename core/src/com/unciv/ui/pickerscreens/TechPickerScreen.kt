@@ -65,55 +65,62 @@ class TechPickerScreen(
     init {
         setDefaultCloseAction()
         scrollPane.setOverscroll(false, false)
-
         descriptionLabel.onClick {
             if (selectedTech != null)
-                game.pushScreen(CivilopediaScreen(civInfo.gameInfo.ruleSet, CivilopediaCategories.Technology, selectedTech!!.name))
+                game.pushScreen(
+                    CivilopediaScreen(
+                        civInfo.gameInfo.ruleSet,
+                        CivilopediaCategories.Technology, selectedTech!!.name
+                    )
+                )
         }
-
         tempTechsToResearch = ArrayList(civTech.techsToResearch)
-
         createTechTable()
         setButtonsInfo()
         topTable.add(techTable)
-        techTable.background = skinStrings.getUiBackground("TechPickerScreen/Background", tintColor = skinStrings.skinConfig.clearColor)
-        pickerPane.bottomTable.background = skinStrings.getUiBackground("TechPickerScreen/BottomTable", tintColor = skinStrings.skinConfig.clearColor)
-
+        val royal = game.settings.skin == "Minimal"
+        val panelColor = if (royal) Color.valueOf("EADFBD") else skinStrings.skinConfig.clearColor
+        techTable.background =
+                skinStrings.getUiBackground("TechPickerScreen/Background", tintColor = panelColor)
+        pickerPane.bottomTable.background =
+                skinStrings.getUiBackground("TechPickerScreen/BottomTable", tintColor = panelColor)
+        if (royal) {
+            pickerPane.enableAdaptiveActions()
+            topTable.background = skinStrings.getUiBackground(
+                "TechPickerScreen/Background",
+                tintColor = panelColor
+            )
+            // Стиль копируется, чтобы цвет описания не менял остальные Label приложения.
+            descriptionLabel.style = Label.LabelStyle(descriptionLabel.style).apply {
+                fontColor = Color.valueOf("453925")
+            }
+            descriptionLabel.color = Color.WHITE
+        }
         rightSideButton.setText("Pick a tech".tr())
         rightSideButton.onClick(UncivSound.Paper) {
             if (freeTechPick) {
                 val freeTech = selectedTech!!.name
-                // More evil people fast-clicking to cheat - #4977
+                // Повторное быстрое нажатие не должно выдавать уже недоступную технологию.
                 if (!researchableTechs.contains(freeTech)) return@onClick
                 civTech.getFreeTechnology(selectedTech!!.name)
-            }
-            else civTech.techsToResearch = tempTechsToResearch
-
+            } else civTech.techsToResearch = tempTechsToResearch
             game.settings.addCompletedTutorialTask("Pick technology")
-
             game.popScreen()
         }
-
-        // per default show current/recent technology,
-        // and possibly select it to show description,
-        // which is very helpful when just discovered and clicking the notification
         val tech = centerOnTech ?: civInfo.tech.currentTechnology()
         if (tech != null) {
-            // select only if there it doesn't mess up tempTechsToResearch
             if (civInfo.tech.isResearched(tech.name) || civInfo.tech.techsToResearch.size <= 1)
                 selectTechnology(tech, true)
             else centerOnTechnology(tech)
         } else {
-            // center on any possible technology which is ready for the research right now
             val firstAvailable = researchableTechs.firstOrNull()
             val firstAvailableTech = civInfo.gameInfo.ruleSet.technologies[firstAvailable]
-            if (firstAvailableTech != null)
-                centerOnTechnology(firstAvailableTech)
+            if (firstAvailableTech != null) centerOnTechnology(firstAvailableTech)
         }
     }
 
     private fun createTechTable() {
-
+        val royal = game.settings.skin == "Minimal"
         for (label in eraLabels) label.remove()
         eraLabels.clear()
 
@@ -121,60 +128,60 @@ class TechPickerScreen(
         if (allTechs.isEmpty()) return
         val columns = allTechs.maxOf { it.column!!.columnNumber } + 1
         val rows = allTechs.maxOf { it.row } + 1
-        val techMatrix = Array<Array<Technology?>>(columns) { arrayOfNulls(rows) } // Divided into columns, then rows
-
-        for (technology in allTechs) {
+        val techMatrix = Array<Array<Technology?>>(columns) { arrayOfNulls(rows) }
+        for (technology in allTechs)
             techMatrix[technology.column!!.columnNumber][technology.row - 1] = technology
-        }
 
         val erasNamesToColumns = LinkedHashMap<String, ArrayList<Int>>()
         for (tech in allTechs) {
             val era = tech.era()
             if (!erasNamesToColumns.containsKey(era)) erasNamesToColumns[era] = ArrayList()
             val columnNumber = tech.column!!.columnNumber
-            if (!erasNamesToColumns[era]!!.contains(columnNumber)) erasNamesToColumns[era]!!.add(columnNumber)
+            if (!erasNamesToColumns[era]!!.contains(columnNumber))
+                erasNamesToColumns[era]!!.add(columnNumber)
         }
         for ((era, eraColumns) in erasNamesToColumns) {
-            val columnSpan = eraColumns.size
-            val color = when {
+            val pastEra = civInfo.gameInfo.ruleSet.eras[era]!!.eraNumber < civTech.era.eraNumber
+            val color = if (royal) when {
+                civTech.era.name == era -> Color.valueOf("B8C997")
+                pastEra -> Color.valueOf("D8BD72")
+                else -> Color.valueOf("EADFBD")
+            } else when {
                 civTech.era.name == era -> queuedTechColor
-                civInfo.gameInfo.ruleSet.eras[era]!!.eraNumber < civTech.era.eraNumber -> colorFromRGB(255, 175, 0)
+                pastEra -> colorFromRGB(255, 175, 0)
                 else -> Color.BLACK
             }
-
-            val table1 = Table().pad(1f)
-            val table2 = Table()
-
-            table1.background = skinStrings.getUiBackground("General/Border", tintColor = Color.WHITE)
-            table2.background = skinStrings.getUiBackground("General/Border", tintColor = color)
-
+            val border = Table().pad(1f)
+            val heading = Table()
+            border.background = skinStrings.getUiBackground(
+                "General/Border",
+                tintColor = if (royal) Color.valueOf("8D7546") else Color.WHITE
+            )
+            heading.background = skinStrings.getUiBackground("General/Border", tintColor = color)
             val label = era.toLabel().apply {
                 setAlignment(Align.center)
-                if (civInfo.gameInfo.ruleSet.eras[era]!!.eraNumber < civTech.era.eraNumber)
-                    this.color = colorFromRGB(120, 46, 16) }
-
+                if (royal) this.color = Color.valueOf("453925")
+                else if (pastEra) this.color = colorFromRGB(120, 46, 16)
+            }
             eraLabels.add(label)
-
-            table2.add(label).growX()
-            table1.add(table2).growX()
-
-            techTable.add(table1).fill().colspan(columnSpan)
+            heading.add(label).growX()
+            border.add(heading).growX()
+            techTable.add(border).fill().colspan(eraColumns.size)
         }
 
         for (rowIndex in 0 until rows) {
-
             techTable.row()
-
             for (columnIndex in techMatrix.indices) {
                 val tech = techMatrix[columnIndex][rowIndex]
-
                 val table = Table().pad(2f).padRight(60f).padLeft(20f)
-                if (rowIndex == 0)
-                    table.padTop(7f)
-
+                if (rowIndex == 0) table.padTop(7f)
                 if (erasNamesToColumns[civTech.era.name]!!.contains(columnIndex))
-                    table.background = skinStrings.getUiBackground("TechPickerScreen/Background", tintColor = queuedTechColor.darken(0.5f))
-
+                    table.background = skinStrings.getUiBackground(
+                        "TechPickerScreen/Background",
+                        tintColor = if (royal) Color.valueOf("D5D7B5") else queuedTechColor.darken(
+                            0.5f
+                        )
+                    )
                 if (tech == null) {
                     techTable.add(table).fill()
                 } else {
@@ -189,45 +196,70 @@ class TechPickerScreen(
     }
 
     private fun setButtonsInfo() {
+        val royal = game.settings.skin == "Minimal"
         for (techName in techNameToButton.keys) {
             val techButton = techNameToButton[techName]!!
-            techButton.setButtonColor(when {
-                civTech.isResearched(techName) && techName != Constants.futureTech -> researchedTechColor
-                // if we're here to pick a free tech, show the current tech like the rest of the researchables so it'll be obvious what we can pick
-                tempTechsToResearch.firstOrNull() == techName && !freeTechPick -> currentTechColor
-                researchableTechs.contains(techName) -> researchableTechColor
-                tempTechsToResearch.contains(techName) -> queuedTechColor
-                else -> Color.BLACK
-            })
+            val researched = civTech.isResearched(techName) && techName != Constants.futureTech
+            if (royal) {
+                // Цвет принадлежит фону карточки: значки и дочерние подписи не тонируются целиком.
+                val backgroundColor = when {
+                    researched -> Color.valueOf("D8BD72")
+                    tempTechsToResearch.firstOrNull() == techName && !freeTechPick -> Color.valueOf(
+                        "9BC6D1"
+                    )
 
-            if (civTech.isResearched(techName) && techName != Constants.futureTech) {
-                techButton.text.color = colorFromRGB(154, 98, 16)
-                techButton.color = researchedTechColor.cpy().darken(0.5f)
-            }
-
-            if (techName == selectedTech?.name && civTech.isResearched(techName)) {
-                techButton.setButtonColor(colorFromRGB(230, 220, 114))
+                    researchableTechs.contains(techName) -> Color.valueOf("B8C997")
+                    tempTechsToResearch.contains(techName) -> Color.valueOf("A6BDB2")
+                    else -> Color.valueOf("C9C1AC")
+                }
+                techButton.color = Color.WHITE
+                techButton.text.color = Color.valueOf("453925")
+                techButton.turns.color = Color.valueOf("453925")
+                techButton.setButtonColor(
+                    if (techName == selectedTech?.name && civTech.isResearched(techName))
+                        Color.valueOf("F0DCA0")
+                    else backgroundColor
+                )
+            } else {
+                techButton.setButtonColor(
+                    when {
+                        researched -> researchedTechColor
+                        tempTechsToResearch.firstOrNull() == techName && !freeTechPick -> currentTechColor
+                        researchableTechs.contains(techName) -> researchableTechColor
+                        tempTechsToResearch.contains(techName) -> queuedTechColor
+                        else -> Color.BLACK
+                    }
+                )
+                if (researched) {
+                    techButton.text.color = colorFromRGB(154, 98, 16)
+                    techButton.color = researchedTechColor.cpy().darken(0.5f)
+                }
+                if (techName == selectedTech?.name && civTech.isResearched(techName)) {
+                    techButton.setButtonColor(colorFromRGB(230, 220, 114))
+                }
             }
 
             techButton.orderIndicator?.remove()
             if (tempTechsToResearch.contains(techName) && tempTechsToResearch.size > 1) {
                 techButton.addOrderIndicator(tempTechsToResearch.indexOf(techName) + 1)
             }
-
-            if (!civTech.isResearched(techName) || techName == Constants.futureTech) {
+            if (!researched) {
                 techButton.turns.setText(turnsToTech[techName] + "${Fonts.turn}".tr())
+            } else if (royal) {
+                techButton.turns.setText("")
             }
-
             techButton.text.setText(techName.tr())
         }
-
         addConnectingLines()
     }
 
     private fun addConnectingLines() {
-        techTable.pack() // required for the table to have the button positions set, so topTable.stageToLocalCoordinates will be correct
+        val royal = game.settings.skin == "Minimal"
+        val normalLineColor = if (royal) Color.valueOf("796747") else Color.WHITE
+        val availableLineColor = if (royal) Color.valueOf("47633A") else researchableTechColor
+        val queuedLineColor = if (royal) Color.valueOf("356575") else currentTechColor
+        techTable.pack()
         scrollPane.updateVisualScroll()
-
         for (line in lines) line.remove()
         lines.clear()
 
@@ -235,8 +267,15 @@ class TechPickerScreen(
             val coords = Vector2(0f, 0f)
             eraLabel.localToStageCoordinates(coords)
             techTable.stageToLocalCoordinates(coords)
-            val line = ImageGetter.getLine(coords.x-1f, coords.y, coords.x-1f, coords.y - 1000f, 1f)
-            line.color = Color.GRAY.apply { a = 0.6f }
+            val line = ImageGetter.getLine(
+                coords.x - 1f,
+                coords.y,
+                coords.x - 1f,
+                coords.y - 1000f,
+                1f
+            )
+            line.color =
+                    (if (royal) Color.valueOf("8D7546") else Color.GRAY.cpy()).apply { a = 0.6f }
             line.toBack()
             techTable.addActor(line)
             lines.add(line)
@@ -244,44 +283,44 @@ class TechPickerScreen(
 
         for (tech in civInfo.gameInfo.ruleSet.technologies.values) {
             if (!techNameToButton.containsKey(tech.name)) {
-                ToastPopup("Tech ${tech.name} appears to be missing - perhaps two techs have the same row & column", this)
+                ToastPopup(
+                    "Tech ${tech.name} appears to be missing - perhaps two techs have the same row & column",
+                    this
+                )
                 continue
             }
             val techButton = techNameToButton[tech.name]!!
             for (prerequisite in tech.prerequisites) {
                 if (!techNameToButton.containsKey(prerequisite)) {
-                    ToastPopup("Tech $prerequisite. prerequisite of ${tech.name}, appears to be missing - perhaps two techs have the same row & column", this)
+                    ToastPopup(
+                        "Tech $prerequisite. prerequisite of ${tech.name}, appears to be missing - perhaps two techs have the same row & column",
+                        this
+                    )
                     continue
                 }
                 val prerequisiteButton = techNameToButton[prerequisite]!!
                 val techButtonCoords = Vector2(0f, techButton.height / 2)
                 techButton.localToStageCoordinates(techButtonCoords)
                 techTable.stageToLocalCoordinates(techButtonCoords)
-
-                val prerequisiteCoords = Vector2(prerequisiteButton.width, prerequisiteButton.height / 2)
+                val prerequisiteCoords =
+                        Vector2(prerequisiteButton.width, prerequisiteButton.height / 2)
                 prerequisiteButton.localToStageCoordinates(prerequisiteCoords)
                 techTable.stageToLocalCoordinates(prerequisiteCoords)
-
                 val lineColor = when {
-                    civTech.isResearched(tech.name) && !tech.isContinuallyResearchable() -> Color.WHITE
-                    civTech.isResearched(prerequisite) -> researchableTechColor
-                    tempTechsToResearch.contains(tech.name) -> currentTechColor
-                    else -> Color.WHITE
+                    civTech.isResearched(tech.name) && !tech.isContinuallyResearchable() -> normalLineColor
+                    civTech.isResearched(prerequisite) -> availableLineColor
+                    tempTechsToResearch.contains(tech.name) -> queuedLineColor
+                    else -> normalLineColor
                 }
-
                 val lineSize = when {
                     tempTechsToResearch.contains(tech.name) && !civTech.isResearched(prerequisite) -> 4f
                     else -> 2f
                 }
-
                 if (techButtonCoords.y != prerequisiteCoords.y) {
-
                     val r = 6f
-
                     val deltaX = techButtonCoords.x - prerequisiteCoords.x
                     val deltaY = techButtonCoords.y - prerequisiteCoords.y
                     val halfLength = deltaX / 2f
-
                     val line = ImageGetter.getWhiteDot().apply {
                         width = halfLength - r
                         height = lineSize
@@ -296,51 +335,41 @@ class TechPickerScreen(
                     }
                     val line2 = ImageGetter.getWhiteDot().apply {
                         width = lineSize
-                        height = abs(deltaY) - 2*r
+                        height = abs(deltaY) - 2 * r
                         x = techButtonCoords.x - halfLength - width / 2
                         y = techButtonCoords.y + (if (deltaY > 0f) -height - r else r + width / 2)
                     }
-
-                    var line3: Image?
-                    var line4: Image?
-
+                    val line3: Image
+                    val line4: Image
                     if (deltaY < 0) {
-                        line3 = ImageGetter.getLine(line2.x, line2.y + line2.height,
-                            line.x + line.width, line.y+lineSize/2, lineSize)
-                        line4 = ImageGetter.getLine(line2.x, line2.y, line1.x, line1.y+lineSize/2, lineSize)
+                        line3 = ImageGetter.getLine(
+                            line2.x, line2.y + line2.height,
+                            line.x + line.width, line.y + lineSize / 2, lineSize
+                        )
+                        line4 = ImageGetter.getLine(
+                            line2.x,
+                            line2.y,
+                            line1.x,
+                            line1.y + lineSize / 2,
+                            lineSize
+                        )
                     } else {
-                        line3 = ImageGetter.getLine(line2.x+lineSize/2, line2.y,
-                            line.x + line.width, line.y, lineSize)
-                        line4 = ImageGetter.getLine(line2.x, line2.y + line2.height-lineSize/2,
-                            line1.x, line1.y+lineSize/2, lineSize)
+                        line3 = ImageGetter.getLine(
+                            line2.x + lineSize / 2, line2.y,
+                            line.x + line.width, line.y, lineSize
+                        )
+                        line4 = ImageGetter.getLine(
+                            line2.x, line2.y + line2.height - lineSize / 2,
+                            line1.x, line1.y + lineSize / 2, lineSize
+                        )
                     }
-
-                    line.color = lineColor
-                    line1.color = lineColor
-                    line2.color = lineColor
-                    line3.color = lineColor
-                    line4.color = lineColor
-
-                    techTable.addActor(line)
-                    techTable.addActor(line1)
-                    techTable.addActor(line2)
-                    techTable.addActor(line3)
-                    techTable.addActor(line4)
-
-                    line.toFront()
-                    line1.toFront()
-                    line2.toFront()
-                    line3.toFront()
-                    line4.toFront()
-
-                    lines.add(line)
-                    lines.add(line1)
-                    lines.add(line2)
-                    lines.add(line3)
-                    lines.add(line4)
-
+                    for (segment in listOf(line, line1, line2, line3, line4)) {
+                        segment.color = lineColor
+                        techTable.addActor(segment)
+                        segment.toFront()
+                        lines.add(segment)
+                    }
                 } else {
-
                     val line = ImageGetter.getWhiteDot().apply {
                         width = techButtonCoords.x - prerequisiteCoords.x
                         height = lineSize
@@ -348,23 +377,14 @@ class TechPickerScreen(
                         y = prerequisiteCoords.y - height / 2
                     }
                     line.color = lineColor
-
                     techTable.addActor(line)
-
-                    if (tempTechsToResearch.contains(tech.name))
-                        line.zIndex = 200000
-                    else
-                        line.zIndex = 500
-
+                    line.zIndex = if (tempTechsToResearch.contains(tech.name)) 200000 else 500
                     lines.add(line)
-
                 }
             }
         }
-
         for (line in lines) {
-            if (line.color == currentTechColor)
-                line.toFront()
+            if (line.color == queuedLineColor) line.toFront()
         }
     }
 

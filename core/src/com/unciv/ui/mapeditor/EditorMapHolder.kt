@@ -61,55 +61,35 @@ class EditorMapHolder(
     }
 
     internal fun addTiles(stage: Stage) {
-
         val tileSetStrings = TileSetStrings()
         val daTileGroups = tileMap.values.map { TileGroup(it, tileSetStrings) }
-
-        tileGroupMap = TileGroupMap(
-            daTileGroups,
-            continuousScrollingX)
+        tileGroupMap = TileGroupMap(daTileGroups, continuousScrollingX)
         actor = tileGroupMap
-        val mirrorTileGroups = tileGroupMap.getMirrorTiles()
-
+        val mirrors = tileGroupMap.getMirrorTiles()
         for (tileGroup in daTileGroups) {
-            if (continuousScrollingX){
-                val mirrorTileGroupLeft = mirrorTileGroups[tileGroup.tileInfo]!!.first
-                val mirrorTileGroupRight = mirrorTileGroups[tileGroup.tileInfo]!!.second
-
-                allTileGroups.add(tileGroup)
-                allTileGroups.add(mirrorTileGroupLeft)
-                allTileGroups.add(mirrorTileGroupRight)
-
-                tileGroups[tileGroup.tileInfo] = listOf(tileGroup, mirrorTileGroupLeft, mirrorTileGroupRight)
-            } else {
-                tileGroups[tileGroup.tileInfo] = listOf(tileGroup)
-                allTileGroups.add(tileGroup)
-            }
+            val groups = if (continuousScrollingX) {
+                val pair = mirrors.getValue(tileGroup.tileInfo)
+                listOf(tileGroup, pair.first, pair.second)
+            } else listOf(tileGroup)
+            tileGroups[tileGroup.tileInfo] = groups
+            allTileGroups.addAll(groups)
         }
-
         for (tileGroup in allTileGroups) {
-
-/* revisit when Unit editing is re-implemented
-            // This is a hack to make the unit icons render correctly on the game, even though the map isn't part of a game
-            // and the units aren't assigned to any "real" CivInfo
-            //to do make safe the !!
-            //to do worse - don't create a whole Civ instance per unit
-            tileGroup.tileInfo.getUnits().forEach {
-                it.civInfo = CivilizationInfo().apply {
-                    nation = ruleset.nations[it.owner]!!
-                }
-            }
-*/
             tileGroup.showEntireMap = true
             tileGroup.update()
             if (touchable != Touchable.disabled)
                 tileGroup.onClick { onTileClick(tileGroup.tileInfo) }
+            val editor = editorScreen
+            if (editor != null) {
+                tileGroup.highlightFogCrosshairLayerGroup.addActorAt(
+                    0,
+                    MapEditorLayerOverlay(tileGroup) {
+                        if (editor.terrainLayersVisible) editor.terrainLayer else MapEditorTerrainLayer.GAME
+                    })
+            }
         }
-
         setSize(stage.width, stage.height)
-
         layout()
-
         scrollPercentX = .5f
         scrollPercentY = .5f
         updateVisualScroll()
@@ -121,11 +101,10 @@ class EditorMapHolder(
         refreshScenarioCityPreviews()
     }
 
-    /** Рисует подписи и признаки городов по описаниям карты; игрового мира с CityInfo в редакторе нет. */
+    /** Обновляет сценарные изображения без создания игровых городов или юнитов. */
     fun refreshScenarioCityPreviews() {
         if (editorScreen == null) return
         for (tileGroup in allTileGroups) {
-            // Пересоздаём подпись, чтобы изменения имени, владельца и удаления не оставляли старые акторы.
             tileGroup.findActor<com.badlogic.gdx.scenes.scene2d.Actor>("scenario-city-preview")
                 ?.remove()
             val city = tileMap.scenarioCities.firstOrNull {
@@ -138,13 +117,13 @@ class EditorMapHolder(
             }
             if (city == null) continue
             val owner =
-                if (city.owner == com.unciv.pure.domain.city.ScenarioCityOwner.Neutral) "Neutral".tr()
-                else tileMap.scenarioPlayerSlots.firstOrNull { it.id == city.ownerSlotId }?.name.orEmpty()
+                    if (city.owner == com.unciv.pure.domain.city.ScenarioCityOwner.Neutral) "Neutral".tr()
+                    else tileMap.scenarioPlayerSlots.firstOrNull { it.id == city.ownerSlotId }?.name.orEmpty()
             val label = com.badlogic.gdx.scenes.scene2d.ui.Label(
                 "${city.name}\n$owner", BaseScreen.skin
             ).apply {
                 name = "scenario-city-preview"
-                touchable = Touchable.disabled // Подпись не перехватывает выбор клетки.
+                touchable = Touchable.disabled
                 color = if (city.owner == com.unciv.pure.domain.city.ScenarioCityOwner.Neutral)
                     com.badlogic.gdx.graphics.Color.LIGHT_GRAY else com.badlogic.gdx.graphics.Color.GOLD
                 setFontScale(0.7f)
@@ -153,6 +132,7 @@ class EditorMapHolder(
             }
             tileGroup.addActor(label)
         }
+        refreshScenarioHeroPreviews()
     }
 
     fun setTransients() {
@@ -273,5 +253,71 @@ class EditorMapHolder(
         val wrapped = HexMath.getUnwrappedNearestTo(rounded, Vector2.Zero, tileMap.maxLongitude)
         //todo this works, but means getUnwrappedNearestTo fails - on the x-y == maxLongitude vertical
         return tileMap.getOrNull(wrapped) ?: tileMap.getOrNull(rounded)
+    }
+
+    /** Обновляет изображения сценарных героев и зон, включая зеркала карты и удалённые размещения. */
+    fun refreshScenarioHeroPreviews() {
+        if (editorScreen == null) return
+        val heroes = tileMap.scenarioHeroes.associateBy { it.position }
+        for (tileGroup in allTileGroups) {
+            tileGroup.findActor<com.badlogic.gdx.scenes.scene2d.Actor>("scenario-hero-preview")
+                ?.remove()
+            val position = tileGroup.tileInfo.position
+            val hero = heroes[com.unciv.pure.domain.city.CityPosition(position.x, position.y)]
+                ?: continue
+            tileGroup.addActor(ScenarioHeroPreview(tileGroup, hero))
+        }
+        refreshStoryZoneOverlays()
+    }
+
+    /** Обновляет внешние контуры всех зон, включая пересечения и зеркальные копии замкнутой карты. */
+    fun refreshStoryZoneOverlays(zones: List<com.unciv.pure.domain.story.StoryZone> = tileMap.story?.zones.orEmpty()) {
+        val editor = editorScreen ?: return
+        for (group in allTileGroups) {
+            group.children.toList().filterIsInstance<StoryZoneOverlay>().forEach { it.remove() }
+        }
+        if (!editor.storyZonesVisible) return
+        val colors = listOf(
+            com.badlogic.gdx.graphics.Color.SKY, com.badlogic.gdx.graphics.Color.GOLD,
+            com.badlogic.gdx.graphics.Color.CORAL, com.badlogic.gdx.graphics.Color.LIME,
+            com.badlogic.gdx.graphics.Color.VIOLET, com.badlogic.gdx.graphics.Color.CYAN
+        )
+        // Рёбра идут по часовой стрелке от верхней вершины; координаты соответствуют HexMath.hex2WorldCoords.
+        val offsets = listOf(-1 to 1, -1 to 0, 0 to -1, 1 to -1, 1 to 0, 0 to 1)
+        val ordered = zones.sortedBy { it.id }
+        val memberships = ordered.map { it.positions.toHashSet() }
+        for ((index, zone) in ordered.withIndex()) {
+            val positions = memberships[index]
+            val labelPosition = positions.minWithOrNull(compareBy({ it.x }, { it.y }))
+            val color = colors[(zone.id.hashCode() and Int.MAX_VALUE) % colors.size]
+            for (position in positions) {
+                val vector = Vector2(position.x, position.y)
+                if (!tileMap.contains(vector)) continue
+                val tile = tileMap[vector]
+                val edges = offsets.indices.filterTo(linkedSetOf()) { edge ->
+                    val offset = offsets[edge]
+                    val neighbor = tileMap.getIfTileExistsOrNull(
+                        position.x.toInt() + offset.first, position.y.toInt() + offset.second
+                    )
+                    neighbor == null || com.unciv.pure.domain.city.CityPosition(
+                        neighbor.position.x, neighbor.position.y
+                    ) !in positions
+                }
+                val overlapIndex = memberships.take(index).count { position in it }
+                val title = if (position == labelPosition) zone.name.ifBlank { zone.id } else null
+                for (group in tileGroups[tile].orEmpty()) {
+                    group.addActor(
+                        StoryZoneOverlay(
+                            group,
+                            zone.id,
+                            edges,
+                            title,
+                            color,
+                            overlapIndex
+                        )
+                    )
+                }
+            }
+        }
     }
 }

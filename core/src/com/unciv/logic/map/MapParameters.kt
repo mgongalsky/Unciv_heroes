@@ -114,6 +114,8 @@ object MapType : IsPartOfGameInfoSerialization {
     const val smoothedRandom = "Smoothed Random"
     const val custom = "Custom"
     const val empty = "Empty"
+    const val mountainCross = "Mountain Cross"
+    const val mountainZones = "Mountain Zones"
 }
 
 object MapResources {
@@ -163,6 +165,8 @@ class MapParameters : IsPartOfGameInfoSerialization {
         it.baseRuleset = baseRuleset
         it.seed = seed
         it.tilesPerBiomeArea = tilesPerBiomeArea
+        it.vegetationScale = vegetationScale
+        it.elevationScale = elevationScale
         it.maxCoastExtension = maxCoastExtension
         it.elevationExponent = elevationExponent
         it.temperatureExtremeness = temperatureExtremeness
@@ -172,6 +176,10 @@ class MapParameters : IsPartOfGameInfoSerialization {
         it.resourceRichness = resourceRichness
         it.waterThreshold = waterThreshold
         it.createdWithVersion = createdWithVersion
+        it.useLatitudeRange = useLatitudeRange
+        it.topLatitude = topLatitude
+        it.bottomLatitude = bottomLatitude
+        it.mountainZoneCount = mountainZoneCount
     }
 
     fun reseed() {
@@ -181,6 +189,8 @@ class MapParameters : IsPartOfGameInfoSerialization {
     fun resetAdvancedSettings() {
         reseed()
         tilesPerBiomeArea = 6
+        vegetationScale = 3.0
+        elevationScale = 2.0
         maxCoastExtension = 2
         elevationExponent = 0.7f
         temperatureExtremeness = 0.6f
@@ -189,6 +199,9 @@ class MapParameters : IsPartOfGameInfoSerialization {
         rareFeaturesRichness = 0.05f
         resourceRichness = 0.1f
         waterThreshold = if (type == MapType.smoothedRandom) -0.05f else 0f
+        useLatitudeRange = false
+        topLatitude = 60.0
+        bottomLatitude = 20.0
     }
 
     fun getArea() = when {
@@ -221,9 +234,11 @@ class MapParameters : IsPartOfGameInfoSerialization {
         if (type != MapType.custom && type != MapType.empty) yield("{Map Generation Type}: {$type}, ")
         yield("{RNG Seed} $seed")
         yield(", {Map Elevation}=" + elevationExponent.niceToString(2))
+        yield(", {Elevation scale}=$elevationScale")
         yield(", {Temperature extremeness}=" + temperatureExtremeness.niceToString(2))
         yield(", {Resource richness}=" + resourceRichness.niceToString(3))
         yield(", {Vegetation richness}=" + vegetationRichness.niceToString(2))
+        yield(", {Vegetation scale}=$vegetationScale")
         yield(", {Rare features richness}=" + rareFeaturesRichness.niceToString(3))
         yield(", {Max Coast extension}=$maxCoastExtension")
         yield(", {Biome areas extension}=$tilesPerBiomeArea")
@@ -233,4 +248,43 @@ class MapParameters : IsPartOfGameInfoSerialization {
     fun numberOfTiles() = if (shape == MapShape.hexagonal || shape == MapShape.flatEarth)
         1 + 3 * mapSize.radius * (mapSize.radius - 1)
     else mapSize.width * mapSize.height
+
+    /** Пространственный масштаб растительности; отсутствие поля в старой карте сохраняет прежнее значение. */
+    var vegetationScale = 3.0
+
+    /** Пространственный масштаб шума рельефа, независимый от показателя преобразования высоты. */
+    var elevationScale = 2.0
+
+    /** Старые карты без этого поля сохраняют историческую широтную модель. */
+    var useLatitudeRange = false
+
+    /** Мировая широта верхнего края карты в градусах; применяется при включённом диапазоне. */
+    var topLatitude = 60.0
+
+    /** Мировая широта нижнего края карты в градусах. */
+    var bottomLatitude = 20.0
+
+    /** Проверяет включённый диапазон до генерации; неактивные значения не влияют на Legacy. */
+    fun validatedLatitudeRange(): com.unciv.pure.domain.mapgeneration.LatitudeRange? {
+        if (!useLatitudeRange) return null
+        require(shape != MapShape.flatEarth) { "Latitude range is not supported for Flat Earth" }
+        return com.unciv.pure.domain.mapgeneration.LatitudeRange(topLatitude, bottomLatitude)
+    }
+
+    /** Число горных зон; в Mountain Cross центральная входит в это количество. */
+    var mountainZoneCount = 5
+
+    /** Старые шаблоны не используют настройку зон и сохраняют прежнюю генерацию. */
+    fun isMountainZoneType() = type == MapType.mountainCross || type == MapType.mountainZones
+
+    /** Неподдержанные геометрии отклоняются до изменения карты и seed. */
+    fun validateMountainZones() {
+        if (!isMountainZoneType()) return
+        require(mountainZoneCount in 3..12) { "Mountain zone count must be between 3 and 12" }
+        require(shape != MapShape.flatEarth) { "Mountain zones do not support Flat Earth; choose Hexagonal or Rectangular" }
+        require(!worldWrap) { "Mountain zones do not support World Wrap; turn World Wrap off" }
+        require(getArea() >= mountainZoneCount * 30) {
+            "Map is too small for $mountainZoneCount mountain zones; increase map size or reduce zone count"
+        }
+    }
 }
