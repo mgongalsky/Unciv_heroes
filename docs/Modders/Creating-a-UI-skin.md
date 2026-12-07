@@ -140,8 +140,11 @@ These shapes are used all over Unciv and can be replaced to make a lot of UI ele
 | TechPickerScreen/ | TechButtonIconsOutline | rectangleWithOutline | |
 | VictoryScreen/ | CivGroup | roundedEdgeRectangle | |
 | WorldScreen/ | AirUnitTable | null | |
+| WorldScreen/ | ArmySlot", tintColor = Color.valueOf("DFD3B1 | null | |
 | WorldScreen/ | BattleTable | null | |
+| WorldScreen/ | CommandDock | null | |
 | WorldScreen/ | Notification | roundedEdgeRectangle | |
+| WorldScreen/ | OrderCell | null | |
 | WorldScreen/ | PickTechButton | roundedEdgeRectangle | |
 | WorldScreen/ | TileInfoTable | null | |
 | WorldScreen/ | TutorialTaskTable | null | |

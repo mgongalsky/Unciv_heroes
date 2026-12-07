@@ -13,59 +13,35 @@ import com.badlogic.gdx.scenes.scene2d.utils.NinePatchDrawable
 object RoyalUi {
     const val assetRoot = "UI_bundles/Heroic-Civs-Royal-UI-Bundle/Heroic-Civs-Royal-UI-Bundle/assets/"
 
-    /** Сохраняет имена стилей legacy, заменяя оформление стандартных кнопок. */
     fun installButtons(skin: Skin) {
-        val textureName = "royal-button-texture"
-        val texture = if (skin.has(textureName, Texture::class.java)) {
-            skin.get(textureName, Texture::class.java)
-        } else {
-            Texture(Gdx.files.internal(assetRoot + "ui/buttons/button.png")).also {
-                it.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear)
-                skin.add(textureName, it, Texture::class.java)
-            }
+        val normal = actionBackground(skin, false)
+        val inactive = actionBackground(skin, true)
+        val hover = normal.tint(Color.valueOf("FFF1CE"))
+        val pressed = normal.tint(Color.valueOf("BAC4D3"))
+        val cream = Color.valueOf("FFF0CB")
+        fun applyStates(style: Button.ButtonStyle, disabledStyle: Boolean = false) = with(style) {
+            up = if (disabledStyle) inactive else normal
+            over = if (disabledStyle) inactive else hover
+            down = if (disabledStyle) inactive else pressed
+            checked = down
+            checkedOver = over
+            disabled = inactive
         }
-        // Исходные торцы занимают 16%; их экранная ширина — 25, высота плашки — 43.
-        // Вертикальных срезов нет: орнамент сохраняет пропорции при обычной высоте кнопки.
-        val end = (texture.width * 0.16f).toInt()
-        val patch = NinePatch(texture, end, end, 0, 0).apply {
-            scale(25f / end, 43f / texture.height)
-            setPadding(25f, 25f, 9f, 9f)
-        }
-        val normal = NinePatchDrawable(patch).tint(Color(0.86f, 0.86f, 0.86f, 1f))
-        val hover = NinePatchDrawable(patch)
-        val pressed = NinePatchDrawable(patch).tint(Color(0.74f, 0.74f, 0.74f, 1f))
-        val disabled = NinePatchDrawable(patch).tint(Color(0.65f, 0.65f, 0.65f, 0.42f))
-        val cream = Color.valueOf("fff0cb")
-
-        skin.get(Button.ButtonStyle::class.java).apply {
-            up = normal
-            over = hover
-            down = pressed
-            this.disabled = disabled
-            checked = pressed
-            checkedOver = hover
-        }
+        applyStates(skin.get(Button.ButtonStyle::class.java))
         for (name in listOf("default", "positive", "negative", "disabled", "fantasy")) {
             if (!skin.has(name, TextButton.TextButtonStyle::class.java)) continue
-            skin.get(name, TextButton.TextButtonStyle::class.java).apply {
-                // Смысловые действия сохраняют цветовой акцент поверх общей плашки.
-                up = when (name) {
-                    "positive" -> NinePatchDrawable(patch).tint(Color(0.72f, 0.86f, 0.62f, 1f))
-                    "negative" -> NinePatchDrawable(patch).tint(Color(1f, 0.62f, 0.52f, 1f))
-                    "disabled" -> disabled
-                    else -> normal
-                }
-                over = if (name == "disabled") disabled else hover
-                down = if (name == "disabled") disabled else pressed
-                this.disabled = disabled
-                checked = pressed
-                checkedOver = hover
-                fontColor = cream.cpy()
-                overFontColor = cream.cpy()
-                downFontColor = cream.cpy()
-                checkedFontColor = cream.cpy()
-                disabledFontColor = Color(cream).apply { a = 0.55f }
+            val style = skin.get(name, TextButton.TextButtonStyle::class.java)
+            applyStates(style, name == "disabled")
+            val ink = when (name) {
+                "positive" -> Color.valueOf("DAF1BA")
+                "negative" -> Color.valueOf("FFC5AC")
+                else -> cream
             }
+            style.fontColor = ink
+            style.overFontColor = ink
+            style.downFontColor = ink
+            style.checkedFontColor = ink
+            style.disabledFontColor = Color(cream).apply { a = 0.65f }
         }
     }
 
@@ -387,5 +363,36 @@ object RoyalUi {
             }
         }
         visit(root)
+    }
+
+    /** Загружает синюю рамку один раз для каждого состояния кнопки и экземпляра темы. */
+    internal fun actionBackground(skin: Skin, disabled: Boolean): NinePatchDrawable {
+        val name = if (disabled) "action-disabled.9" else "action-up.9"
+        val key = "royal-action:$name"
+        if (skin.has(key, NinePatchDrawable::class.java)) return skin.get(
+            key,
+            NinePatchDrawable::class.java
+        )
+        val path = "UI_bundles/HeroicCivs-LibGDX-Handoff/HeroicCivs-Handoff/skin/$name.png"
+        val texture = Texture(Gdx.files.internal(path)).apply {
+            setFilter(
+                Texture.TextureFilter.Linear,
+                Texture.TextureFilter.Linear
+            )
+        }
+        skin.add(path, texture, Texture::class.java)
+        val region = com.badlogic.gdx.graphics.g2d.TextureRegion(
+            texture,
+            1,
+            1,
+            texture.width - 2,
+            texture.height - 2
+        )
+        val drawable = NinePatchDrawable(NinePatch(region, 20, 20, 26, 25).apply {
+            scale(0.6f, 0.6f)
+            setPadding(14f, 14f, 5f, 5f)
+        })
+        skin.add(key, drawable, NinePatchDrawable::class.java)
+        return drawable
     }
 }

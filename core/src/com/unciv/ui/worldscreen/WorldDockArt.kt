@@ -24,16 +24,6 @@ internal object WorldDockArt {
 
     fun image(name: String) = Image(texture(name)).apply { setScaling(Scaling.fit) }
 
-    fun action(disabled: Boolean): NinePatchDrawable {
-        val name = if (disabled) "action-disabled.9" else "action-up.9"
-        val key = "world-dock:$name"
-        val skin = BaseScreen.skin
-        if (!skin.has(key, NinePatchDrawable::class.java)) {
-            val source = texture(name)
-            val region = TextureRegion(source, 1, 1, source.width - 2, source.height - 2)
-            val patch = NinePatch(region, 20, 20, 26, 25).apply { scale(0.6f, 0.6f) }
-            skin.add(key, NinePatchDrawable(patch), NinePatchDrawable::class.java)
-        }
-        return skin.get(key, NinePatchDrawable::class.java)
-    }
+    fun action(disabled: Boolean): NinePatchDrawable =
+            com.unciv.ui.utils.RoyalUi.actionBackground(BaseScreen.skin, disabled)
 }

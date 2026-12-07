@@ -339,7 +339,12 @@ class WorldScreenTopBar(val worldScreen: WorldScreen) : Table() {
         updateResourcesTable(civInfo)
         selectedCivTable.update(worldScreen)
         overviewButton.update(worldScreen)
-        layoutButtons()
+        if (worldScreen.game.settings.skin == "Minimal") {
+            if (getCell(overviewButton) == null) installCompactRow()
+            setSize(stage.width, prefHeight)
+            setPosition(0f, stage.height, Align.topLeft)
+            validate()
+        } else layoutButtons()
     }
 
     private fun updateStatsTable(civInfo: CivilizationInfo) {
@@ -408,4 +413,22 @@ class WorldScreenTopBar(val worldScreen: WorldScreen) : Table() {
         return happinessText
     }
 
+    /** Оставляет меню и обзор по краям, а длинный ряд показателей позволяет прокрутить. */
+    private fun installCompactRow() {
+        clearChildren()
+        for (actor in statsTable.children) if (actor is Label) actor.setFontSize(16)
+        for (resource in resourceActors) resource.Label.setFontSize(16)
+        turnsLabel.setFontSize(16)
+        val indicators = Table().apply {
+            add(statsTable)
+            add(resourceTable)
+        }
+        val strip = com.badlogic.gdx.scenes.scene2d.ui.ScrollPane(indicators).apply {
+            setScrollingDisabled(false, true)
+            setOverscroll(false, false)
+        }
+        add(selectedCivTable).left()
+        add(strip).minWidth(0f).growX().fillY()
+        add(overviewButton).right()
+    }
 }
