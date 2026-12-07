@@ -169,3 +169,13 @@ Buildings реализована отдельной страницей Minimal �
 ## Вкладка Hero и общие сведения о герое
 
 Реализована вкладка Hero для посещающего героя в городе Minimal: общие параметры, армия и управление Supply. HeroOverviewScreen и город используют HeroOverviewSnapshotAdapter и HeroDetailsTable; расчёты модели не дублируются. Army сохраняет гарнизон и армию посетителя для обмена, управление едой перенесено на Hero. При отсутствии посетителя вкладки нет. См. [этап 08](STEP_08_City_Army_Supply.md), [исследование](../Research/RESEARCH.md), [файлы](files.md) и [путеводитель](../CODE_GUIDE.md).
+
+
+## Иконки ресурсов из Heroic-бандла
+
+Подключены шесть готовых azure-иконок для Minimal: Food, Production, Gold, Science, Culture и Population (person.png). Общий источник используется отдельными StatIcons и символами в тексте. Остальные показатели и другие скины используют прежние изображения. Игровые правила и сохранения не затронуты, встроенные атласы не пересобирались. BUILD и четыре захвата прошли; визуальная приёмка не выполнена.
+
+
+### Дополнение: пищевой фокус и ходы
+
+В Minimal кнопка Food Focus в CitizenManagementTable получила отдельный значок Food с сохранением перевода и обработчика. HeroicResourceIcons подключает icons/ui/hourglass.png для Turn; ImageGetter заменяет EmojiIcons/Turn, NativeBitmapFontData использует символ 50×50. Значок поворота таблицы OtherIcons/Turn right не меняется. Изменены CitizenManagementTable.kt, HeroicResourceIcons.kt, ImageGetter.kt и Fonts.kt. В коммит дополнительно включить android/assets/UI_bundles/Heroic-Civs-LibGDX-Handoff/heroic-civs-libgdx-handoff/libgdx-ready/icons/ui/hourglass.png. BUILD прошёл за 38 секунд. Тесты не запускались; внешний вид и кнопка фокуса вручную ещё не проверены.

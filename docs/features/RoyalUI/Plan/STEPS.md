@@ -113,3 +113,13 @@ Buildings и компактная лента — реализация DONE, BUIL
 ## Вкладка Hero и общие сведения о герое
 
 Вкладка Hero: исследование DONE, общие сведения DONE, подключение города и обзора DONE. Получены четыре захвата Hero; финальный BUILD DONE — прошёл за 12 секунд после удаления неиспользуемого метода. Документация DONE. Ручная приёмка не выполнена. Подробности: [этап 08](STEP_08_City_Army_Supply.md).
+
+
+## Иконки ресурсов из Heroic-бандла
+
+Иконки ресурсов: соответствия DONE, подключение DONE, BUILD DONE (28 секунд), четыре захвата DONE, документация DONE. Тесты не запускались. Визуальная приёмка остаётся открытой.
+
+
+### Дополнение: пищевой фокус и ходы
+
+В Minimal кнопка Food Focus в CitizenManagementTable получила отдельный значок Food с сохранением перевода и обработчика. HeroicResourceIcons подключает icons/ui/hourglass.png для Turn; ImageGetter заменяет EmojiIcons/Turn, NativeBitmapFontData использует символ 50×50. Значок поворота таблицы OtherIcons/Turn right не меняется. Изменены CitizenManagementTable.kt, HeroicResourceIcons.kt, ImageGetter.kt и Fonts.kt. В коммит дополнительно включить android/assets/UI_bundles/Heroic-Civs-LibGDX-Handoff/heroic-civs-libgdx-handoff/libgdx-ready/icons/ui/hourglass.png. BUILD прошёл за 38 секунд. Тесты не запускались; внешний вид и кнопка фокуса вручную ещё не проверены.

@@ -444,3 +444,15 @@ HeroOverviewSnapshot — неизменяемый контракт значен�
 CityScreen.addHeroPage создаёт отдельный ArmyView поверх той же армии и переносит управление Supply на Hero. На Army сохранён обмен с гарнизоном. updateCompactLayout обновляет все представления без обратных уведомлений; ArmyView.onArmyUpdated обновляет сведения отдельного обзора. render пересоздаёт город при смене посетителя; recreate сохраняет доступную вкладку. Команды армии проверяют актуальность посетителя и разрешения, включая подтверждение разделения.
 
 Захват Hero: CITY_PREVIEW_HERO=1, CITY_PREVIEW_ARMY=1 для примера с запасами; CITY_PREVIEW_BOTTOM=1 прокручивает вниз. Запуск tools/capture-city.ps1 с нужными Width/Height. Четыре захвата выполнены; отдельный обзор и взаимодействия ещё требуют приёмки. Ограничения и сценарий: [этап 08](Plan/STEP_08_City_Army_Supply.md).
+
+
+## Иконки ресурсов из Heroic-бандла
+
+HeroicResourceIcons содержит соответствия Food→food, Production→production, Gold→gold, Science→science, Culture→culture, Population→person. Файлы берутся из libgdx-ready/icons/resources/azure в Heroic-Civs-LibGDX-Handoff. ImageGetter.getDrawable подключает их к StatIcons для Minimal с прежними размерами раскладки; NativeBitmapFontData использует те же PNG для символов 50×50. Текстуры принадлежат текущему Application, Pixmap символа — шрифтовому упаковщику. Общие атласы не изменяются. В Minimal комплектные изображения имеют приоритет над модовыми значками этих шести показателей.
+
+Проверки: BUILD (28 секунд), git diff --check, четыре захвата desktop/build/city-preview/resource-icons-<stats|hero>-<1568|400>-690.png и соответствующие .layout.tsv. Тесты не запускались. Ручная приёмка: открыть город Minimal, сравнить значки в шапке, Stats и тексте Supply на Hero; проверить читаемость при узком окне. Захваты не являются визуальной приёмкой. При коммите включить шесть PNG из перечня файлов; остальные локальные файлы бандла не требуются этой правке.
+
+
+### Дополнение: пищевой фокус и ходы
+
+В Minimal кнопка Food Focus в CitizenManagementTable получила отдельный значок Food с сохранением перевода и обработчика. HeroicResourceIcons подключает icons/ui/hourglass.png для Turn; ImageGetter заменяет EmojiIcons/Turn, NativeBitmapFontData использует символ 50×50. Значок поворота таблицы OtherIcons/Turn right не меняется. Изменены CitizenManagementTable.kt, HeroicResourceIcons.kt, ImageGetter.kt и Fonts.kt. В коммит дополнительно включить android/assets/UI_bundles/Heroic-Civs-LibGDX-Handoff/heroic-civs-libgdx-handoff/libgdx-ready/icons/ui/hourglass.png. BUILD прошёл за 38 секунд. Тесты не запускались; внешний вид и кнопка фокуса вручную ещё не проверены.

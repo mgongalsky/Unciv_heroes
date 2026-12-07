@@ -99,3 +99,13 @@ CityConstructionsTable.kt использует ширину контейнера
 ## Вкладка Hero и общие сведения о герое
 
 Общий производственный путь: MapUnit → HeroOverviewSnapshotAdapter → HeroOverviewSnapshot → HeroDetailsTable. Его используют HeroOverviewScreen и городская Hero; CityHeroSupplyAdapter также читает общие значения. Расход вне города и население при основании остаются в существующих методах модели. Snapshot не содержит Gdx, DI или ссылок на изменяемую модель; новой игровой механики нет. Вместимость обзора basicFoodCapacity, ручная baseFoodCapacity и автоматическая с городскими бонусами сохраняют исторические различия. ArmyView использует ту же ArmyInfo в разных Actors; обновления синхронизируются без рекурсивных уведомлений. При смене посетителя CityScreen пересоздаётся; команды армии проверяют посетителя и разрешения, разделение повторяет проверку после диалога.
+
+
+## Иконки ресурсов из Heroic-бандла
+
+Готовые azure PNG имеют размер 418×418. HeroicResourceIcons используется ImageGetter.getDrawable для шести StatIcons и NativeBitmapFontData.getPixmapFromChar для соответствующих символов. Шрифт создаётся раньше Skin, поэтому текстуры хранятся отдельно для каждого Application и освобождаются LifecycleListener. Размер Drawable копируется с прежнего значка; текстовый Pixmap масштабируется до 50×50 и передаётся владельцу шрифтового упаковщика. Отсутствующий файл или другой скин возвращает прежний путь. В Minimal замена имеет приоритет над одноимённым StatIcons из модов. BUILD прошёл за 28 секунд, git diff --check прошёл. Получены четыре захвата Stats/Hero при 1568×690 и 400×690; они подтверждают выполнение захвата, но не визуальное соответствие. Android, переключение скинов и моды отдельно не проверялись.
+
+
+### Дополнение: пищевой фокус и ходы
+
+В Minimal кнопка Food Focus в CitizenManagementTable получила отдельный значок Food с сохранением перевода и обработчика. HeroicResourceIcons подключает icons/ui/hourglass.png для Turn; ImageGetter заменяет EmojiIcons/Turn, NativeBitmapFontData использует символ 50×50. Значок поворота таблицы OtherIcons/Turn right не меняется. Изменены CitizenManagementTable.kt, HeroicResourceIcons.kt, ImageGetter.kt и Fonts.kt. В коммит дополнительно включить android/assets/UI_bundles/Heroic-Civs-LibGDX-Handoff/heroic-civs-libgdx-handoff/libgdx-ready/icons/ui/hourglass.png. BUILD прошёл за 38 секунд. Тесты не запускались; внешний вид и кнопка фокуса вручную ещё не проверены.

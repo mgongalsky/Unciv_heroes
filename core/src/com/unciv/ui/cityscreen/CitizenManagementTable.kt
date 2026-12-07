@@ -30,16 +30,20 @@ class CitizenManagementTable(val cityScreen: CityScreen) : Table(BaseScreen.skin
             path: String,
             selected: Boolean,
             fullRow: Boolean,
+            foodIcon: Boolean = false,
             action: () -> Unit
         ): Table {
             val label = text.toLabel(fontColor = textColor)
             val button = Table()
+            // Отдельное изображение сохраняет исходные цвета и перевод подписи фокуса.
+            if (foodIcon) button.add(ImageGetter.getStatIcon("Food")).size(20f).padLeft(5f)
             val labelCell = button.add(label).pad(5f)
             if (royal) {
                 label.setWrap(true)
                 label.setAlignment(com.badlogic.gdx.utils.Align.center)
                 val width = if (fullRow) contentWidth - 6f else (contentWidth - 12f) / 2f
-                labelCell.width((width - 10f).coerceAtLeast(1f)).minHeight(38f)
+                labelCell.width((width - 10f - if (foodIcon) 25f else 0f).coerceAtLeast(1f))
+                    .minHeight(38f)
             }
             if (cityScreen.canCityBeChanged()) {
                 button.touchable = Touchable.enabled
@@ -74,7 +78,8 @@ class CitizenManagementTable(val cityScreen: CityScreen) : Table(BaseScreen.skin
             add(
                 control(
                     focus.label, "CityScreen/CitizenManagementTable/FocusCell",
-                    city.cityAIFocus == focus, false
+                    city.cityAIFocus == focus, false,
+                    foodIcon = royal && focus == CityFocus.FoodFocus
                 ) {
                     city.cityAIFocus = focus
                     city.reassignPopulation()

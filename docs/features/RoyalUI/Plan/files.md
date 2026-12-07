@@ -218,3 +218,13 @@ android/assets/UI_bundles/ существовал до задачи и не от
 ## Вкладка Hero и общие сведения о герое
 
 Файлы итерации Hero: core/src/com/unciv/pure/application/hero/HeroOverviewSnapshot.kt — неизменяемые значения; core/src/com/unciv/ui/heroscreen/HeroOverviewSnapshotAdapter.kt — единое чтение модели; HeroDetailsTable.kt — общие подписи; HeroOverviewScreen.kt — подключение и обновление после операций армии; core/src/com/unciv/ui/cityscreen/CityScreen.kt — вкладка, синхронизация армий, пересоздание при смене посетителя; CityHeroSupplyAdapter.kt — общие значения героя; core/src/com/unciv/ui/army/ArmyView.kt — уведомление, выделение и проверка актуальности городской команды; desktop/src/com/unciv/app/desktop/CityPreviewCapture.kt — Hero и прокрутка захвата. Документы: Plan/PLAN.md, STEPS.md, files.md, STEP_08_City_Army_Supply.md, Research/RESEARCH.md, CODE_GUIDE.md. Изменения wiki/Make-sprite-atlas.md и прочие локальные файлы не относятся к задаче.
+
+
+## Иконки ресурсов из Heroic-бандла
+
+Файлы итерации иконок: core/src/com/unciv/ui/images/HeroicResourceIcons.kt — соответствия, загрузка PNG, владение текстурами и подготовка символов; core/src/com/unciv/ui/images/ImageGetter.kt — замены StatIcons с сохранением размеров Drawable; core/src/com/unciv/ui/utils/Fonts.kt — подключение текстовых значков 50×50. Обязательные ресурсы для коммита: android/assets/UI_bundles/Heroic-Civs-LibGDX-Handoff/heroic-civs-libgdx-handoff/libgdx-ready/icons/resources/azure/food.png, production.png, gold.png, science.png, culture.png, person.png (все шесть в указанном каталоге). Эти PNG существовали локально, но не отслеживались Git на начало задачи. Документы: Plan/PLAN.md, STEPS.md, files.md, Research/RESEARCH.md, CODE_GUIDE.md. wiki/Make-sprite-atlas.md и остальные локальные ресурсы не относятся к задаче.
+
+
+### Дополнение: пищевой фокус и ходы
+
+В Minimal кнопка Food Focus в CitizenManagementTable получила отдельный значок Food с сохранением перевода и обработчика. HeroicResourceIcons подключает icons/ui/hourglass.png для Turn; ImageGetter заменяет EmojiIcons/Turn, NativeBitmapFontData использует символ 50×50. Значок поворота таблицы OtherIcons/Turn right не меняется. Изменены CitizenManagementTable.kt, HeroicResourceIcons.kt, ImageGetter.kt и Fonts.kt. В коммит дополнительно включить android/assets/UI_bundles/Heroic-Civs-LibGDX-Handoff/heroic-civs-libgdx-handoff/libgdx-ready/icons/ui/hourglass.png. BUILD прошёл за 38 секунд. Тесты не запускались; внешний вид и кнопка фокуса вручную ещё не проверены.
