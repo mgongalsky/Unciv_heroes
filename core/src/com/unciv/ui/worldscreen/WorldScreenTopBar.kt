@@ -218,13 +218,22 @@ class WorldScreenTopBar(val worldScreen: WorldScreen) : Table() {
         }
 
         fun update(worldScreen: WorldScreen) {
-            val newVisible = worldScreen.selectedCiv.stats().getUnitSupplyDeficit() > 0
-            if (newVisible == unitSupplyCell.hasActor()) return
-            if (newVisible) unitSupplyCell.setActor(unitSupplyImage)
-                .size(50f).padLeft(10f)
-            else unitSupplyCell.setActor(null).size(0f).pad(0f)
+            val visible = worldScreen.selectedCiv.stats().getUnitSupplyDeficit() > 0
+            if (visible == unitSupplyCell.hasActor()) return
+            if (visible) {
+                val compact = worldScreen.game.settings.skin == "Minimal"
+                unitSupplyCell.setActor(unitSupplyImage).size(if (compact) 24f else 50f)
+                    .padLeft(if (compact) 4f else 10f)
+            } else unitSupplyCell.setActor(null).size(0f).pad(0f)
             invalidate()
             pack()
+        }
+
+        /** Фон кнопки доходит до внешних краёв шапки, индикатор снабжения занимает место слева. */
+        fun compact() {
+            pad(0f)
+            cells.peek().pad(0f).grow()
+            invalidateHierarchy()
         }
     }
 
@@ -266,16 +275,24 @@ class WorldScreenTopBar(val worldScreen: WorldScreen) : Table() {
         }
 
         fun update(worldScreen: WorldScreen) {
-            val newCiv = worldScreen.selectedCiv.civName
-            if (this.selectedCiv == newCiv) return
-            this.selectedCiv = newCiv
-
-            selectedCivLabel.setText(newCiv.tr())
-            val nation = worldScreen.gameInfo.ruleSet.nations[worldScreen.selectedCiv.civName]!!
-            val selectedCivIcon = ImageGetter.getNationIndicator(nation, 35f)
-            selectedCivIconHolder.actor = selectedCivIcon
+            val name = worldScreen.selectedCiv.civName
+            if (selectedCiv == name) return
+            selectedCiv = name
+            selectedCivLabel.setText(name.tr())
+            val nation = worldScreen.gameInfo.ruleSet.nations.getValue(name)
+            val size = if (worldScreen.game.settings.skin == "Minimal") 26f else 35f
+            selectedCivIconHolder.actor = ImageGetter.getNationIndicator(nation, size)
             invalidate()
             pack()
+        }
+
+        /** Компактные размеры меню, герба и названия для однострочной шапки. */
+        fun compact() {
+            getCell(menuButton).size(28f).pad(2f, 5f, 2f, 0f)
+            getCell(selectedCivLabel).pad(2f, 6f, 2f, 0f)
+            selectedCivLabel.setFontSize(20)
+            getCell(selectedCivIconHolder).size(26f).pad(2f, 5f, 2f, 5f)
+            invalidateHierarchy()
         }
     }
 
@@ -413,12 +430,19 @@ class WorldScreenTopBar(val worldScreen: WorldScreen) : Table() {
         return happinessText
     }
 
-    /** Оставляет меню и обзор по краям, а длинный ряд показателей позволяет прокрутить. */
     private fun installCompactRow() {
         clearChildren()
-        for (actor in statsTable.children) if (actor is Label) actor.setFontSize(16)
+        pad(0f)
+        selectedCivTable.compact()
+        overviewButton.compact()
+        for (cell in statsTable.cells) {
+            cell.padTop(2f).padBottom(2f)
+            (cell.actor as? Label)?.setFontSize(16)
+        }
         for (resource in resourceActors) resource.Label.setFontSize(16)
+        resourcesWrapper.defaults().padTop(2f).padBottom(2f)
         turnsLabel.setFontSize(16)
+        resourceTable.getCell(turnsLabel).padTop(2f).padBottom(2f)
         val indicators = Table().apply {
             add(statsTable)
             add(resourceTable)
@@ -427,8 +451,8 @@ class WorldScreenTopBar(val worldScreen: WorldScreen) : Table() {
             setScrollingDisabled(false, true)
             setOverscroll(false, false)
         }
-        add(selectedCivTable).left()
+        add(selectedCivTable).left().minHeight(36f)
         add(strip).minWidth(0f).growX().fillY()
-        add(overviewButton).right()
+        add(overviewButton).right().growY()
     }
 }

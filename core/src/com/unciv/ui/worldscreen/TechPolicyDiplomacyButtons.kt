@@ -72,10 +72,23 @@ class TechPolicyDiplomacyButtons(val worldScreen: WorldScreen) : Table(BaseScree
         updateTechButton()
         updatePolicyButton()
         val result = updateDiplomacyButton()
-        if (game.gameInfo!!.isEspionageEnabled())
-            updateEspionageButton()
-        pack()
-        setPosition(10f, worldScreen.topBar.y - height - 15f)
+        if (game.gameInfo!!.isEspionageEnabled()) updateEspionageButton()
+        if (game.settings.skin == "Minimal") {
+            getCell(techButtonHolder).minWidth(0f).growX()
+            techButtonHolder.fillX()
+            for (holder in listOf(
+                policyButtonHolder,
+                diplomacyButtonHolder,
+                espionageButtonHolder
+            )) {
+                getCell(holder).padTop(if (holder.actor == null) 0f else 1f)
+            }
+            invalidateHierarchy()
+        }
+        if (parent == null || parent === worldScreen.stage.root) {
+            pack()
+            setPosition(10f, worldScreen.topBar.y - height - 15f)
+        }
         return result
     }
 

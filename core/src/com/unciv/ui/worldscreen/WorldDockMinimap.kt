@@ -27,11 +27,25 @@ internal class WorldDockMinimap(private val holder: Table) : WidgetGroup() {
 
     override fun layout() {
         rim.setBounds(0f, 0f, width, height)
-        field.setBounds(1f, 1f, (width - 2f).coerceAtLeast(0f), (height - 2f).coerceAtLeast(0f))
+        val innerWidth = (width - 2f).coerceAtLeast(0f)
+        val innerHeight = (height - 2f).coerceAtLeast(0f)
+        field.setBounds(1f, 1f, innerWidth, innerHeight)
         holder.pack()
         if (holder.width <= 0f || holder.height <= 0f) return
-        val scale = minOf((width - 6f) / holder.width, (height - 6f) / holder.height).coerceAtLeast(0.001f)
+        val scale =
+                minOf(innerWidth / holder.width, innerHeight / holder.height).coerceAtLeast(0.001f)
         holder.setScale(scale)
-        holder.setPosition((width - holder.width * scale) / 2f, (height - holder.height * scale) / 2f)
+        holder.setPosition(
+            (width - holder.width * scale) / 2f,
+            (height - holder.height * scale) / 2f
+        )
+    }
+
+    /** Высота обзора при заданной ширине с учётом переключателей и тонкой каймы. */
+    fun heightForWidth(available: Float): Float {
+        val inset = 2f
+        return inset + (available - inset).coerceAtLeast(0f) * holder.prefHeight / holder.prefWidth.coerceAtLeast(
+            1f
+        )
     }
 }

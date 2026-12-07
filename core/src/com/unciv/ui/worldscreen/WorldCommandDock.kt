@@ -38,7 +38,40 @@ internal class WorldCommandDock(
     private val rows = Table()
     private val scroll = ScrollPane(rows, BaseScreen.skin)
     private val contextScroll = ScrollPane(land, BaseScreen.skin)
-    private val mapCell = content.add(WorldDockMinimap(minimap as Table))
+    private val sectionInset = 5f
+    private val sectionFrame = minimalSectionFrame()
+    /** У Minimal свои углы и прямые планки; их экранная толщина постоянна для всех трёх секций. */
+    private fun minimalSectionFrame(): com.badlogic.gdx.scenes.scene2d.utils.NinePatchDrawable {
+        val skin = BaseScreen.skin
+        val path = com.unciv.ui.utils.RoyalUi.assetRoot + "ui/frames/minimal/border.png"
+        val key = "world-command-minimal-frame"
+        val type = com.badlogic.gdx.scenes.scene2d.utils.NinePatchDrawable::class.java
+        if (skin.has(key, type)) return skin.get(key, type)
+        val textureType = com.badlogic.gdx.graphics.Texture::class.java
+        val texture = if (skin.has(path, textureType)) skin.get(path, textureType) else {
+            com.badlogic.gdx.graphics.Texture(com.badlogic.gdx.Gdx.files.internal(path)).also {
+                it.setFilter(com.badlogic.gdx.graphics.Texture.TextureFilter.Linear, com.badlogic.gdx.graphics.Texture.TextureFilter.Linear)
+                skin.add(path, it, textureType)
+            }
+        }
+        val patch = com.badlogic.gdx.graphics.g2d.NinePatch(texture, 52, 52, 50, 50).apply { scale(0.12f, 0.12f) }
+        return com.badlogic.gdx.scenes.scene2d.utils.NinePatchDrawable(patch).also { skin.add(key, it, type) }
+    }
+
+    private val mapView = WorldDockMinimap(minimap as Table)
+    private val mapSection = framedSection(mapView)
+    private val mapCell = content.add(mapSection)
+    private val contextSection = framedSection(contextScroll)
+
+    /** Кант закреплён вокруг виджета и остаётся на месте при прокрутке содержимого. */
+    private fun framedSection(actor: Actor) = Table().apply {
+        background = sectionFrame
+        pad(sectionInset)
+        touchable = Touchable.childrenOnly
+        add(actor).minSize(0f).grow()
+    }
+    private val researchRow = research as Table
+    private val commandRow: Table
     private val heroCard = WorldHeroCard(screen)
     private var detailsOpen = false
     private val detailsToggle = "Details".toLabel(Color.valueOf("496572"), 13).apply {
@@ -54,11 +87,11 @@ internal class WorldCommandDock(
         name = "worldCommandDock"
         touchable = Touchable.childrenOnly
         content.touchable = Touchable.enabled
-        content.background = BaseScreen.skinStrings.getUiBackground(
-            "WorldScreen/CommandDock",
-            tintColor = Color.valueOf("354A3B")
-        )
-        content.pad(5f)
+        content.background = (com.unciv.ui.images.ImageGetter.getWhiteDot().drawable as com.badlogic.gdx.scenes.scene2d.utils.TextureRegionDrawable).tint(Color.valueOf("A38B5A"))
+        content.pad(1f)
+        scroll.style = ScrollPane.ScrollPaneStyle(scroll.style).apply { background = null }
+        scroll.setScrollingDisabled(true, false)
+        scroll.setScrollbarsOnTop(true)
         rows.top()
         rows.background = worldParchment()
         rows.add(cityToggle).growX().row()
@@ -74,15 +107,16 @@ internal class WorldCommandDock(
         contextScroll.style = ScrollPane.ScrollPaneStyle(contextScroll.style)
             .apply { background = worldParchment() }
         contextScroll.setScrollingDisabled(true, false)
+        (research as Table).background = worldParchment()
         content.row()
         content.add(research).minWidth(0f).growX().row()
-        content.add(scroll).minWidth(0f).minHeight(0f).grow().row()
-        val turnRow = Table().apply {
+        content.add(framedSection(scroll)).minWidth(0f).minHeight(0f).grow().row()
+        commandRow = Table().apply {
             background = worldParchment()
-            add(turn).minWidth(0f).expandX().right().pad(2f)
+            add(turn).minWidth(0f).growX()
         }
-        content.add(turnRow).minWidth(0f).growX().padTop(2f).row()
-        content.add(contextScroll).minWidth(0f).growX().padTop(2f).row()
+        content.add(commandRow).minWidth(0f).growX().padTop(1f).row()
+        content.add(contextSection).minWidth(0f).growX().row()
         add(handle).width(30f).height(52f)
         add(content).grow()
         cityToggle.onClick { citiesOpen = !citiesOpen; screen.shouldUpdate = true }
@@ -92,7 +126,7 @@ internal class WorldCommandDock(
     fun refresh() {
         val height = screen.topBar.y.coerceAtLeast(1f)
         val panelWidth = screen.commandPanelWidth()
-        val innerWidth = (panelWidth - 12f).coerceAtLeast(1f)
+        val innerWidth = (panelWidth - content.padLeft - content.padRight).coerceAtLeast(1f)
         val width = if (collapsed) 30f else panelWidth + 30f
         content.isVisible = !collapsed
         getCell(content).width(if (collapsed) 0f else panelWidth).minWidth(0f)
@@ -110,13 +144,25 @@ internal class WorldCommandDock(
             val count = cityToggle.children.peek() as com.badlogic.gdx.scenes.scene2d.ui.Label
             count.setText("${entries.size}  ${if (citiesOpen) "▾" else "›"}")
             cityList.isVisible = citiesOpen && entries.isNotEmpty()
-            citiesCell.width(innerWidth)
+            citiesCell.minWidth(0f).growX()
                 .height(if (cityList.isVisible) minOf(cities.prefHeight, height * 0.15f) else 0f)
-            rows.getCell(cityToggle).width(innerWidth)
-            heroCard.update(screen.bottomUnitTable.selectedUnit, innerWidth)
-            mapCell.size(if (minimap.isVisible) minOf(innerWidth, height * 0.22f) else 0f)
-            mapCell.actor.invalidate()
-            contextCell.width(innerWidth).height(minOf(innerWidth, height * 0.20f))
+            rows.getCell(cityToggle).minWidth(0f).growX()
+            val sectionWidth = (innerWidth - 2f * sectionInset).coerceAtLeast(1f)
+            heroCard.update(screen.bottomUnitTable.selectedUnit, sectionWidth)
+            mapSection.isVisible = minimap.isVisible
+            val mapHeight = if (mapSection.isVisible)
+                minOf(mapView.heightForWidth(sectionWidth) + 2f * sectionInset, height * 0.34f)
+            else 0f
+            mapCell.width(innerWidth).height(mapHeight)
+            mapView.invalidate()
+            // Высоту обычной карточки задают реальные строки описания с учётом переноса.
+            val contextHeight = if (contextScroll.actor is com.unciv.ui.worldscreen.bottombar.TileInfoTable) {
+                val wanted = contextScroll.prefHeight + 2f * sectionInset
+                val fixed = mapHeight + researchRow.prefHeight + commandRow.prefHeight
+                val budget = (height - fixed - minOf(72f, height * 0.15f) - 6f).coerceAtLeast(1f)
+                minOf(wanted, budget)
+            } else minOf(innerWidth, height * 0.20f)
+            contextCell.width(innerWidth).height(contextHeight)
             val hasSelection =
                     screen.bottomUnitTable.selectedUnit != null || screen.bottomUnitTable.selectedCity != null
             detailsToggle.isVisible = hasSelection
@@ -133,7 +179,7 @@ internal class WorldCommandDock(
     }
 
     val coveredWidth: Float get() = if (collapsed) 0f else width - 30f
-    private val contextCell = checkNotNull(content.getCell(contextScroll))
+    private val contextCell = checkNotNull(content.getCell(contextSection))
 
     fun showContext(actor: Actor) {
         if (contextScroll.actor === actor && actor.parent === contextScroll) return

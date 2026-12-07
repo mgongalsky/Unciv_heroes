@@ -1436,6 +1436,26 @@ internal object CityScreenGoldenChecks {
                                     return null
                                 }
 
+                                // На эталонных размерах городская сводка целиком видна при открытии клетки.
+                                val graphics = com.badlogic.gdx.Gdx.graphics
+                                if (!briefing && (graphics.width to graphics.height) in setOf(1568 to 825, 1280 to 720)) {
+                                    fun tilePane(group: com.badlogic.gdx.scenes.scene2d.Group): com.badlogic.gdx.scenes.scene2d.ui.ScrollPane? {
+                                        if (group is com.badlogic.gdx.scenes.scene2d.ui.ScrollPane &&
+                                            group.actor is com.unciv.ui.worldscreen.bottombar.TileInfoTable) return group
+                                        for (child in group.children) {
+                                            if (child is com.badlogic.gdx.scenes.scene2d.Group) tilePane(child)?.let { return it }
+                                        }
+                                        return null
+                                    }
+                                    val pane = checkNotNull(tilePane(dock))
+                                    pane.validate()
+                                    val tileSummary = pane.actor as com.badlogic.gdx.scenes.scene2d.ui.Table
+                                    check(tileSummary.children.size > 0)
+                                    println("City tile summary: content=${tileSummary.prefHeight}, viewport=${pane.scrollHeight}, overflow=${pane.maxY}")
+                                    check(pane.maxY <= 1f && tileSummary.prefHeight <= pane.scrollHeight + 1f) {
+                                        "The selected city tile description extends below its viewport"
+                                    }
+                                }
                                 val turn = checkNotNull(findTurn(dock))
                                 val origin = turn.localToStageCoordinates(Vector2())
                                 val end = turn.localToStageCoordinates(

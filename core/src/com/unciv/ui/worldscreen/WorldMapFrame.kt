@@ -9,7 +9,7 @@ import com.unciv.ui.utils.BaseScreen
 import kotlin.math.roundToInt
 
 /** Лавровая кайма карты. Размеры задаются в координатах сцены, текстурами владеет игровой Skin. */
-internal class WorldMapFrame : BaseDrawable() {
+internal class WorldMapFrame(private val cornerSize: Float = 48f) : BaseDrawable() {
     private val ribbon = loadRegion("ribbon")
     private val bottomRibbon = reflected(ribbon, false, true)
     private val corner = loadRegion("corner-tl")
@@ -19,7 +19,7 @@ internal class WorldMapFrame : BaseDrawable() {
 
     override fun draw(batch: Batch, x: Float, y: Float, width: Float, height: Float) {
         if (width <= 0f || height <= 0f) return
-        val joint = minOf(48f, width / 4f, height / 4f)
+        val joint = minOf(cornerSize, width / 4f, height / 4f)
         val band = joint * 0.28f
         val motifLength = band * ribbon.regionWidth / ribbon.regionHeight
         val columns = (width / motifLength).roundToInt().coerceAtLeast(1)
