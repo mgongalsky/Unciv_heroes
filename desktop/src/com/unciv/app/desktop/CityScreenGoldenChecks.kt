@@ -1,5 +1,7 @@
 package com.unciv.app.desktop
 
+import com.unciv.models.translations.tr
+
 import com.badlogic.gdx.math.Vector2
 import com.unciv.logic.GameInfo
 import com.unciv.logic.city.CityInfo
@@ -942,7 +944,9 @@ internal object CityScreenGoldenChecks {
             .map { it?.let { troop -> troop.unitName to troop.amount } }
         val visitor = city.getVisitingHero()?.army?.getAllTroops()
             ?.map { it?.let { troop -> troop.unitName to troop.amount } }
-        check(pager.pageCount() == 5)
+        val expectedPages = listOf("Map", "Construction", "Tile", "Stats", "Army", "Hero", "Buildings")
+        val actualPages = (0 until pager.pageCount()).map { pager.getPageButton(it).name }
+        check(actualPages == expectedPages) { "Expected $expectedPages, found $actualPages" }
         fun assertBounds(actor: com.badlogic.gdx.scenes.scene2d.Actor) {
             val bottom = actor.localToStageCoordinates(Vector2.Zero.cpy())
             val top = actor.localToStageCoordinates(Vector2(actor.width, actor.height))
@@ -950,7 +954,7 @@ internal object CityScreenGoldenChecks {
                 "Compact city actor ${actor.name}: $bottom .. $top outside ${screen.stage.width}x${screen.stage.height}"
             }
         }
-        for (caption in listOf("Map", "Construction", "Stats", "Army", "Details", "Map")) {
+        for (caption in expectedPages + "Map") {
             val index = pager.getPageIndex(caption)
             val button = pager.getPageButton(index)
             var ancestor = button.parent
@@ -982,11 +986,12 @@ internal object CityScreenGoldenChecks {
             pager.validate()
             check(pager.activePage == index) { "Click did not activate compact city page $caption" }
             assertBounds(pager)
-            val exit =
-                    root.children.filterIsInstance<com.badlogic.gdx.scenes.scene2d.ui.TextButton>()
-                        .single()
+            val exit = actors.filterIsInstance<com.badlogic.gdx.scenes.scene2d.ui.TextButton>()
+                .single { it.text.toString() == "Exit city".tr() }
             assertBounds(exit)
-            check(exit.top <= pager.y + 1f)
+            val exitBottom = exit.localToStageCoordinates(Vector2())
+            val pagerTop = pager.localToStageCoordinates(Vector2(0f, pager.height))
+            check(exitBottom.y >= pagerTop.y - 1f)
             check(pager.height > 100f)
             if (caption == "Map") {
                 val mapPage =
@@ -997,7 +1002,7 @@ internal object CityScreenGoldenChecks {
             }
             if (caption == "Army") {
                 actors.clear()
-                collect(pager)
+                collect(root)
                 val armies = actors.filterIsInstance<com.unciv.ui.army.ArmyView>()
                 check(armies.size == 2)
                 val first = armies[0].localToStageCoordinates(Vector2.Zero.cpy())
@@ -1074,16 +1079,10 @@ internal object CityScreenGoldenChecks {
         )
         root.validate()
         check(screen.selectedTile === tile.tileInfo) { "Compact map click did not select the tile" }
-        check(pager.activePage == pager.getPageIndex("Details"))
-        fun findCard(actor: com.badlogic.gdx.scenes.scene2d.Actor): com.unciv.ui.cityscreen.CityScreenTileTable? {
-            if (actor is com.unciv.ui.cityscreen.CityScreenTileTable) return actor
-            if (actor is com.badlogic.gdx.scenes.scene2d.Group)
-                for (child in actor.children) findCard(child)?.let { return it }
-            return null
-        }
-
-        val card = checkNotNull(findCard(pager))
-        check(card.isVisible && card.width > 0f && card.height > 0f)
+        check(pager.activePage == pager.getPageIndex("Tile"))
+        val page = checkNotNull(pager.findActor<com.badlogic.gdx.scenes.scene2d.ui.Table>("cityTilePage"))
+        val card = page.children.filterIsInstance<com.badlogic.gdx.scenes.scene2d.ui.Table>().single()
+        check(card.isVisible && card.children.size > 0 && card.width > 0f && card.height > 0f)
         check(city.civInfo.gold == gold && city.population.foodStored == food)
         check(city.workedTiles.toSet() == worked && city.lockedTiles.toSet() == locked)
         check(city.cityConstructions.constructionQueue.toList() == queue)
@@ -1107,7 +1106,7 @@ internal object CityScreenGoldenChecks {
                 screen.stage.actors.filterIsInstance<com.unciv.ui.popup.ToastPopup>().toSet()
         try {
             for (buying in listOf(false, true)) {
-                pager.selectPage("Details")
+                pager.selectPage("Construction")
                 screen.startPickTileForCreatesOneImprovement(
                     building,
                     com.unciv.models.stats.Stat.Gold,
@@ -1294,13 +1293,50 @@ internal object CityScreenGoldenChecks {
                 val previousSize = game.settings.screenSize
                 val first = try {
                     game.settings.screenSize = com.unciv.models.metadata.ScreenSize.Large
-                    com.unciv.ui.cityscreen.CitySandbox.createScreen()
+                    com.unciv.ui.cityscreen.CitySandbox.createScreen(previewArmy = true)
                 } finally {
                     game.settings.screenSize = previousSize
                 }
                 game.replaceCurrentScreen(first)
-                val city = first.stage.actors
-                    .filterIsInstance<com.unciv.ui.cityscreen.CityScreenTileTable>().single().city
+                val cityRoot = checkNotNull(first.stage.root.findActor<com.badlogic.gdx.scenes.scene2d.ui.Table>("cityCompactRoot"))
+                val pager = checkNotNull(cityRoot.findActor<com.unciv.ui.utils.TabbedPager>("cityCompactPager"))
+                pager.selectPage("Army")
+                cityRoot.validate()
+                pager.validate()
+                pager.setPageScrollY(pager.getPageIndex("Army"), Float.MAX_VALUE)
+                first.stage.draw()
+                fun clickSupply(name: String) {
+                    cityRoot.validate()
+                    pager.validate()
+                    pager.setPageScrollY(pager.getPageIndex("Army"), Float.MAX_VALUE)
+                    first.stage.draw()
+                    val button = checkNotNull(pager.findActor<com.badlogic.gdx.scenes.scene2d.ui.TextButton>(name))
+                    check(!button.isDisabled)
+                    val point = button.localToStageCoordinates(Vector2(button.width / 2f, button.height / 2f))
+                    val hit = first.stage.hit(point.x, point.y, true)
+                    check(hit === button || hit?.isDescendantOf(button) == true) { "$name is outside the clickable viewport" }
+                    first.stage.stageToScreenCoordinates(point)
+                    first.stage.touchDown(point.x.toInt(), point.y.toInt(), 0, com.badlogic.gdx.Input.Buttons.LEFT)
+                    first.stage.touchUp(point.x.toInt(), point.y.toInt(), 0, com.badlogic.gdx.Input.Buttons.LEFT)
+                }
+                fun center(actor: com.badlogic.gdx.scenes.scene2d.Actor): com.unciv.ui.cityscreen.CityTileGroup? {
+                    if (actor is com.unciv.ui.cityscreen.CityTileGroup && actor.tileInfo.isCityCenter()) return actor
+                    if (actor is com.badlogic.gdx.scenes.scene2d.Group)
+                        for (child in actor.children) center(child)?.let { return it }
+                    return null
+                }
+                if (pager.getPageIndex("Map") >= 0) pager.selectPage("Map")
+                val city = checkNotNull(checkNotNull(center(first.stage.root)).tileInfo.getCity())
+                pager.selectPage("Army")
+                val visitor = checkNotNull(city.getVisitingHero())
+                check(city.population.foodStored == 20 && visitor.hero.currentFood == 6f)
+                clickSupply("cityHeroSupplyMax")
+                check(city.population.foodStored == 11 && visitor.hero.currentFood == 15f)
+                val autoBefore = city.autoFeedHero
+                clickSupply("cityHeroSupplyAuto")
+                check(city.autoFeedHero != autoBefore)
+                check(city.population.foodStored == 11 && visitor.hero.currentFood == 15f)
+                pager.selectPage("Construction")
                 val world = city.civInfo.gameInfo
                 val hero = checkNotNull(city.getVisitingHero())
                 check(world.civilizations.size == 1 && city.civInfo.cities.size == 1)
@@ -1351,6 +1387,29 @@ internal object CityScreenGoldenChecks {
                 playersTurn = true
                 check(restrictedCopy.isPlayersTurn && !restrictedCopy.canChangeState)
 
+                val homeTile = hero.getTile()
+                hero.removeFromTile()
+                try {
+                    check(city.getVisitingHero() == null)
+                    val emptyScreen = restrictedCopy.recreate() as CityScreen
+                    game.replaceCurrentScreen(emptyScreen)
+                    val emptyPager = checkNotNull(emptyScreen.stage.root.findActor<com.unciv.ui.utils.TabbedPager>("cityCompactPager"))
+                    fun verifyEmptyMessage(containerName: String) {
+                        val container = checkNotNull(emptyPager.findActor<com.badlogic.gdx.scenes.scene2d.ui.Table>(containerName))
+                        check(container.children.filterIsInstance<com.badlogic.gdx.scenes.scene2d.ui.Label>()
+                            .any { it.text.toString() == "No visiting hero".tr() }) { "Missing empty state in $containerName" }
+                    }
+                    emptyPager.selectPage("Army")
+                    checkNotNull(emptyPager.findActor<com.unciv.ui.army.ArmyView>("cityGarrisonSlots"))
+                    check(emptyPager.findActor<com.unciv.ui.army.ArmyView>("cityHeroSlots") == null)
+                    verifyEmptyMessage("cityHeroSupplyTable")
+                    emptyPager.selectPage("Hero")
+                    verifyEmptyMessage("cityHeroPage")
+                } finally {
+                    hero.putInTile(homeTile)
+                }
+                check(city.getVisitingHero() === hero)
+
                 city.name = originalName
                 // Проверяем также общий путь, используемый покупкой клетки и переименованием.
                 val finalScreen = second.createCityScreen(initSelectedTile = city.getCenterTile())
@@ -1358,20 +1417,19 @@ internal object CityScreenGoldenChecks {
                 check(finalScreen.selectedTile === city.getCenterTile())
                 check(finalScreen.canChangeState && finalScreen.isPlayersTurn)
                 check(game.worldScreen == null && game.gameInfo == null)
+                val finalPager = checkNotNull(finalScreen.stage.root.findActor<com.unciv.ui.utils.TabbedPager>("cityCompactPager"))
+                check(finalPager.activePage == finalPager.getPageIndex("Tile"))
+                if (finalPager.getPageIndex("Map") >= 0) finalPager.selectPage("Map")
+                check(center(finalScreen.stage.root)?.tileInfo === city.getCenterTile())
+                finalPager.selectPage("Construction")
                 finalScreen.stage.root.addAction(object : com.badlogic.gdx.scenes.scene2d.Action() {
                     override fun act(delta: Float): Boolean {
-                        val actors = ArrayList<com.badlogic.gdx.scenes.scene2d.Actor>()
-                        fun collect(actor: com.badlogic.gdx.scenes.scene2d.Actor) {
-                            actors.add(actor)
-                            if (actor is com.badlogic.gdx.scenes.scene2d.Group)
-                                actor.children.toList().forEach { collect(it) }
-                            if (actor is com.unciv.ui.utils.ExpanderTab && !actor.isOpen)
-                                collect(actor.innerTable)
-                        }
-                        collect(finalScreen.stage.root)
-                        if (actors.none { it.name?.startsWith("cityConstruction:") == true }) return false
-                        check(actors.any { it is com.unciv.ui.cityscreen.CityTileGroup })
-                        check(actors.filterIsInstance<com.unciv.ui.army.ArmyView>().size == 2)
+                        if (finalPager.findActor<com.badlogic.gdx.scenes.scene2d.Actor>("cityConstruction:Worker") == null) return false
+                        verifyCatalogueReturn(finalScreen, finalPager, city)
+                        finalPager.selectPage("Army")
+                        checkNotNull(finalPager.findActor<com.unciv.ui.army.ArmyView>("cityGarrisonSlots"))
+                        checkNotNull(finalPager.findActor<com.unciv.ui.army.ArmyView>("cityHeroSlots"))
+                        finalPager.selectPage("Tile")
                         check(city.getVisitingHero() === hero && world.turns == turns)
                         check(city.cityConstructions.constructionQueue.toList() == queue)
                         check(game.worldScreen == null && game.gameInfo == null)
@@ -1381,6 +1439,53 @@ internal object CityScreenGoldenChecks {
                 })
             }
         }
+    }
+
+    private fun verifyCatalogueReturn(screen: CityScreen, pager: com.unciv.ui.utils.TabbedPager, city: CityInfo) {
+        val stage = screen.stage
+        val worker = checkNotNull(pager.findActor<com.badlogic.gdx.scenes.scene2d.ui.Table>("cityConstruction:Worker"))
+        val pane = generateSequence(worker.parent) { it.parent }
+            .filterIsInstance<com.badlogic.gdx.scenes.scene2d.ui.ScrollPane>().first()
+        fun rows() = (pane.actor as com.badlogic.gdx.scenes.scene2d.ui.Table).children
+            .filterIsInstance<com.badlogic.gdx.scenes.scene2d.ui.Table>()
+            .filter { it.name?.startsWith("cityConstruction:") == true }
+        fun clickPoint(actor: com.badlogic.gdx.scenes.scene2d.Actor): Vector2? {
+            val point = actor.localToStageCoordinates(Vector2(actor.width / 2, actor.height / 2))
+            val hit = stage.hit(point.x, point.y, true) ?: return null
+            return if (hit === actor || hit.isDescendantOf(actor)) stage.stageToScreenCoordinates(point) else null
+        }
+        fun click(point: Vector2) {
+            stage.touchDown(point.x.toInt(), point.y.toInt(), 0, com.badlogic.gdx.Input.Buttons.LEFT)
+            stage.touchUp(point.x.toInt(), point.y.toInt(), 0, com.badlogic.gdx.Input.Buttons.LEFT)
+        }
+        stage.draw()
+        check(pane.maxY > 0f) { "Fixture must have a scrollable catalogue" }
+        pane.scrollY = pane.maxY / 2
+        pane.updateVisualScroll()
+        stage.draw()
+        val offset = pane.scrollY
+        val order = rows().map { it.name }
+        val queue = city.cityConstructions.constructionQueue.toList()
+        val (project, point) = rows().firstNotNullOfOrNull { row ->
+            val info = row.children.filterIsInstance<com.badlogic.gdx.scenes.scene2d.ui.TextButton>().single { it.text.toString() == "?" }
+            clickPoint(info)?.let { row.name.substringAfter(':') to it }
+        } ?: error("No clickable description at catalogue offset $offset")
+        click(point)
+        check(screen.selectedConstruction?.name == project)
+        check(pager.activePage == pager.getPageIndex("Construction"))
+        stage.draw()
+        fun findBack(actor: com.badlogic.gdx.scenes.scene2d.Actor): com.badlogic.gdx.scenes.scene2d.ui.TextButton? {
+            if (actor is com.badlogic.gdx.scenes.scene2d.ui.TextButton && actor.text.toString() == "Back".tr()) return actor
+            if (actor is com.badlogic.gdx.scenes.scene2d.Group)
+                for (child in actor.children) findBack(child)?.let { return it }
+            return null
+        }
+        click(checkNotNull(clickPoint(checkNotNull(findBack(pager)))))
+        stage.draw()
+        check(screen.selectedConstruction == null && pane.stage === stage)
+        check(rows().map { it.name } == order)
+        check(kotlin.math.abs(pane.scrollY - offset) < 1f) { "Catalogue offset changed from $offset to ${pane.scrollY}" }
+        check(city.cityConstructions.constructionQueue.toList() == queue)
     }
 
     fun worldPreviewScreen(onRendered: () -> Unit): BaseScreen = object : BaseScreen() {

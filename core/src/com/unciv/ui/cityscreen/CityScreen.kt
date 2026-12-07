@@ -557,10 +557,10 @@ class CityScreen(
 
     /** Шапка закреплена над вкладками, каталог и очередь получают отдельные области прокрутки. */
     private fun createCompactLayout() {
-        val wide = stage.width >= 900f
         val minimumControls = (stage.width / 3f).coerceAtLeast(300f) + 104f
-        val mapSide = if (wide) minOf(stage.height, stage.width - minimumControls)
-            .coerceAtLeast(1f) else 0f
+        val availableMapSide = minOf(stage.height, stage.width - minimumControls)
+        val wide = stage.width > stage.height && availableMapSide >= minimumControls
+        val mapSide = if (wide) availableMapSide else 0f
         val controlsWidth = if (wide) stage.width - mapSide else stage.width
         val contentWidth = (controlsWidth - if (wide) 48f else 12f).coerceAtLeast(1f)
         cityPickerTable.remove()
@@ -602,6 +602,7 @@ class CityScreen(
             add(razeCityButtonHolder).padTop(5f).row()
         })
         pager.addPage("Army", createArmyContent(contentWidth))
+        addHeroPage(contentWidth)
         tileTable.remove()
         selectedConstructionTable.remove()
         addBuildingsPage(pager, contentWidth)
@@ -767,7 +768,14 @@ class CityScreen(
 
     /** Создаёт связанные страницы до оформления ленты; Army сохраняет обе стороны обмена. */
     private fun createArmyContent(contentWidth: Float): Table {
-        addHeroPage(contentWidth)
+        val supply = CityHeroSupplyTable(
+            onTransfer = heroSupplyAdapter::transfer,
+            onMaximum = heroSupplyAdapter::supplyMaximum,
+            onToggle = heroSupplyAdapter::toggleAutomatic,
+            onChanged = { update(triggeredByArmyView = true) }
+        )
+        heroSupplyTable = supply
+        val innerWidth = (contentWidth - 24f).coerceAtLeast(1f)
         return object : Table(), com.unciv.ui.utils.TabbedPager.IPageExtensions {
             override fun activated(
                 index: Int,
@@ -797,13 +805,23 @@ class CityScreen(
                 visitingArmyView.name = "cityHeroSlots"
                 add(visitingArmyView).left().padLeft(8f).padRight(8f).row()
             }
+            add(supply).width(innerWidth).left().pad(8f).padTop(16f).row()
         }
     }
 
-    /** Вкладка существует только для посетителя; армия использует общую модель и отдельный Actor. */
+    /** Для пустого города показывается подпись. Армия посетителя использует отдельный Actor. */
     private fun addHeroPage(contentWidth: Float) {
-        val hero = visitingHero ?: return
         val pager = checkNotNull(compactPager)
+        val hero = visitingHero
+        if (hero == null) {
+            val emptyPage = Table().apply {
+                name = "cityHeroPage"
+                top().left()
+                add("No visiting hero".toLabel(fontColor = Color.valueOf("453925"))).left().pad(8f)
+            }
+            pager.addPage("Hero", emptyPage)
+            return
+        }
         val innerWidth = (contentWidth - 24f).coerceAtLeast(1f)
         val details = com.unciv.ui.heroscreen.HeroDetailsTable(true).apply {
             name = "cityHeroDetails"
@@ -813,13 +831,6 @@ class CityScreen(
             name = "cityHeroOverviewSlots"
         }
         heroPageArmyView = army
-        val supply = CityHeroSupplyTable(
-            onTransfer = heroSupplyAdapter::transfer,
-            onMaximum = heroSupplyAdapter::supplyMaximum,
-            onToggle = heroSupplyAdapter::toggleAutomatic,
-            onChanged = { update(triggeredByArmyView = true) }
-        )
-        heroSupplyTable = supply
         val snapshot = heroSupplyAdapter.read()
         details.update(
             com.unciv.ui.heroscreen.HeroOverviewSnapshotAdapter.read(
@@ -827,7 +838,7 @@ class CityScreen(
                 snapshot.enabled
             ), innerWidth
         )
-        supply.update(snapshot, innerWidth)
+
         val page = object : Table(), com.unciv.ui.utils.TabbedPager.IPageExtensions {
             override fun activated(
                 index: Int,
@@ -851,7 +862,7 @@ class CityScreen(
             add(details).width(innerWidth).left().pad(8f).row()
             add("Army".toLabel(fontColor = Color.valueOf("355A80"))).left().pad(8f).row()
             add(army).left().padLeft(8f).padRight(8f).row()
-            add(supply).width(innerWidth).left().pad(8f).padTop(16f).row()
+
         }
         pager.addPage("Hero", page)
     }

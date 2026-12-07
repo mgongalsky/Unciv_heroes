@@ -19,16 +19,17 @@ internal class CityConstructionCategories(initial: String, onSelect: (String) ->
     private val labels = captions.map { it.toLabel(fontSize = 16, fontColor = Color.valueOf("365C85")) }
 
     init {
-        val left = region("frames/junior-left.png")
-        val right = region("frames/junior-right.png")
-        val centre = region("frames/junior-centre-tile.png")
+        val left = HeroicCityStyle.handoffRegion("junior-left")
+        val right = HeroicCityStyle.handoffRegion("junior-right")
+        val centre = HeroicCityStyle.handoffRegion("junior-paper")
         val selectedPaper = selectionRegion()
         background = object : BaseDrawable() {
             override fun draw(batch: Batch, x: Float, y: Float, width: Float, height: Float) {
                 if (width <= 0f || height <= 0f) return
-                val cap = minOf(height * 190f / 330f, width / 2f)
-                val end = width - cap
-                val tileWidth = height * 1690f / 330f
+                val cap = minOf(height * left.regionWidth / left.regionHeight, width / 2f)
+                val rightCap = minOf(height * right.regionWidth / right.regionHeight, width / 2f)
+                val end = width - rightCap
+                val tileWidth = height * centre.regionWidth / centre.regionHeight
                 val tabWidth = (width - 54f).coerceAtLeast(0f) / 3f
                 val selectedStart = 27f + selected * tabWidth
                 val selectedEnd = selectedStart + tabWidth
@@ -47,7 +48,7 @@ internal class CityConstructionCategories(initial: String, onSelect: (String) ->
                     tileX += tileWidth
                 }
                 batch.draw(left, x, y, cap, height)
-                batch.draw(right, x + width - cap, y, cap, height)
+                batch.draw(right, x + end, y, rightCap, height)
             }
         }
         padLeft(27f).padRight(27f)
@@ -77,25 +78,15 @@ internal class CityConstructionCategories(initial: String, onSelect: (String) ->
     }
 
     companion object {
-        private const val root = "UI_bundles/Heroic-Civs-LibGDX-Handoff/heroic-civs-libgdx-handoff/libgdx-ready/"
-        private fun region(path: String): TextureRegion {
-            val skin = BaseScreen.skin
-            val key = "heroic-city-category:$path"
-            val texture = if (skin.has(key, Texture::class.java)) skin.get(key, Texture::class.java)
-            else Texture(Gdx.files.internal(root + path)).also {
-                it.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear)
-                skin.add(key, it, Texture::class.java)
-            }
-            return TextureRegion(texture)
-        }
+        private const val root = "UI_bundles/HeroicCivs-LibGDX-Handoff/HeroicCivs-Handoff/skin/"
 
         /** Маска создаётся один раз по альфа-каналу бумаги, оставляя видимой её рисованную кромку. */
         private fun selectionRegion(): TextureRegion {
             val skin = BaseScreen.skin
             val key = "heroic-city-category:selection"
             if (skin.has(key, Texture::class.java)) return TextureRegion(skin.get(key, Texture::class.java))
-            val paper = Pixmap(Gdx.files.internal(root + "frames/junior-centre-tile.png"))
-            val cloth = Pixmap(Gdx.files.internal(root + "materials/azure/cloth-tab.png"))
+            val paper = Pixmap(Gdx.files.internal(root + "junior-paper.png"))
+            val cloth = Pixmap(Gdx.files.internal(root + "cloth-tab.png"))
             val mask = Pixmap(paper.width, paper.height, Pixmap.Format.RGBA8888)
             try {
                 val inset = maxOf(1, (paper.height * 1.35f / 48f).toInt())

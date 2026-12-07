@@ -49,8 +49,8 @@ These shapes are used all over Unciv and can be replaced to make a lot of UI ele
 | CityScreen/CityStatsTable/ | Background | null | |
 | CityScreen/CityStatsTable/ | InnerTable | null | |
 | CityScreen/CityStatsTable/ | InnerTable | null | |
+| CityScreen/CityStatsTable/ | InnerTable | null | |
 | CityScreen/CityStatsTable/ | InnerTable", tintColor = Color.valueOf("DDD0AB | null | |
-| CityScreen/CityStatsTable/ | InnerTable", tintColor = Color.valueOf("EADFBD | null | |
 | CityScreen/CityStatsTable/ | InnerTable", tintColor = Color.valueOf("EADFBD | null | |
 | CityScreen/CityStatsTable/ | InnerTable", tintColor = Color.valueOf("EADFBD | null | |
 | CityScreen/CityStatsTable/ | InnerTable", tintColor = Color.valueOf("EADFBD | null | |

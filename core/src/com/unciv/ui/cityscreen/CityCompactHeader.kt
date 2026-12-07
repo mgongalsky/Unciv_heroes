@@ -11,7 +11,7 @@ import com.unciv.models.stats.Stat
 import com.unciv.models.translations.tr
 import com.unciv.ui.images.ImageGetter
 import com.unciv.ui.popup.AskTextPopup
-import com.unciv.ui.utils.AutoScrollPane
+import com.unciv.ui.utils.UncivTooltip.Companion.addTooltip
 import com.unciv.ui.utils.BaseScreen
 import com.unciv.ui.utils.extensions.onClick
 import com.unciv.ui.utils.extensions.toLabel
@@ -25,15 +25,9 @@ internal class CityCompactHeader(
 ) : Table() {
     private val ink = Color.valueOf("453925")
     private val incomes = Table()
-    private val incomeScroll = AutoScrollPane(incomes).apply {
-        setScrollingDisabled(false, true)
-        setOverscroll(false, false)
-    }
-
     /** Перечитывает доходы, население и прогресс после существующих игровых команд. */
     fun update() {
         val city = screen.city
-        val savedScroll = incomeScroll.scrollX
         clearChildren()
         top().left()
         val title = Table().apply { left() }
@@ -56,17 +50,20 @@ internal class CityCompactHeader(
             setEllipsis(true)
             setAlignment(Align.left)
         }
-        if (screen.canChangeState) name.onClick {
-            AskTextPopup(screen,
-                label = "Please enter a new name for your city",
-                defaultText = city.name,
-                validate = { it.isNotBlank() },
-                actionOnOk = {
-                    city.name = it
-                    screen.game.replaceCurrentScreen(screen.createCityScreen())
-                }
-            ).open()
-        }
+        if (screen.canChangeState) name.addListener(object : com.badlogic.gdx.scenes.scene2d.utils.ClickListener() {
+            override fun clicked(event: com.badlogic.gdx.scenes.scene2d.InputEvent, x: Float, y: Float) {
+                if (tapCount != 2) return
+                AskTextPopup(screen,
+                    label = "Please enter a new name for your city",
+                    defaultText = city.name,
+                    validate = { it.isNotBlank() },
+                    actionOnOk = {
+                        city.name = it
+                        screen.game.replaceCurrentScreen(screen.createCityScreen())
+                    }
+                ).open()
+            }
+        })
         title.add(name).minWidth(0f).growX()
         title.add(ImageGetter.getStatIcon("Population")).size(18f).padLeft(5f)
         title.add(city.population.population.toString().toLabel(fontSize = 18, fontColor = ink)).padRight(5f)
@@ -82,17 +79,30 @@ internal class CityCompactHeader(
 
         incomes.clearChildren()
         incomes.left()
+        var usedWidth = 0f
+        fun addControl(control: Table) {
+            val width = minOf(control.prefWidth + 3f, contentWidth)
+            if (usedWidth > 0f && usedWidth + width > contentWidth) {
+                incomes.row()
+                usedWidth = 0f
+            }
+            // Каждая строка имеет собственные колонки: длинная команда не расширяет ячейки доходов.
+            if (usedWidth == 0f) incomes.add(Table().left()).width(contentWidth).left()
+            val line = incomes.children.peek() as Table
+            line.add(control).width((width - 3f).coerceAtLeast(1f)).minHeight(30f).padRight(3f)
+            usedWidth += width
+        }
         fun focusCell(caption: String, stat: Stat?, value: String?) {
             val focus = if (stat == null) CityFocus.NoFocus else city.cityAIFocus.safeValueOf(stat)
             val cell = Table().apply {
                 background = BaseScreen.skinStrings.getUiBackground("CityScreen/CityStatsTable/InnerTable",
                     tintColor = Color.valueOf(if (city.cityAIFocus == focus) "BCCCDD" else "EADFBD"))
                 pad(3f)
-                if (stat == null) add(caption.toLabel(fontSize = 16, fontColor = ink))
+                if (stat == null) add(com.badlogic.gdx.scenes.scene2d.ui.Image(HeroicCityStyle.handoffRegion("balance"))).size(20f)
                 else {
                     add(ImageGetter.getStatIcon(stat.name)).size(20f).padRight(3f)
                     val number = value!!.toLabel(fontSize = 16, fontColor = ink)
-                    add(number).minWidth(40f).left()
+                    add(number).minWidth(26f).left()
                 }
             }
             if (screen.canCityBeChanged()) {
@@ -103,7 +113,8 @@ internal class CityCompactHeader(
                     screen.update()
                 }
             }
-            incomes.add(cell).height(30f).padRight(3f)
+            cell.addTooltip(caption)
+            addControl(cell)
         }
         focusCell("Default Focus", null, null)
         for ((stat, amount) in city.cityStats.currentCityStats) {
@@ -111,10 +122,34 @@ internal class CityCompactHeader(
             val value = if (stat == Stat.Happiness) city.cityStats.happinessList.values.sum() else amount
             focusCell(stat.name, stat, value.roundToInt().toString())
         }
-        add(incomeScroll).width(contentWidth).height(36f).row()
-        incomeScroll.validate()
-        incomeScroll.scrollX = savedScroll
-        incomeScroll.updateVisualScroll()
+        incomes.row()
+        usedWidth = 0f
+        fun citizenCommand(caption: String, selected: Boolean = false, action: () -> Unit) {
+            val control = Table().apply {
+                background = BaseScreen.skinStrings.getUiBackground("CityScreen/CityStatsTable/InnerTable",
+                    tintColor = Color.valueOf(if (selected) "BCCCDD" else "EADFBD"))
+                val label = caption.toLabel(fontSize = 16, fontColor = ink)
+                val preferred = label.prefWidth
+                label.setWrap(true)
+                add(label).width(minOf(preferred, (contentWidth - 15f).coerceAtLeast(1f))).pad(3f, 6f, 3f, 6f)
+                if (screen.canCityBeChanged()) {
+                    touchable = Touchable.enabled
+                    onClick {
+                        if (screen.canCityBeChanged()) {
+                            action()
+                            screen.update()
+                        }
+                    }
+                }
+            }
+            addControl(control)
+        }
+        citizenCommand("Reset Citizens") { city.reassignPopulation(true) }
+        citizenCommand("Avoid Growth", city.avoidGrowth) {
+            city.avoidGrowth = !city.avoidGrowth
+            city.reassignPopulation()
+        }
+        add(incomes).width(contentWidth).left().row()
 
         val construction = city.cityConstructions
         val currentName = construction.currentConstructionFromQueue

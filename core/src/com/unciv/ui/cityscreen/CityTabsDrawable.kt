@@ -20,10 +20,10 @@ internal class CityTabsDrawable(private val selection: () -> Pair<Float, Float>?
         }
         return TextureRegion(texture)
     }
-    private val left = region("frames/azure/scroll-left.png")
-    private val right = region("frames/azure/scroll-right.png")
-    private val paper = region("frames/azure/scroll-centre-tile.png")
-    private val cloth = region("materials/azure/cloth-tab.png")
+    private val left = HeroicCityStyle.handoffRegion("scroll-left")
+    private val right = HeroicCityStyle.handoffRegion("scroll-right")
+    private val paper = HeroicCityStyle.handoffRegion("scroll-paper")
+    private val cloth = HeroicCityStyle.handoffRegion("cloth-tab")
     // В полном trim PNG середина содержит только золотые рейки, бумага прозрачна.
     private val rails = region("png/frames/azure/tabs-trim-420x64.png").let {
         TextureRegion(it, 80, 0, it.regionWidth - 160, it.regionHeight)

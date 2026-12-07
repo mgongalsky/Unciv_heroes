@@ -172,9 +172,9 @@ object CityPreviewCapture {
                 return
             }
             // Отдельный кадр нижней части показывает доступность армии и команд снабжения.
-            if (heroPreview && stableFrames == 10 && System.getenv("CITY_PREVIEW_BOTTOM") == "1") {
+            if ((armyPreview || heroPreview) && stableFrames == 10 && System.getenv("CITY_PREVIEW_BOTTOM") == "1") {
                 pager?.validate()
-                pager?.setPageScrollY(pager.getPageIndex("Hero"), Float.MAX_VALUE)
+                pager?.setPageScrollY(pager.getPageIndex(if (armyPreview) "Army" else "Hero"), Float.MAX_VALUE)
             }
             if (++stableFrames < 20 || saved) return
             val pixmap = ScreenUtils.getFrameBufferPixmap(
