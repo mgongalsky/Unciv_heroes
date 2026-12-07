@@ -102,4 +102,7 @@ class StoryPresentation(private val screen: WorldScreen) {
             true
         }.open()
     }
+
+    /** Немодальная реплика, которой координатор уже назначил обработчик продолжения. */
+    internal val currentChatter: StoryChatterPanel? get() = chatter
 }

@@ -83,23 +83,22 @@ class TechPolicyDiplomacyButtons(val worldScreen: WorldScreen) : Table(BaseScree
         techButtonHolder.touchable = Touchable.disabled
         techButtonHolder.actor = null
         if (worldScreen.gameInfo.ruleSet.technologies.isEmpty() || viewingCiv.cities.isEmpty()) return
+        val tech = viewingCiv.tech
+        val current = tech.currentTechnologyName()
+        val canResearch = tech.canResearchTech()
+        if (current == null && !canResearch && tech.researchedTechnologies.isEmpty()) return
         techButtonHolder.touchable = Touchable.enabled
-
-        if (viewingCiv.tech.currentTechnology() != null) {
-            val currentTech = viewingCiv.tech.currentTechnologyName()!!
-            val innerButton = TechButton(currentTech, viewingCiv.tech)
-            innerButton.setButtonColor(colorFromRGB(7, 46, 43))
-            techButtonHolder.actor = innerButton
-            val turnsToTech = viewingCiv.tech.turnsToTech(currentTech)
-            innerButton.text.setText(currentTech.tr())
-            innerButton.turns.setText(turnsToTech + Fonts.turn)
-        } else {
-            val canResearch = viewingCiv.tech.canResearchTech()
-            if (canResearch || viewingCiv.tech.researchedTechnologies.size != 0) {
-                val text = if (canResearch) "{Pick a tech}!" else "Technologies"
-                pickTechLabel.setText(text.tr())
-                techButtonHolder.actor = pickTechButton
+        val caption = if (canResearch) "{Pick a tech}!" else "Technologies"
+        techButtonHolder.actor = when {
+            game.settings.skin == "Minimal" && current != null -> dockTechnology(current)
+            game.settings.skin == "Minimal" -> researchCard(null, caption)
+            current != null -> TechButton(current, tech).apply {
+                setButtonColor(colorFromRGB(7, 46, 43))
+                text.setText(current.tr())
+                turns.setText(tech.turnsToTech(current) + Fonts.turn)
             }
+
+            else -> pickTechButton.also { pickTechLabel.setText(caption.tr()) }
         }
     }
 
@@ -135,6 +134,41 @@ class TechPolicyDiplomacyButtons(val worldScreen: WorldScreen) : Table(BaseScree
         } else {
             espionageButtonHolder.touchable = Touchable.enabled
             espionageButtonHolder.actor = espionageButton
+        }
+    }
+
+    private fun dockTechnology(name: String): Table = researchCard(name, name)
+
+    /** Одна геометрия для пустого исследования и для технологии с накопленной наукой. */
+    private fun researchCard(technology: String?, caption: String): Table {
+        val tech = viewingCiv.tech
+        val width = (worldScreen.commandPanelWidth() - 16f).coerceAtLeast(92f)
+        val ink = Color.valueOf("425F66")
+        val cost = technology?.let { tech.costOfTech(it) } ?: 0
+        val fraction =
+                if (technology != null && cost > 0) ((cost - tech.remainingScienceToTech(technology)) / cost.toFloat()).coerceIn(
+                    0f,
+                    1f
+                ) else 0f
+        val details = Table().apply {
+            add("Research".toLabel(Color.valueOf("796744"), 12)).left().row()
+            add(caption.toLabel(ink, 17).apply { wrap = true }).growX().left().row()
+            add(
+                ImageGetter.ProgressBar((width - 86f).coerceAtLeast(12f), 3f, false)
+                    .setBackground(Color.valueOf("C4B78F"))
+                    .setProgress(Color.valueOf("577B83"), fraction)
+            ).left().padTop(2f)
+        }
+        return Table().apply {
+            background = worldParchment()
+            pad(4f)
+            add(WorldDockArt.image("yield-science")).size(25f).padRight(4f)
+            add(details).width((width - 82f).coerceAtLeast(12f)).left()
+            add((technology?.let { tech.turnsToTech(it).toString() } ?: "–").toLabel(
+                ink,
+                15
+            )).padLeft(3f)
+            add(WorldDockArt.image("hourglass")).size(14f, 18f)
         }
     }
 }

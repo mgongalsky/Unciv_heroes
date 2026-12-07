@@ -668,12 +668,23 @@ class WorldScreen(
     }
 
     private fun updateGameplayButtons() {
-        nextTurnButton.update(hasOpenPopups(), isPlayersTurn, waitingForAutosave, isNextTurnUpdateRunning(), getNextTurnAction())
-
+        nextTurnButton.update(
+            hasOpenPopups(),
+            isPlayersTurn,
+            waitingForAutosave,
+            isNextTurnUpdateRunning(),
+            getNextTurnAction()
+        )
         updateMultiplayerStatusButton()
-
+        if (game.settings.skin == "Minimal") {
+            val networkWidth = statusButtons.multiplayerStatusButton?.let { it.width + 10f } ?: 0f
+            nextTurnButton.fitCommandDock(commandPanelWidth() - 16f - networkWidth)
+        }
         statusButtons.pack()
-        statusButtons.setPosition(stage.width - statusButtons.width - 10f, topBar.y - statusButtons.height - 10f)
+        if (game.settings.skin != "Minimal") statusButtons.setPosition(
+            stage.width - statusButtons.width - 10f,
+            topBar.y - statusButtons.height - 10f
+        )
     }
 
     private fun updateMultiplayerStatusButton() {
@@ -824,17 +835,28 @@ class WorldScreen(
 
 
     override fun render(delta: Float) {
-        // Сцены создаются только в GL-потоке; очередь может измениться после движения без полного обновления карты.
         storyPresentation.update()
         if (game.screen !== this) return
+        val dock = commandDock
         if (shouldUpdate) {
             shouldUpdate = false
-            // Disable input while updating the world screen to avoid ANRs.
             Gdx.input.inputProcessor = null
             update()
+            dock?.refresh()
             showTutorialsOnNextTurn()
-            if (Gdx.input.inputProcessor == null)
-                Gdx.input.inputProcessor = stage
+            if (Gdx.input.inputProcessor == null) Gdx.input.inputProcessor = stage
+        }
+        dock?.showContext(storyPresentation.currentChatter ?: bottomTileInfoTable)
+        dock?.isVisible = uiEnabled
+        if (dock != null) {
+            val mapRight = stage.width - dock.coveredWidth
+            notificationsScroll.setTopRight(mapRight - 10f, topBar.y - 8f)
+            zoomController.setPosition(12f, 14f)
+            zoomController.isVisible = uiEnabled && game.settings.showZoomButtons
+            worldFrame?.apply {
+                isVisible = uiEnabled
+                setBounds(0f, 0f, mapRight, topBar.y.coerceAtLeast(0f))
+            }
         }
         super.render(delta)
     }
@@ -897,6 +919,34 @@ class WorldScreen(
 
     /** Представление читает сохраняемую очередь, поэтому переживает пересоздание экрана. */
     private val storyPresentation by lazy { com.unciv.ui.story.StoryPresentation(this) }
+
+    /** Декоративный слой между картой и её управлением. */
+    private val worldFrame by lazy {
+        if (game.settings.skin != "Minimal") null else com.badlogic.gdx.scenes.scene2d.ui.Image(
+            WorldMapFrame()
+        ).apply {
+            name = "worldMapFrame"
+            touchable = com.badlogic.gdx.scenes.scene2d.Touchable.disabled
+            this@WorldScreen.stage.addActor(this)
+            setZIndex(mapHolder.zIndex + 1)
+        }
+    }
+
+    /** Колонка создаётся после размещения исходных виджетов на сцене. */
+    private val commandDock by lazy {
+        if (game.settings.skin != "Minimal") null else WorldCommandDock(
+            this,
+            minimapWrapper,
+            techPolicyAndDiplomacy,
+            bottomUnitTable,
+            unitActionsTable,
+            statusButtons,
+            bottomTileInfoTable
+        ).also {
+            stage.addActor(it)
+            it.setZIndex(topBar.zIndex)
+        }
+    }
 }
 
 /** This exists so that no reference to the current world screen remains, so the old world screen can get garbage collected during [UncivGame.loadGame]. */

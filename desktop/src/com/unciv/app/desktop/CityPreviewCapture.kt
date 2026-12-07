@@ -72,16 +72,42 @@ object CityPreviewCapture {
                         settings.fontFamily
                     ),
                     initialScreenFactory = {
-                        // Настройки и отдельная модель захвата не сохраняются в пользовательскую партию.
                         UncivGame.Current.settings.citySoundsVolume = 0f
-                        val armyPreview = System.getenv("CITY_PREVIEW_ARMY") == "1"
-                        CitySandbox.createScreen(
-                            previewBuildings = !armyPreview && System.getenv("CITY_PREVIEW_BUILDINGS") == "1",
-                            previewArmy = armyPreview
-                        )
+                        if (System.getenv("WORLD_PREVIEW") == "1") {
+                            CityScreenGoldenChecks.worldPreviewScreen {
+                                // Читаем буфер после полной отрисовки текущей сцены перед сменой буферов окна.
+                                game.render()
+                                val pixmap = ScreenUtils.getFrameBufferPixmap(
+                                    0,
+                                    0,
+                                    Gdx.graphics.backBufferWidth,
+                                    Gdx.graphics.backBufferHeight
+                                )
+                                try {
+                                    output.parentFile.mkdirs()
+                                    PixmapIO.writePNG(
+                                        Gdx.files.absolute(output.path),
+                                        pixmap,
+                                        -1,
+                                        true
+                                    )
+                                    saved = true
+                                    println("CAPTURED ${output.path} (${pixmap.width}x${pixmap.height}), world")
+                                } finally {
+                                    pixmap.dispose()
+                                }
+                                Gdx.app.exit()
+                            }
+                        } else {
+                            val armyPreview = System.getenv("CITY_PREVIEW_ARMY") == "1"
+                            CitySandbox.createScreen(
+                                previewBuildings = !armyPreview && System.getenv(
+                                    "CITY_PREVIEW_BUILDINGS"
+                                ) == "1", previewArmy = armyPreview
+                            )
+                        }
                     }
-                )
-            )
+                ))
             game.create()
         }
 

@@ -1382,4 +1382,85 @@ internal object CityScreenGoldenChecks {
             }
         }
     }
+
+    fun worldPreviewScreen(onRendered: () -> Unit): BaseScreen = object : BaseScreen() {
+        private var started = false
+        override fun show() {
+            if (started) return
+            started = true
+            com.unciv.utils.concurrency.Concurrency.run("World preview setup") {
+                launchOnGLThread {
+                    val world = createWorld()
+                    game.settings.showTutorials = false
+                    game.settings.showMinimap = true
+                    val city = world.currentPlayerCiv.cities.single()
+                    val citySelected = System.getenv("WORLD_PREVIEW_CITY") == "1"
+                    if (citySelected) city.cityConstructions.constructionQueue.clear()
+                    game.loadGame(world)
+                    addVisitingHero(city)
+                    val screen = checkNotNull(game.worldScreen)
+                    val hero = checkNotNull(city.getVisitingHero())
+                    if (citySelected) {
+                        screen.mapHolder.onTileClicked(city.getCenterTile())
+                        screen.bottomUnitTable.citySelected(city)
+                    } else {
+                        screen.bottomUnitTable.selectUnit(hero)
+                        screen.bottomUnitTable.selectedUnitHasChanged = true
+                        val land = city.getCenterTile().getTilesInDistance(1)
+                            .first { it.position != city.location }
+                        screen.mapHolder.onTileClicked(land)
+                    }
+                    val briefing = System.getenv("WORLD_PREVIEW_BRIEFING") == "1"
+                    if (briefing) startPreviewBriefing(world)
+                    screen.shouldUpdate = true
+                    screen.stage.root.addAction(object : com.badlogic.gdx.scenes.scene2d.Action() {
+                        private var frames = 0
+                        override fun act(delta: Float): Boolean {
+                            if (++frames < 20 || game.screen !== screen) return false
+                            val dock = checkNotNull(
+                                screen.stage.root.findActor<com.badlogic.gdx.scenes.scene2d.Group>("worldCommandDock")
+                            )
+                            if (briefing) checkNotNull(
+                                dock.findActor<com.badlogic.gdx.scenes.scene2d.Actor>(
+                                    "story-chatter-continue"
+                                )
+                            )
+                            if (citySelected) {
+                                check(screen.bottomUnitTable.selectedCity === city)
+                                check(world.currentPlayerCiv.tech.currentTechnologyName() == null)
+                                fun findTurn(actor: com.badlogic.gdx.scenes.scene2d.Actor): com.unciv.ui.worldscreen.status.NextTurnButton? {
+                                    if (actor is com.unciv.ui.worldscreen.status.NextTurnButton) return actor
+                                    if (actor is com.badlogic.gdx.scenes.scene2d.Group) for (child in actor.children) findTurn(
+                                        child
+                                    )?.let { return it }
+                                    return null
+                                }
+
+                                val turn = checkNotNull(findTurn(dock))
+                                val origin = turn.localToStageCoordinates(Vector2())
+                                val end = turn.localToStageCoordinates(
+                                    Vector2(
+                                        turn.width,
+                                        turn.height
+                                    )
+                                )
+                                val center = turn.localToStageCoordinates(
+                                    Vector2(
+                                        turn.width / 2f,
+                                        turn.height / 2f
+                                    )
+                                )
+                                val hit = screen.stage.hit(center.x, center.y, true)
+                                println("City preview: action=${turn.label.text}, dock=${dock.x}..${dock.x + dock.width}, action=$origin..$end, stage=${screen.stage.width}x${screen.stage.height}")
+                                check(origin.x >= dock.x + 29f && end.x <= screen.stage.width + 1f && origin.y >= 0f && end.y <= screen.topBar.y + 1f)
+                                check(hit === turn || hit?.isDescendantOf(turn) == true)
+                            } else check(screen.bottomUnitTable.selectedUnit === hero)
+                            com.badlogic.gdx.Gdx.app.postRunnable { onRendered() }
+                            return true
+                        }
+                    })
+                }
+            }
+        }
+    }
 }

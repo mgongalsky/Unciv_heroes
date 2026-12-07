@@ -11,6 +11,7 @@ import com.unciv.ui.utils.extensions.isEnabled
 import com.unciv.ui.utils.extensions.keyShortcuts
 import com.unciv.ui.utils.extensions.onActivation
 import com.unciv.ui.utils.extensions.setSize
+import com.unciv.ui.utils.extensions.setFontSize
 
 class NextTurnButton(
 ) : IconTextButton("", null, 30) {
@@ -43,6 +44,30 @@ class NextTurnButton(
         }
 
         isEnabled = !isSomethingOpen && isPlayersTurn && !waitingForAutosave && !isNextTurnUpdateRunning
+    }
+
+    /** Размеры основной команды определяет свободное место в колонке, включая сетевой индикатор. */
+    internal fun fitCommandDock(available: Float) {
+        val up = com.unciv.ui.worldscreen.WorldDockArt.action(false)
+        if (style.up !== up) {
+            style = com.badlogic.gdx.scenes.scene2d.ui.Button.ButtonStyle(style).apply {
+                this.up = up
+                over = up
+                down = up
+                checked = up
+                disabled = com.unciv.ui.worldscreen.WorldDockArt.action(true)
+                pressedOffsetY = -2f
+            }
+        }
+        pad(4f, 14f, 4f, 14f)
+        label.setFontSize(16)
+        label.color = Color.valueOf("FFF0CB")
+        label.wrap = true
+        label.setAlignment(com.badlogic.gdx.utils.Align.center)
+        val iconWidth = if (iconCell.hasActor()) 18f else 0f
+        iconCell.size(iconWidth).padRight(3f)
+        labelCell.pad(0f).width((available - 31f - iconWidth).coerceIn(16f, 145f))
+        pack()
     }
 }
 

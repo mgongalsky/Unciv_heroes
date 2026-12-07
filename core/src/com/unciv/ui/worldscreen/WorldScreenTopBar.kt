@@ -73,18 +73,49 @@ class WorldScreenTopBar(val worldScreen: WorldScreen) : Table() {
     //endregion
 
     init {
-        // Not the Table, the Cells (all except one) have the background. To avoid gaps, _no_
-        // padding except inside the cell actors, and all actors need to _fill_ their cell.
+        val royal = worldScreen.game.settings.skin == "Minimal"
         val backColor = BaseScreen.skinStrings.skinConfig.baseColor.darken(0.5f)
-        statsTable.background = BaseScreen.skinStrings.getUiBackground("WorldScreen/TopBar/StatsTable", tintColor = backColor)
-        resourceTable.background = BaseScreen.skinStrings.getUiBackground("WorldScreen/TopBar/ResourceTable", tintColor = backColor)
+        val paper = if (royal) worldParchment() else null
+        background = paper
+        statsTable.background = if (royal) null else BaseScreen.skinStrings.getUiBackground(
+            "WorldScreen/TopBar/StatsTable",
+            tintColor = backColor
+        )
+        resourceTable.background = if (royal) null else BaseScreen.skinStrings.getUiBackground(
+            "WorldScreen/TopBar/ResourceTable",
+            tintColor = backColor
+        )
         add(statsTable).colspan(3).growX().row()
         add(resourceTable).colspan(3).growX().row()
-        val leftFillerBG = BaseScreen.skinStrings.getUiBackground("WorldScreen/TopBar/LeftAttachment", BaseScreen.skinStrings.roundedEdgeRectangleShape, backColor)
-        leftFillerCell = add(BackgroundActor(leftFillerBG, Align.topLeft))
+        val left = paper ?: BaseScreen.skinStrings.getUiBackground(
+            "WorldScreen/TopBar/LeftAttachment",
+            BaseScreen.skinStrings.roundedEdgeRectangleShape,
+            backColor
+        )
+        val right = paper ?: BaseScreen.skinStrings.getUiBackground(
+            "WorldScreen/TopBar/RightAttachment",
+            BaseScreen.skinStrings.roundedEdgeRectangleShape,
+            backColor
+        )
+        leftFillerCell = add(BackgroundActor(left, Align.topLeft))
         add().growX()
-        val rightFillerBG = BaseScreen.skinStrings.getUiBackground("WorldScreen/TopBar/RightAttachment", BaseScreen.skinStrings.roundedEdgeRectangleShape, backColor)
-        rightFillerCell = add(BackgroundActor(rightFillerBG, Align.topRight))
+        rightFillerCell = add(BackgroundActor(right, Align.topRight))
+        if (royal) {
+            val ink = Color.valueOf("453925")
+            turnsLabel.setFontColor(ink)
+            goldLabel.setFontColor(Color.valueOf("78561F"))
+            scienceLabel.setFontColor(Color.valueOf("365D67"))
+            cultureLabel.setFontColor(Color.valueOf("70516F"))
+            faithLabel.setFontColor(Color.valueOf("485C83"))
+            for (resource in resourceActors) resource.Label.setFontColor(ink)
+            for (child in statsTable.children) if (child is Label && child !== goldLabel && child !== scienceLabel && child !== cultureLabel && child !== faithLabel) child.setFontColor(
+                ink
+            )
+            for (child in selectedCivTable.children) if (child is Label) child.setFontColor(ink)
+            selectedCivTable.children.first().color = ink
+            malcontentColor.set(Color.valueOf("963E32"))
+            happinessColor.set(Color.valueOf("426442"))
+        }
         pack()
     }
 
