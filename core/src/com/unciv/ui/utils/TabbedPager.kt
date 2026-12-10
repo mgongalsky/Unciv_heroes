@@ -708,6 +708,7 @@ open class TabbedPager(
         header.defaults().pad(0f)
         for (page in pages) {
             page.button.pad(0f, 8f, 0f, 8f)
+            page.button.labelCell.padTop(6f)
             page.button.label.setFontScale(14f / Fonts.ORIGINAL_FONT_SIZE)
             header.getCell(page.button).pad(0f).height(48f).growX()
         }

@@ -995,7 +995,8 @@ class CityConstructionsTable(private val cityScreen: CityScreen) {
         return Table().apply {
             name = "cityCompactConstructions"
             top().left()
-            add(categories).colspan(2).width(width).height(48f).padBottom(7f).row()
+            val categoryScrollWidth = width * 0.94f
+            add(categories).colspan(2).width(categoryScrollWidth).center().padBottom(7f).row()
             add(compactViewHost).width(catalogueWidth).minHeight(0f).growY().padRight(gap)
             add(constructionsQueueScrollPane).width(queueWidth).minHeight(0f).growY()
             setSize(width, height)
@@ -1139,6 +1140,9 @@ class CityConstructionsTable(private val cityScreen: CityScreen) {
                     enabled && cityScreen.canCityBeChanged()
                 ) {
                     if (cityScreen.canCityBeChanged()) run()
+                }
+                button.listeners.filterIsInstance<com.unciv.ui.utils.UncivTooltip<*>>().forEach {
+                    it.avoidPanel = constructionsQueueScrollPane
                 }
                 actions.add(button).size(19f, 28f)
             }

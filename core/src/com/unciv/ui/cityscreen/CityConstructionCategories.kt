@@ -16,68 +16,88 @@ import com.unciv.ui.utils.extensions.toLabel
 internal class CityConstructionCategories(initial: String, onSelect: (String) -> Unit) : Table() {
     private val captions = listOf("Units", "Buildings", "Events")
     private var selected = captions.indexOf(initial).coerceAtLeast(0)
-    private val labels = captions.map { it.toLabel(fontSize = 16, fontColor = Color.valueOf("365C85")) }
+    private val labels = captions.map { caption ->
+        caption.toLabel(fontSize = 14).apply {
+            style = com.badlogic.gdx.scenes.scene2d.ui.Label.LabelStyle(style).apply {
+                val skin = BaseScreen.skin
+                val type = com.badlogic.gdx.graphics.g2d.BitmapFont::class.java
+                if (skin.has("royal-display", type)) font = skin.get("royal-display", type)
+                fontColor = Color.WHITE
+            }
+            setFontScale(14f / com.unciv.ui.utils.Fonts.ORIGINAL_FONT_SIZE)
+        }
+    }
 
     init {
         val left = HeroicCityStyle.handoffRegion("junior-left")
         val right = HeroicCityStyle.handoffRegion("junior-right")
         val centre = HeroicCityStyle.handoffRegion("junior-paper")
         val selectedPaper = selectionRegion()
+        val leftInset = scrollHeight * left.regionWidth / left.regionHeight
+        val rightInset = scrollHeight * right.regionWidth / right.regionHeight
         background = object : BaseDrawable() {
             override fun draw(batch: Batch, x: Float, y: Float, width: Float, height: Float) {
                 if (width <= 0f || height <= 0f) return
-                val cap = minOf(height * left.regionWidth / left.regionHeight, width / 2f)
-                val rightCap = minOf(height * right.regionWidth / right.regionHeight, width / 2f)
+                val cap = minOf(leftInset, width / 2f)
+                val rightCap = minOf(rightInset, width / 2f)
                 val end = width - rightCap
                 val tileWidth = height * centre.regionWidth / centre.regionHeight
-                val tabWidth = (width - 54f).coerceAtLeast(0f) / 3f
-                val selectedStart = 27f + selected * tabWidth
+                val tabWidth = (end - cap) / captions.size
+                val selectedStart = cap + selected * tabWidth
                 val selectedEnd = selectedStart + tabWidth
                 fun slice(source: TextureRegion, tileX: Float, start: Float, finish: Float) {
                     if (finish <= start) return
                     val u1 = source.u + (source.u2 - source.u) * (start - tileX) / tileWidth
                     val u2 = source.u + (source.u2 - source.u) * (finish - tileX) / tileWidth
-                    batch.draw(source.texture, x + start, y, finish - start, height,
-                        u1, source.v2, u2, source.v)
+                    batch.draw(
+                        source.texture, x + start, y, finish - start, height,
+                        u1, source.v2, u2, source.v
+                    )
                 }
+
                 var tileX = cap
                 while (tileX < end) {
                     val tileEnd = minOf(tileX + tileWidth, end)
                     slice(centre, tileX, tileX, tileEnd)
-                    slice(selectedPaper, tileX, maxOf(tileX, selectedStart), minOf(tileEnd, selectedEnd))
+                    slice(
+                        selectedPaper,
+                        tileX,
+                        maxOf(tileX, selectedStart),
+                        minOf(tileEnd, selectedEnd)
+                    )
                     tileX += tileWidth
                 }
                 batch.draw(left, x, y, cap, height)
                 batch.draw(right, x + end, y, rightCap, height)
             }
         }
-        padLeft(27f).padRight(27f)
+        padLeft(leftInset).padRight(rightInset)
         captions.forEachIndexed { index, caption ->
             val target = Table()
-            target.add(labels[index]).minWidth(0f).growX()
+            target.add(labels[index]).minWidth(0f).growX().padTop(4f)
             labels[index].setAlignment(com.badlogic.gdx.utils.Align.center)
             labels[index].setEllipsis(true)
+            target.touchable = com.badlogic.gdx.scenes.scene2d.Touchable.enabled
             target.onClick {
                 selected = index
                 updateColors()
                 onSelect(caption)
             }
-            add(target).uniformX().growX().height(40f)
+            add(target).uniformX().growX().height(scrollHeight)
         }
         updateColors()
     }
 
     private fun updateColors() {
         labels.forEachIndexed { index, label ->
-            label.color = if (index == selected) Color.valueOf("FFF0CB") else Color.valueOf("365C85")
-            // Цвет Actor умножается на цвет стиля; базовый цвет остаётся белым.
-            label.style = com.badlogic.gdx.scenes.scene2d.ui.Label.LabelStyle(label.style).apply {
-                fontColor = Color.WHITE
-            }
+            label.color =
+                    if (index == selected) Color.valueOf("FFF0CB") else Color.valueOf("453925")
         }
     }
 
     companion object {
+        /** Высота младшего свитка и его области нажатия в логических единицах сцены. */
+        private const val scrollHeight = 34f
         private const val root = "UI_bundles/HeroicCivs-LibGDX-Handoff/HeroicCivs-Handoff/skin/"
 
         /** Маска создаётся один раз по альфа-каналу бумаги, оставляя видимой её рисованную кромку. */

@@ -1427,6 +1427,7 @@ internal object CityScreenGoldenChecks {
                 finalScreen.stage.root.addAction(object : com.badlogic.gdx.scenes.scene2d.Action() {
                     override fun act(delta: Float): Boolean {
                         if (finalPager.findActor<com.badlogic.gdx.scenes.scene2d.Actor>("cityConstruction:Worker") == null) return false
+                        verifyQueueTooltips(finalScreen)
                         verifyCatalogueReturn(finalScreen, finalPager, city)
                         finalPager.selectPage("Army")
                         checkNotNull(finalPager.findActor<com.unciv.ui.army.ArmyView>("cityGarrisonSlots"))
@@ -1634,6 +1635,73 @@ internal object CityScreenGoldenChecks {
                     )
                     val hit = stage.hit(point.x, point.y, true)
                     check(hit === button || hit?.isDescendantOf(button) == true) { "Income control cannot receive input at $point" }
+                }
+            } finally {
+                tip.hide(immediate = true)
+            }
+        }
+    }
+
+    /** Проверяет размещение подсказок очереди и доступность кнопок при открытой подсказке. */
+    private fun verifyQueueTooltips(screen: CityScreen) {
+        val stage = screen.stage
+        stage.draw()
+        val panel =
+                checkNotNull(stage.root.findActor<com.badlogic.gdx.scenes.scene2d.ui.Table>("cityCompactConstructions"))
+        val buttons = mutableListOf<com.badlogic.gdx.scenes.scene2d.ui.TextButton>()
+        fun collect(actor: com.badlogic.gdx.scenes.scene2d.Actor) {
+            if (actor is com.badlogic.gdx.scenes.scene2d.ui.TextButton && actor.text.toString() in setOf(
+                        "↑",
+                        "↓",
+                        "×"
+                    )
+            ) buttons.add(actor)
+            else if (actor is com.badlogic.gdx.scenes.scene2d.Group) actor.children.forEach {
+                collect(
+                    it
+                )
+            }
+        }
+        collect(panel)
+        val visible = buttons.filter { button ->
+            val center =
+                    button.localToStageCoordinates(Vector2(button.width / 2, button.height / 2))
+            stage.hit(center.x, center.y, true)?.isDescendantOf(button) == true
+        }.distinctBy { it.text.toString() }
+        check(visible.size == 3) { "Expected three visible queue controls" }
+        for (button in visible) {
+            val pane =
+                    generateSequence(button.parent) { it.parent }.filterIsInstance<com.badlogic.gdx.scenes.scene2d.ui.ScrollPane>()
+                        .first()
+            val tip =
+                    button.listeners.filterIsInstance<com.unciv.ui.utils.UncivTooltip<*>>().single()
+            tip.show(immediate = true)
+            try {
+                check(tip.content.stage === stage)
+                val lower = tip.content.localToStageCoordinates(Vector2())
+                val upper = tip.content.localToStageCoordinates(
+                    Vector2(
+                        tip.content.width,
+                        tip.content.height
+                    )
+                )
+                check(
+                    lower.y >= pane.localToStageCoordinates(
+                        Vector2(
+                            0f,
+                            pane.height
+                        )
+                    ).y || upper.y <= pane.localToStageCoordinates(Vector2()).y
+                )
+                check(lower.x >= -1f && lower.y >= -1f && upper.x <= stage.width + 1f && upper.y <= stage.height + 1f)
+                for (control in visible) {
+                    val point = control.localToStageCoordinates(
+                        Vector2(
+                            control.width / 2,
+                            control.height / 2
+                        )
+                    )
+                    check(stage.hit(point.x, point.y, true)?.isDescendantOf(control) == true)
                 }
             } finally {
                 tip.hide(immediate = true)

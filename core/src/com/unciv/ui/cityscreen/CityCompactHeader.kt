@@ -48,6 +48,10 @@ internal class CityCompactHeader(
         }
         arrow(-1)
         val name = city.name.toLabel(fontSize = 22, fontColor = ink).apply {
+            val displayFont = BaseScreen.skin.optional("royal-display", com.badlogic.gdx.graphics.g2d.BitmapFont::class.java)
+            if (displayFont != null && text.all { it.isWhitespace() || displayFont.data.getGlyph(it) != null }) {
+                style = com.badlogic.gdx.scenes.scene2d.ui.Label.LabelStyle(style).apply { font = displayFont }
+            }
             setEllipsis(true)
             setAlignment(Align.left)
         }
@@ -93,31 +97,37 @@ internal class CityCompactHeader(
         if (currentName.isEmpty()) {
             project.add("Pick a construction".toLabel(fontSize = 17, fontColor = ink)).left()
         } else {
-            val actions = screen.constructionsTable.currentProjectActions()
-            val detailsWidth = (contentWidth - 38f - actions.prefWidth - 4f).coerceAtLeast(1f)
-            project.add(ImageGetter.getPortraitImage(currentName, 32f)).size(32f).padRight(6f)
-            val details = Table().apply { left() }
-            val label = (currentName.tr() + construction.getTurnsToConstructionString(
-                currentName,
-                true
-            ))
-                .toLabel(fontSize = 17, fontColor = ink).apply { setWrap(true) }
-            details.add(label).width(detailsWidth).left().row()
             val item = construction.getConstruction(currentName)
+            val details = Table().apply { left() }
+            val blue = Color.valueOf("41638A")
+            val remaining = Table()
+            val portraitSize = 32f
+            val portraitGap = 6f
+            project.add(CityConstructionVisuals.portrait(currentName, portraitSize)).size(portraitSize).padRight(portraitGap)
+            val projectName = currentName.toLabel(fontSize = 20, fontColor = ink).apply { setWrap(true) }
+            details.add(projectName).minWidth(0f).growX().left()
             if (item is INonPerpetualConstruction) {
-                val cost = item.getProductionCost(city.civInfo)
                 val work = construction.getWorkDone(currentName)
-                val progress = ImageGetter.ProgressBar(detailsWidth, 12f, false)
-                progress.setBackground(Color.valueOf("C9BD9B"))
-                progress.setProgress(
-                    Color.valueOf("52789B"),
-                    if (cost > 0) (work.toFloat() / cost).coerceIn(0f, 1f) else 0f
-                )
-                progress.setLabel(ink, "$work/$cost", fontSize = 12)
-                details.add(progress).left()
+                val cost = item.getProductionCost(city.civInfo)
+                val turns = construction.turnsToConstruction(currentName)
+                // При нулевой выработке расчёт срока может вернуть максимальный Int.
+                val time = if (turns in 0 until Int.MAX_VALUE) turns.toString() else "—"
+                val count = time.toLabel(fontSize = 31, fontColor = blue)
+                count.setAlignment(Align.bottomRight)
+                // Компенсируем нижние поля шрифта и спрайта, чтобы видимые контуры стояли на линии шкалы.
+                remaining.add(count).bottom().padRight(3f).padBottom(-9f)
+                remaining.add(ImageGetter.getImage("EmojiIcons/Turn")).size(25f).bottom()
+                details.add("$work/$cost".toLabel(fontSize = 15, fontColor = ink)).padLeft(4f).right().row()
+                val barWidth = (contentWidth - portraitSize - portraitGap - remaining.prefWidth - 8f).coerceAtLeast(1f)
+                val progress = ImageGetter.ProgressBar(barWidth, 3f, false)
+                progress.setBackground(Color.valueOf("CEC6AB"))
+                progress.setProgress(blue, if (cost > 0) (work.toFloat() / cost).coerceIn(0f, 1f) else 0f)
+                details.add(progress).colspan(2).width(barWidth).height(3f).padTop(2f)
+                project.add(details).width(barWidth).bottom()
+                project.add(remaining).bottom().padLeft(8f)
+            } else {
+                project.add(details).minWidth(0f).growX()
             }
-            project.add(details).growX()
-            project.add(actions).padLeft(4f).right()
         }
         add(project).width(contentWidth).minHeight(44f).padTop(3f).padBottom(4f).row()
         invalidateHierarchy()
