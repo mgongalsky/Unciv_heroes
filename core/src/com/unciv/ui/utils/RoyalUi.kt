@@ -366,8 +366,12 @@ object RoyalUi {
     }
 
     /** Загружает синюю рамку один раз для каждого состояния кнопки и экземпляра темы. */
-    internal fun actionBackground(skin: Skin, disabled: Boolean): NinePatchDrawable {
-        val name = if (disabled) "action-disabled.9" else "action-up.9"
+    internal fun actionBackground(skin: Skin, disabled: Boolean, cityStyle: Boolean = false): NinePatchDrawable {
+        val name = when {
+            !disabled -> "action-up.9"
+            cityStyle -> "city-action-disabled.9"
+            else -> "action-disabled.9"
+        }
         val key = "royal-action:$name"
         if (skin.has(key, NinePatchDrawable::class.java)) return skin.get(
             key,

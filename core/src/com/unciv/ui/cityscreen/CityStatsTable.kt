@@ -96,15 +96,7 @@ class CityStatsTable(val cityScreen: CityScreen): Table(), KoinComponent {
         if (royal) {
             background = null
             innerTable.background = null
-            val wide = cityScreen.stage.width >= 900f
-            val minimumControls = (cityScreen.stage.width / 3f).coerceAtLeast(300f) + 104f
-            val mapSide = if (wide) minOf(
-                cityScreen.stage.height,
-                cityScreen.stage.width - minimumControls
-            )
-                .coerceAtLeast(1f) else 0f
-            val pageWidth = cityScreen.stage.width - mapSide - if (wide) 48f else 12f
-            val contentWidth = (pageWidth - 40f).coerceAtLeast(1f)
+            val contentWidth = (cityScreen.compactPageWidth - 40f).coerceAtLeast(1f)
             // Только адаптер знает CityInfo; новая таблица получает независимый снимок значений.
             incomeTable.update(CityStatsSnapshotAdapter.read(cityInfo), contentWidth)
             upperTable.add(incomeTable).width(contentWidth).top().row()

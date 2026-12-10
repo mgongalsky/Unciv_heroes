@@ -945,7 +945,18 @@ internal object CityScreenGoldenChecks {
             .map { it?.let { troop -> troop.unitName to troop.amount } }
         val visitor = city.getVisitingHero()?.army?.getAllTroops()
             ?.map { it?.let { troop -> troop.unitName to troop.amount } }
-        val expectedPages = listOf("Map", "Construction", "Tile", "Stats", "Army", "Hero", "Buildings")
+        val landscape = screen.stage.width > screen.stage.height
+        val pages = listOf("Construction", "Tile", "Stats", "Army", "Hero", "Buildings")
+        val expectedPages = if (landscape) pages else listOf("Map") + pages
+        if (landscape) {
+            val frame = root.children.filterIsInstance<com.badlogic.gdx.scenes.scene2d.ui.Stack>().single()
+            val map = frame.children.filterIsInstance<com.unciv.ui.utils.ZoomableScrollPane>().single()
+            val origin = map.localToStageCoordinates(Vector2())
+            val side = minOf(screen.stage.height, screen.stage.width - 300f)
+            check(kotlin.math.abs(map.width - side) <= 1f && kotlin.math.abs(map.height - side) <= 1f)
+            check(kotlin.math.abs(origin.x + side - screen.stage.width) <= 1f)
+            check(kotlin.math.abs(origin.y + side - screen.stage.height) <= 1f)
+        }
         val actualPages = (0 until pager.pageCount()).map { pager.getPageButton(it).name }
         check(actualPages == expectedPages) { "Expected $expectedPages, found $actualPages" }
         fun assertBounds(actor: com.badlogic.gdx.scenes.scene2d.Actor) {
@@ -955,7 +966,7 @@ internal object CityScreenGoldenChecks {
                 "Compact city actor ${actor.name}: $bottom .. $top outside ${screen.stage.width}x${screen.stage.height}"
             }
         }
-        for (caption in expectedPages + "Map") {
+        for (caption in expectedPages + expectedPages.first()) {
             val index = pager.getPageIndex(caption)
             val button = pager.getPageButton(index)
             var ancestor = button.parent
@@ -1030,12 +1041,12 @@ internal object CityScreenGoldenChecks {
         val root =
                 checkNotNull(screen.stage.root.findActor<com.badlogic.gdx.scenes.scene2d.ui.Table>("cityCompactRoot"))
         val pager = checkNotNull(root.findActor<com.unciv.ui.utils.TabbedPager>("cityCompactPager"))
-        pager.selectPage("Map")
+        val mapHost = if (pager.getPageIndex("Map") >= 0) {
+            pager.selectPage("Map")
+            checkNotNull(pager.findActor<com.badlogic.gdx.scenes.scene2d.ui.Table>("cityCompactMap"))
+        } else root.children.filterIsInstance<com.badlogic.gdx.scenes.scene2d.ui.Stack>().single()
         root.validate()
-        val mapPage =
-                checkNotNull(pager.findActor<com.badlogic.gdx.scenes.scene2d.ui.Table>("cityCompactMap"))
-        val map =
-                mapPage.children.filterIsInstance<com.unciv.ui.utils.ZoomableScrollPane>().single()
+        val map = mapHost.children.filterIsInstance<com.unciv.ui.utils.ZoomableScrollPane>().single()
         map.validate()
         map.updateVisualScroll()
         map.layout()
@@ -1114,7 +1125,8 @@ internal object CityScreenGoldenChecks {
                     buying
                 )
                 root.validate()
-                check(pager.activePage == pager.getPageIndex("Map"))
+                val expectedPage = if (pager.getPageIndex("Map") >= 0) "Map" else "Construction"
+                check(pager.activePage == pager.getPageIndex(expectedPage))
                 val selection = checkNotNull(screen.pickTileData)
                 check(selection.building === building && selection.improvement === improvement)
                 check(selection.isBuying == buying)
@@ -1642,20 +1654,18 @@ internal object CityScreenGoldenChecks {
         }
     }
 
-    /** Проверяет размещение подсказок очереди и доступность кнопок при открытой подсказке. */
+    /** Проверяет зазор между подсказкой и её строкой, а также доступность кнопок обеих колонок. */
     private fun verifyQueueTooltips(screen: CityScreen) {
         val stage = screen.stage
         stage.draw()
         val panel =
                 checkNotNull(stage.root.findActor<com.badlogic.gdx.scenes.scene2d.ui.Table>("cityCompactConstructions"))
         val buttons = mutableListOf<com.badlogic.gdx.scenes.scene2d.ui.TextButton>()
+        val captions = setOf("↑", "↓", "×", "?", "+")
         fun collect(actor: com.badlogic.gdx.scenes.scene2d.Actor) {
-            if (actor is com.badlogic.gdx.scenes.scene2d.ui.TextButton && actor.text.toString() in setOf(
-                        "↑",
-                        "↓",
-                        "×"
-                    )
-            ) buttons.add(actor)
+            if (actor is com.badlogic.gdx.scenes.scene2d.ui.TextButton && actor.text.toString() in captions) buttons.add(
+                actor
+            )
             else if (actor is com.badlogic.gdx.scenes.scene2d.Group) actor.children.forEach {
                 collect(
                     it
@@ -1663,16 +1673,20 @@ internal object CityScreenGoldenChecks {
             }
         }
         collect(panel)
-        val visible = buttons.filter { button ->
+        fun receivesInput(button: com.badlogic.gdx.scenes.scene2d.ui.TextButton): Boolean {
             val center =
                     button.localToStageCoordinates(Vector2(button.width / 2, button.height / 2))
-            stage.hit(center.x, center.y, true)?.isDescendantOf(button) == true
-        }.distinctBy { it.text.toString() }
-        check(visible.size == 3) { "Expected three visible queue controls" }
+            return stage.hit(center.x, center.y, true)?.isDescendantOf(button) == true
+        }
+
+        val visible = buttons.filter(::receivesInput)
+        check(visible.map { it.text.toString() }.toSet() == captions)
         for (button in visible) {
-            val pane =
-                    generateSequence(button.parent) { it.parent }.filterIsInstance<com.badlogic.gdx.scenes.scene2d.ui.ScrollPane>()
-                        .first()
+            val row = generateSequence(button.parent) { it.parent }.firstOrNull {
+                it.name?.startsWith("cityConstruction:") == true
+            } ?: button.parent.parent
+            val top = row.localToStageCoordinates(Vector2(0f, row.height)).y
+            val bottom = row.localToStageCoordinates(Vector2()).y
             val tip =
                     button.listeners.filterIsInstance<com.unciv.ui.utils.UncivTooltip<*>>().single()
             tip.show(immediate = true)
@@ -1685,24 +1699,11 @@ internal object CityScreenGoldenChecks {
                         tip.content.height
                     )
                 )
-                check(
-                    lower.y >= pane.localToStageCoordinates(
-                        Vector2(
-                            0f,
-                            pane.height
-                        )
-                    ).y || upper.y <= pane.localToStageCoordinates(Vector2()).y
-                )
+                val fitsAbove = top + 4f + upper.y - lower.y <= stage.height
+                val gap = if (fitsAbove) lower.y - top else bottom - upper.y
+                check(kotlin.math.abs(gap - 4f) <= 1f) { "${button.text}: gap from row is $gap" }
                 check(lower.x >= -1f && lower.y >= -1f && upper.x <= stage.width + 1f && upper.y <= stage.height + 1f)
-                for (control in visible) {
-                    val point = control.localToStageCoordinates(
-                        Vector2(
-                            control.width / 2,
-                            control.height / 2
-                        )
-                    )
-                    check(stage.hit(point.x, point.y, true)?.isDescendantOf(control) == true)
-                }
+                check(visible.all(::receivesInput))
             } finally {
                 tip.hide(immediate = true)
             }

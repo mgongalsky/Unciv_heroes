@@ -60,7 +60,7 @@ internal object HeroicCityStyle {
         }
     }
 
-    /** Мантия покрывает карту целиком. Масштаб печати и её положение заданы городским пресетом. */
+    /** Мантия занимает квадрат карты, нижний герб масштабируется пропорционально от центра нижней кромки. */
     fun mapOverlay(): Drawable {
         val mantle = handoffRegion("city-mantle")
         val seal = handoffRegion("footer")
@@ -68,9 +68,15 @@ internal object HeroicCityStyle {
             override fun draw(batch: Batch, x: Float, y: Float, width: Float, height: Float) {
                 if (width <= 0f || height <= 0f) return
                 batch.draw(mantle, x, y, width, height)
-                val sealWidth = minOf(width * 0.60f, 440f) * 0.65f
+                val sealWidth = minOf(width * 0.4875f, 357.5f)
                 val sealHeight = sealWidth * seal.regionHeight / seal.regionWidth
-                batch.draw(seal, x + (width - sealWidth) / 2f, y + height * 0.003f, sealWidth, sealHeight)
+                batch.draw(
+                    seal,
+                    x + (width - sealWidth) / 2f,
+                    y + height * 0.003f,
+                    sealWidth,
+                    sealHeight
+                )
             }
         }
     }
@@ -87,18 +93,18 @@ internal object HeroicCityStyle {
         val previous = button.style
         if (previous is CityButtonStyle && previous.inactive == inactive) return
         button.style = CityButtonStyle(previous, inactive).apply {
-            up = com.unciv.ui.utils.RoyalUi.actionBackground(BaseScreen.skin, inactive)
-            disabled = com.unciv.ui.utils.RoyalUi.actionBackground(BaseScreen.skin, true)
+            up = com.unciv.ui.utils.RoyalUi.actionBackground(BaseScreen.skin, inactive, cityStyle = true)
+            disabled = com.unciv.ui.utils.RoyalUi.actionBackground(BaseScreen.skin, true, cityStyle = true)
             over = up
             down = up
             checked = up
             checkedOver = up
             pressedOffsetY = -2f
-            fontColor = Color.valueOf("FFF0CB")
+            fontColor = if (inactive) Color.valueOf("333333") else Color.valueOf("FFF0CB")
             overFontColor = fontColor.cpy()
             downFontColor = fontColor.cpy()
             checkedFontColor = fontColor.cpy()
-            disabledFontColor = fontColor.cpy()
+            disabledFontColor = Color.valueOf("333333")
         }
     }
 
@@ -130,18 +136,18 @@ internal object HeroicCityStyle {
         if (previous is CompactButtonStyle && previous.inactive == inactive) return
         button.style = CompactButtonStyle(previous, inactive).apply {
             font = com.unciv.ui.utils.Fonts.font
-            up = com.unciv.ui.utils.RoyalUi.actionBackground(BaseScreen.skin, inactive)
-            disabled = com.unciv.ui.utils.RoyalUi.actionBackground(BaseScreen.skin, true)
+            up = com.unciv.ui.utils.RoyalUi.actionBackground(BaseScreen.skin, inactive, cityStyle = true)
+            disabled = com.unciv.ui.utils.RoyalUi.actionBackground(BaseScreen.skin, true, cityStyle = true)
             over = up
             down = up
             checked = up
             checkedOver = up
             pressedOffsetY = -2f
-            fontColor = Color.valueOf("FFF0CB")
+            fontColor = if (inactive) Color.valueOf("333333") else Color.valueOf("FFF0CB")
             overFontColor = fontColor.cpy()
             downFontColor = fontColor.cpy()
             checkedFontColor = fontColor.cpy()
-            disabledFontColor = fontColor.cpy()
+            disabledFontColor = Color.valueOf("333333")
         }
         button.label.setFontScale(16f / com.unciv.ui.utils.Fonts.ORIGINAL_FONT_SIZE)
         button.label.setWrap(false)

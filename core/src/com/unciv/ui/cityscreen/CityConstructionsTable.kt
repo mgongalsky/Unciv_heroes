@@ -1124,7 +1124,7 @@ class CityConstructionsTable(private val cityScreen: CityScreen) {
             row.add(number).padRight(2f)
             row.add(CityConstructionVisuals.portrait(name, 20f)).size(20f).padRight(3f)
             val label = name.toLabel(fontSize = 15, fontColor = ink)
-            label.addTooltip(if (index == 0) "Current construction".tr() + ": " + name.tr() else name.tr())
+            label.addConstructionTooltip(name, row)
             label.onClick {
                 openCompactDescription(
                     city.cityConstructions.getConstruction(name),
@@ -1137,12 +1137,10 @@ class CityConstructionsTable(private val cityScreen: CityScreen) {
                     caption,
                     tooltip,
                     ink,
-                    enabled && cityScreen.canCityBeChanged()
+                    enabled && cityScreen.canCityBeChanged(),
+                    row
                 ) {
                     if (cityScreen.canCityBeChanged()) run()
-                }
-                button.listeners.filterIsInstance<com.unciv.ui.utils.UncivTooltip<*>>().forEach {
-                    it.avoidPanel = constructionsQueueScrollPane
                 }
                 actions.add(button).size(19f, 28f)
             }
@@ -1218,36 +1216,43 @@ class CityConstructionsTable(private val cityScreen: CityScreen) {
         }
         row.add(text).minWidth(0f).growX().left()
         val ink = Color.valueOf("365C85")
-        row.add(constructionRowButton("?", "Description", ink, true) {
+        row.add(constructionRowButton("?", "Description", ink, true, row) {
             openCompactDescription(
                 construction
             )
         }).size(21f, 28f)
         val city = cityScreen.city
         val canAdd = !cannotAddConstructionToQueue(construction, city, city.cityConstructions)
-        row.add(constructionRowButton("+", "Add to queue", ink, canAdd) {
+        row.add(constructionRowButton("+", "Add to queue", ink, canAdd, row) {
             addConstructionToQueue(construction, city.cityConstructions)
         }).size(21f, 28f)
         return row
     }
+    /** Подсказка располагается с зазором от строки, к которой относится действие. */
+    private fun com.badlogic.gdx.scenes.scene2d.Actor.addConstructionTooltip(text: String, panel: com.badlogic.gdx.scenes.scene2d.Actor?) {
+        addTooltip(text)
+        listeners.filterIsInstance<com.unciv.ui.utils.UncivTooltip<*>>().lastOrNull()?.avoidPanel = panel
+    }
+
     private fun constructionRowButton(
         caption: String,
         tooltip: String,
         ink: Color,
         enabled: Boolean,
+        tooltipPanel: com.badlogic.gdx.scenes.scene2d.Actor? = null,
         action: () -> Unit
     ): TextButton {
         val button = caption.toTextButton()
         button.style = TextButton.TextButtonStyle().apply {
             font = com.unciv.ui.utils.Fonts.font
             fontColor = ink
-            disabledFontColor = Color.valueOf("A99D82")
+            disabledFontColor = Color.valueOf("929292")
         }
         button.label.setFontScale(15f / com.unciv.ui.utils.Fonts.ORIGINAL_FONT_SIZE)
         button.labelCell.pad(0f)
         button.pad(0f)
         button.isDisabled = !enabled
-        button.addTooltip(tooltip)
+        button.addConstructionTooltip(tooltip, tooltipPanel)
         button.onClick { if (!button.isDisabled) action() }
         return button
     }

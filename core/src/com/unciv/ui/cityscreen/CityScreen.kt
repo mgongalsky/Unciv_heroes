@@ -555,13 +555,17 @@ class CityScreen(
         super.dispose()
     }
 
+    /** Доступная ширина страниц внутри рамки панели города. */
+    internal var compactPageWidth = 0f
+        private set
+
     private fun createCompactLayout() {
-        val minimumControls = (stage.width / 3f).coerceAtLeast(300f) + 104f
-        val availableMapSide = minOf(stage.height, stage.width - minimumControls)
-        val wide = stage.width > stage.height && availableMapSide >= minimumControls
-        val mapSide = if (wide) availableMapSide else 0f
-        val controlsWidth = if (wide) stage.width - mapSide else stage.width
+        val minimumPanelWidth = 300f
+        val wide = stage.width > stage.height && stage.width > minimumPanelWidth
+        val mapSide = if (wide) minOf(stage.height, stage.width - minimumPanelWidth) else 0f
+        val controlsWidth = stage.width - mapSide
         val contentWidth = (controlsWidth - if (wide) 48f else 12f).coerceAtLeast(1f)
+        compactPageWidth = contentWidth
         cityPickerTable.remove()
         val header = CityCompactHeader(this, exitCityButton, contentWidth)
         compactHeader = header
@@ -586,7 +590,13 @@ class CityScreen(
                 }.apply { top() }
         if (!wide) pager.addPage("Map", page(ownScroll = true).apply {
             name = "cityCompactMap"
-            add(mapScrollPane).minSize(0f).grow()
+            // Сторона карты определяется доступным местом после раскладки вкладок.
+            val mapPage = this
+            val side = object : com.badlogic.gdx.scenes.scene2d.ui.Value() {
+                override fun get(context: com.badlogic.gdx.scenes.scene2d.Actor?): Float =
+                    minOf(mapPage.width, mapPage.height)
+            }
+            add(mapScrollPane).size(side).minSize(0f).expand().center()
         })
         val constructionPage = page(ownScroll = true)
         pager.addPage("Construction", constructionPage)
