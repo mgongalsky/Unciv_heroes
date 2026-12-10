@@ -203,25 +203,35 @@ class NewGameScreen(
     }
 
     private fun initLandscape() {
-        scrollPane.setScrollingDisabled(true,true)
-
-        topTable.add("Game Options".toLabel(fontSize = Constants.headingFontSize)).pad(20f, 0f)
+        scrollPane.setScrollingDisabled(true, true)
+        fun addHeading(title: String) {
+            topTable.add(title.toLabel(fontSize = Constants.headingFontSize)).minWidth(0f)
+                .uniformX().expandX().pad(8f, 0f)
+        }
+        addHeading("Game Options")
         topTable.addSeparatorVertical(Color.BLACK, 1f)
-        topTable.add("Map Options".toLabel(fontSize = Constants.headingFontSize)).pad(20f,0f)
+        addHeading("Map Options")
         topTable.addSeparatorVertical(Color.BLACK, 1f)
-        topTable.add("Civilizations".toLabel(fontSize = Constants.headingFontSize)).pad(20f,0f)
+        addHeading("Civilizations")
         topTable.addSeparator(Color.CLEAR, height = 1f)
 
-        topTable.add(ScrollPane(newGameOptionsTable)
-                .apply { setOverscroll(false, false) })
-                .width(stage.width / 3).top()
+        fun addOptions(options: com.badlogic.gdx.scenes.scene2d.ui.Table) {
+            val pane = ScrollPane(NewGameColumn(options)).apply {
+                setScrollingDisabled(true, false)
+                setOverscroll(false, false)
+            }
+            topTable.add(pane).minSize(0f).prefWidth(0f).uniformX().grow()
+        }
+        addOptions(newGameOptionsTable)
         topTable.addSeparatorVertical(Color.CLEAR, 1f)
-        topTable.add(ScrollPane(mapOptionsTable)
-                .apply { setOverscroll(false, false) })
-                .width(stage.width / 3).top()
+        addOptions(mapOptionsTable)
         topTable.addSeparatorVertical(Color.CLEAR, 1f)
-        topTable.add(playerPickerTable)  // No ScrollPane, PlayerPickerTable has its own
-                .width(stage.width / 3).top()
+        val players = playerPickerTable.playerListTable
+        val playerPane = players.parent as ScrollPane
+        playerPane.actor = NewGameColumn(players)
+        playerPane.setScrollingDisabled(true, false)
+        playerPickerTable.getCell(playerPane).minSize(0f).prefWidth(0f).maxWidth(0f).grow()
+        topTable.add(playerPickerTable).minSize(0f).prefWidth(0f).uniformX().grow()
     }
 
     private fun initPortrait() {

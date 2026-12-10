@@ -296,15 +296,19 @@ object UiGoldenTestRunner {
             "terrain-editor-layers" -> TerrainEditorLayersGoldenChecks.screen()
             "city-editor-tabs" -> com.unciv.ui.playground.createScenarioCityEditorTabsPreview()
             "scenario-player-slots" -> com.unciv.ui.playground.createScenarioPlayerPickerPreview()
-            "victory-selection" -> com.unciv.ui.playground.createScenarioVictorySelectionPreview()
+            "victory-selection" -> {
+                NewGameColumnChecks.verify()
+                com.unciv.ui.playground.createScenarioVictorySelectionPreview()
+            }
+
             else -> GoldenScenarioScreen(scenario.open)
         }.also {
             expectedScreen = if (scenario.name in setOf(
-                        "city-screen",
-                        "city-screen-compact",
-                        "city-sandbox",
-                        "empire-overview-stats"
-                    )
+                    "city-screen",
+                    "city-screen-compact",
+                    "city-sandbox",
+                    "empire-overview-stats"
+                )
             ) null else it
         }
 
