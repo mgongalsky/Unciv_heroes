@@ -8,6 +8,7 @@ import com.sun.jna.platform.win32.User32
 import com.sun.jna.platform.win32.WinNT
 import com.sun.jna.platform.win32.WinUser
 import com.unciv.utils.Log
+import org.lwjgl.glfw.GLFW
 import org.lwjgl.glfw.GLFWNativeWin32
 
 class MultiplayerTurnNotifierDesktop: Lwjgl3WindowAdapter() {
@@ -28,6 +29,10 @@ class MultiplayerTurnNotifierDesktop: Lwjgl3WindowAdapter() {
 
     override fun created(window: Lwjgl3Window?) {
         this.window = window
+        // «Ножницы» Windows получают фокус поверх игры во время выбора области снимка.
+        if (window != null && com.badlogic.gdx.utils.SharedLibraryLoader.isWindows) {
+            GLFW.glfwSetWindowAttrib(window.windowHandle, GLFW.GLFW_AUTO_ICONIFY, GLFW.GLFW_FALSE)
+        }
     }
 
     override fun focusLost() {
