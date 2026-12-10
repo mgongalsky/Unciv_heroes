@@ -1,5 +1,7 @@
 package com.unciv.ui.worldscreen
 
+import com.unciv.ui.worldscreen.status.fitCommandDock
+
 import com.badlogic.gdx.Gdx
 import com.badlogic.gdx.Input
 import com.badlogic.gdx.graphics.Color
@@ -678,7 +680,7 @@ class WorldScreen(
         updateMultiplayerStatusButton()
         if (game.settings.skin == "Minimal") {
             val networkWidth = statusButtons.multiplayerStatusButton?.let { it.width + 10f } ?: 0f
-            nextTurnButton.fitCommandDock(commandPanelWidth() - 16f - networkWidth)
+            nextTurnButton.fitCommandDock((commandPanelWidth() - 8f - networkWidth) / 2f)
         }
         statusButtons.pack()
         if (game.settings.skin != "Minimal") statusButtons.setPosition(

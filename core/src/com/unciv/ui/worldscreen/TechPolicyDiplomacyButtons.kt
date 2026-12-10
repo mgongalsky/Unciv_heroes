@@ -7,6 +7,8 @@ import com.badlogic.gdx.scenes.scene2d.ui.Container
 import com.badlogic.gdx.scenes.scene2d.ui.Table
 import com.unciv.models.UncivSound
 import com.unciv.models.translations.tr
+import com.unciv.ui.images.IconTextButton
+import com.unciv.ui.worldscreen.status.fitCommandDock
 import com.unciv.ui.images.ImageGetter
 import com.unciv.ui.overviewscreen.EspionageOverviewScreen
 import com.unciv.ui.pickerscreens.PolicyPickerScreen
@@ -23,6 +25,8 @@ import com.unciv.ui.utils.extensions.toLabel
 /** A holder for Tech, Policies and Diplomacy buttons going in the top left of the WorldScreen just under WorldScreenTopBar */
 class TechPolicyDiplomacyButtons(val worldScreen: WorldScreen) : Table(BaseScreen.skin) {
     private val techButtonHolder = Container<Table?>()
+    internal val dockResearchButton get() = techButtonHolder
+    private val dockButton by lazy { IconTextButton("", WorldDockArt.image("yield-science")) }
     private val pickTechButton = Table(skin)
     private val pickTechLabel = "".toLabel(Color.WHITE, 30)
 
@@ -38,7 +42,7 @@ class TechPolicyDiplomacyButtons(val worldScreen: WorldScreen) : Table(BaseScree
 
     init {
         defaults().left()
-        add(techButtonHolder).colspan(4).row()
+        if (game.settings.skin != "Minimal") add(techButtonHolder).colspan(4).row()
         add(policyButtonHolder).padTop(10f).padRight(10f)
         add(diplomacyButtonHolder).padTop(10f).padRight(10f)
         add(espionageButtonHolder).padTop(10f)
@@ -74,7 +78,7 @@ class TechPolicyDiplomacyButtons(val worldScreen: WorldScreen) : Table(BaseScree
         val result = updateDiplomacyButton()
         if (game.gameInfo!!.isEspionageEnabled()) updateEspionageButton()
         if (game.settings.skin == "Minimal") {
-            getCell(techButtonHolder).minWidth(0f).growX()
+            techButtonHolder.isVisible = techButtonHolder.actor != null
             techButtonHolder.fillX()
             for (holder in listOf(
                 policyButtonHolder,
@@ -103,8 +107,10 @@ class TechPolicyDiplomacyButtons(val worldScreen: WorldScreen) : Table(BaseScree
         techButtonHolder.touchable = Touchable.enabled
         val caption = if (canResearch) "{Pick a tech}!" else "Technologies"
         techButtonHolder.actor = when {
-            game.settings.skin == "Minimal" && current != null -> dockTechnology(current)
-            game.settings.skin == "Minimal" -> researchCard(null, caption)
+            game.settings.skin == "Minimal" -> dockButton.apply {
+                label.setText(if (current == null) caption.tr() else "${current.tr()} ${tech.turnsToTech(current)}${Fonts.turn}")
+                fitCommandDock((worldScreen.commandPanelWidth() - 8f) / 2f)
+            }
             current != null -> TechButton(current, tech).apply {
                 setButtonColor(colorFromRGB(7, 46, 43))
                 text.setText(current.tr())
@@ -150,38 +156,4 @@ class TechPolicyDiplomacyButtons(val worldScreen: WorldScreen) : Table(BaseScree
         }
     }
 
-    private fun dockTechnology(name: String): Table = researchCard(name, name)
-
-    /** Одна геометрия для пустого исследования и для технологии с накопленной наукой. */
-    private fun researchCard(technology: String?, caption: String): Table {
-        val tech = viewingCiv.tech
-        val width = (worldScreen.commandPanelWidth() - 16f).coerceAtLeast(92f)
-        val ink = Color.valueOf("425F66")
-        val cost = technology?.let { tech.costOfTech(it) } ?: 0
-        val fraction =
-                if (technology != null && cost > 0) ((cost - tech.remainingScienceToTech(technology)) / cost.toFloat()).coerceIn(
-                    0f,
-                    1f
-                ) else 0f
-        val details = Table().apply {
-            add("Research".toLabel(Color.valueOf("796744"), 12)).left().row()
-            add(caption.toLabel(ink, 17).apply { wrap = true }).growX().left().row()
-            add(
-                ImageGetter.ProgressBar((width - 86f).coerceAtLeast(12f), 3f, false)
-                    .setBackground(Color.valueOf("C4B78F"))
-                    .setProgress(Color.valueOf("577B83"), fraction)
-            ).left().padTop(2f)
-        }
-        return Table().apply {
-            background = worldParchment()
-            pad(4f)
-            add(WorldDockArt.image("yield-science")).size(25f).padRight(4f)
-            add(details).width((width - 82f).coerceAtLeast(12f)).left()
-            add((technology?.let { tech.turnsToTech(it).toString() } ?: "–").toLabel(
-                ink,
-                15
-            )).padLeft(3f)
-            add(WorldDockArt.image("hourglass")).size(14f, 18f)
-        }
-    }
 }

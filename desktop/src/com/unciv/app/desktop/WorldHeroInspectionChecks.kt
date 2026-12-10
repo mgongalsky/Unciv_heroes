@@ -83,5 +83,6 @@ internal object WorldHeroInspectionChecks {
             for (unit in barbarians.getCivUnits().toList()) unit.destroy()
             gameInfo.civilizations.remove(barbarians)
         }
+        WorldRosterChecks.verify(world, hero, dock, ::click)
     }
 }
