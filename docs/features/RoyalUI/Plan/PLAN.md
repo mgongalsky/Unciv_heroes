@@ -179,3 +179,8 @@ Buildings реализована отдельной страницей Minimal �
 ### Дополнение: пищевой фокус и ходы
 
 В Minimal кнопка Food Focus в CitizenManagementTable получила отдельный значок Food с сохранением перевода и обработчика. HeroicResourceIcons подключает icons/ui/hourglass.png для Turn; ImageGetter заменяет EmojiIcons/Turn, NativeBitmapFontData использует символ 50×50. Значок поворота таблицы OtherIcons/Turn right не меняется. Изменены CitizenManagementTable.kt, HeroicResourceIcons.kt, ImageGetter.kt и Fonts.kt. В коммит дополнительно включить android/assets/UI_bundles/Heroic-Civs-LibGDX-Handoff/heroic-civs-libgdx-handoff/libgdx-ready/icons/ui/hourglass.png. BUILD прошёл за 38 секунд. Тесты не запускались; внешний вид и кнопка фокуса вручную ещё не проверены.
+
+
+## Осмотр героя на карте
+
+Осмотр на карте объединяет сведения о местности, карточку героя и приказы в нижней секции Minimal. Высота зависит от содержимого и доступного места. Поведение и критерии описаны в [этапе 12](STEP_12_World_Hero_Inspection.md).

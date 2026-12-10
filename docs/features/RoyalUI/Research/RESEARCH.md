@@ -109,3 +109,8 @@ CityConstructionsTable.kt использует ширину контейнера
 ### Дополнение: пищевой фокус и ходы
 
 В Minimal кнопка Food Focus в CitizenManagementTable получила отдельный значок Food с сохранением перевода и обработчика. HeroicResourceIcons подключает icons/ui/hourglass.png для Turn; ImageGetter заменяет EmojiIcons/Turn, NativeBitmapFontData использует символ 50×50. Значок поворота таблицы OtherIcons/Turn right не меняется. Изменены CitizenManagementTable.kt, HeroicResourceIcons.kt, ImageGetter.kt и Fonts.kt. В коммит дополнительно включить android/assets/UI_bundles/Heroic-Civs-LibGDX-Handoff/heroic-civs-libgdx-handoff/libgdx-ready/icons/ui/hourglass.png. BUILD прошёл за 38 секунд. Тесты не запускались; внешний вид и кнопка фокуса вручную ещё не проверены.
+
+
+## Осмотр героя на карте
+
+В WorldMapHolder щелчок по клетке проходит через UnitTable.tileSelected. Эта операция может выбрать город с героем или оставить прежнего юнита активным при осмотре местности. Поэтому WorldCommandDock хранит объект осмотра отдельно. Сюжетная реплика временно занимает ту же нижнюю секцию. См. [этап 12](../Plan/STEP_12_World_Hero_Inspection.md).

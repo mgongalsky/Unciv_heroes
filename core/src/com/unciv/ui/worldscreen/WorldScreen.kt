@@ -834,6 +834,10 @@ class WorldScreen(
     }
 
 
+    internal fun inspectWorldTile(tile: com.unciv.logic.map.TileInfo) {
+        commandDock?.inspectTile(tile)
+    }
+
     override fun render(delta: Float) {
         storyPresentation.update()
         if (game.screen !== this) return

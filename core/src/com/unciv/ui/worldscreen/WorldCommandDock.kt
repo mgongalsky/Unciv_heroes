@@ -5,6 +5,9 @@ import com.badlogic.gdx.scenes.scene2d.Actor
 import com.badlogic.gdx.scenes.scene2d.Touchable
 import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane
 import com.badlogic.gdx.scenes.scene2d.ui.Table
+import com.unciv.logic.map.MapUnit
+import com.unciv.logic.map.TileInfo
+import com.unciv.ui.heroscreen.HeroOverviewScreen
 import com.unciv.ui.cityscreen.CityScreen
 import com.unciv.ui.utils.BaseScreen
 import com.unciv.ui.utils.extensions.onClick
@@ -20,7 +23,7 @@ internal class WorldCommandDock(
     private val selection: Actor,
     private val orders: Actor,
     turn: Actor,
-    land: Actor
+    private val land: Actor
 ) : Table() {
     private val content = Table()
     private val cities = Table()
@@ -73,13 +76,37 @@ internal class WorldCommandDock(
     private val researchRow = research as Table
     private val commandRow: Table
     private val heroCard = WorldHeroCard(screen)
+    private val heroContext = Table().apply {
+        top().left()
+        add(heroCard).growX().row()
+        add(orders).left().row()
+    }
+    private var inspectedHero: MapUnit? = null
+    private val selector = WorldHeroSelector(::inspectHero) { hero ->
+        if (screen.canChangeState && hero === screen.bottomUnitTable.selectedUnit)
+            screen.game.pushScreen(HeroOverviewScreen(hero))
+    }
+
+    private fun inspectHero(hero: MapUnit?) {
+        if (inspectedHero !== hero) contextScroll.scrollY = 0f
+        inspectedHero = hero
+        screen.shouldUpdate = true
+    }
+
+    /** Осмотр клетки учитывает героя в городе при сохранении обычного выбора для приказов. */
+    fun inspectTile(tile: TileInfo) {
+        val selected = screen.bottomUnitTable.selectedUnit
+        val hero = selected?.takeIf { it.currentTile === tile }
+            ?: tile.getUnits().firstOrNull { it.civInfo === screen.viewingCiv || screen.viewingCiv.isSpectator() }
+        inspectHero(hero)
+    }
     private var detailsOpen = false
     private val detailsToggle = "Details".toLabel(Color.valueOf("496572"), 13).apply {
         touchable = Touchable.enabled
         onClick { detailsOpen = !detailsOpen; screen.shouldUpdate = true }
     }
     private val selectionCell: com.badlogic.gdx.scenes.scene2d.ui.Cell<Actor>
-    private val ordersCell: com.badlogic.gdx.scenes.scene2d.ui.Cell<Actor>
+
     private val citiesCell: com.badlogic.gdx.scenes.scene2d.ui.Cell<ScrollPane>
     private var lastCities = emptyList<com.unciv.logic.city.CityInfo>()
 
@@ -97,12 +124,11 @@ internal class WorldCommandDock(
         rows.add(cityToggle).growX().row()
         citiesCell = rows.add(cityList).growX()
         rows.row()
-        rows.add(heroCard).growX().row()
+        rows.add(selector).growX().row()
         rows.add(detailsToggle).growX().padLeft(6f).row()
         selectionCell = rows.add(selection)
         rows.row()
-        ordersCell = rows.add(orders)
-        rows.row()
+
         cityList.setScrollingDisabled(true, false)
         contextScroll.style = ScrollPane.ScrollPaneStyle(contextScroll.style)
             .apply { background = worldParchment() }
@@ -148,7 +174,15 @@ internal class WorldCommandDock(
                 .height(if (cityList.isVisible) minOf(cities.prefHeight, height * 0.15f) else 0f)
             rows.getCell(cityToggle).minWidth(0f).growX()
             val sectionWidth = (innerWidth - 2f * sectionInset).coerceAtLeast(1f)
-            heroCard.update(screen.bottomUnitTable.selectedUnit, sectionWidth)
+            selector.update(screen.bottomUnitTable.selectedUnit, sectionWidth)
+            rows.getCell(selector).height(if (selector.isVisible) selector.prefHeight else 0f)
+            val hero = inspectedHero?.takeIf {
+                (it.civInfo === screen.viewingCiv || screen.viewingCiv.isSpectator()) && it in it.getTile().getUnits()
+            }
+            inspectedHero = hero
+            heroCard.update(hero, sectionWidth)
+            orders.isVisible = hero != null && hero === screen.bottomUnitTable.selectedUnit && screen.canChangeState
+            heroContext.getCell(orders).height(if (orders.isVisible) (orders as Table).prefHeight else 0f)
             mapSection.isVisible = minimap.isVisible
             val mapHeight = if (mapSection.isVisible)
                 minOf(mapView.heightForWidth(sectionWidth) + 2f * sectionInset, height * 0.34f)
@@ -156,7 +190,7 @@ internal class WorldCommandDock(
             mapCell.width(innerWidth).height(mapHeight)
             mapView.invalidate()
             // Высоту обычной карточки задают реальные строки описания с учётом переноса.
-            val contextHeight = if (contextScroll.actor is com.unciv.ui.worldscreen.bottombar.TileInfoTable) {
+            val contextHeight = if (contextScroll.actor === land || contextScroll.actor === heroContext) {
                 val wanted = contextScroll.prefHeight + 2f * sectionInset
                 val fixed = mapHeight + researchRow.prefHeight + commandRow.prefHeight
                 val budget = (height - fixed - minOf(72f, height * 0.15f) - 6f).coerceAtLeast(1f)
@@ -171,7 +205,7 @@ internal class WorldCommandDock(
             selection.isVisible = hasSelection && detailsOpen
             selectionCell.width(if (selection.isVisible) (selection as Table).prefWidth else 0f)
                 .height(if (selection.isVisible) (selection as Table).prefHeight else 0f)
-            ordersCell.height(if (orders.isVisible) (orders as Table).prefHeight else 0f)
+
             rows.invalidateHierarchy()
         }
         invalidate()
@@ -181,7 +215,8 @@ internal class WorldCommandDock(
     val coveredWidth: Float get() = if (collapsed) 0f else width - 30f
     private val contextCell = checkNotNull(content.getCell(contextSection))
 
-    fun showContext(actor: Actor) {
+    fun showContext(requested: Actor) {
+        val actor = if (requested === land && inspectedHero != null) heroContext else requested
         if (contextScroll.actor === actor && actor.parent === contextScroll) return
         contextScroll.actor = actor
         contextScroll.scrollY = 0f

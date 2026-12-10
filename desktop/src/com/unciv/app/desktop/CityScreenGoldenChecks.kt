@@ -1155,6 +1155,7 @@ internal object CityScreenGoldenChecks {
                         AlertPopupGoldenChecks.verifyRecapturedCivilian(game.worldScreen!!)
                         val civ = world.currentPlayerCiv
                         addVisitingHero(civ.cities.single())
+                        WorldHeroInspectionChecks.verify(checkNotNull(game.worldScreen), checkNotNull(civ.cities.single().getVisitingHero()))
                         val originalResources = civ.detailedCivResources
                         val supply = com.unciv.models.ruleset.tile.ResourceSupplyList().apply {
                             val iron = world.ruleSet.tileResources.getValue("Iron")

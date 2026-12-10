@@ -456,3 +456,8 @@ HeroicResourceIcons содержит соответствия Food→food, Produ
 ### Дополнение: пищевой фокус и ходы
 
 В Minimal кнопка Food Focus в CitizenManagementTable получила отдельный значок Food с сохранением перевода и обработчика. HeroicResourceIcons подключает icons/ui/hourglass.png для Turn; ImageGetter заменяет EmojiIcons/Turn, NativeBitmapFontData использует символ 50×50. Значок поворота таблицы OtherIcons/Turn right не меняется. Изменены CitizenManagementTable.kt, HeroicResourceIcons.kt, ImageGetter.kt и Fonts.kt. В коммит дополнительно включить android/assets/UI_bundles/Heroic-Civs-LibGDX-Handoff/heroic-civs-libgdx-handoff/libgdx-ready/icons/ui/hourglass.png. BUILD прошёл за 38 секунд. Тесты не запускались; внешний вид и кнопка фокуса вручную ещё не проверены.
+
+
+## Осмотр героя на карте
+
+WorldHeroSelector сохраняет обработчик между обновлениями карты. Первый клик выбирает героя для осмотра, второй открывает HeroOverviewScreen. WorldCommandDock показывает WorldHeroCard с армией и подключает UnitActionsTable для активного героя. При выборе местности используется TileInfoTable. Для проверки запустите тест `UiGoldenTest.empireOverviewStatsRender`. [Подробности этапа](Plan/STEP_12_World_Hero_Inspection.md).

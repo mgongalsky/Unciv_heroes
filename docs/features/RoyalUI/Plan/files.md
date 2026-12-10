@@ -228,3 +228,12 @@ android/assets/UI_bundles/ существовал до задачи и не от
 ### Дополнение: пищевой фокус и ходы
 
 В Minimal кнопка Food Focus в CitizenManagementTable получила отдельный значок Food с сохранением перевода и обработчика. HeroicResourceIcons подключает icons/ui/hourglass.png для Turn; ImageGetter заменяет EmojiIcons/Turn, NativeBitmapFontData использует символ 50×50. Значок поворота таблицы OtherIcons/Turn right не меняется. Изменены CitizenManagementTable.kt, HeroicResourceIcons.kt, ImageGetter.kt и Fonts.kt. В коммит дополнительно включить android/assets/UI_bundles/Heroic-Civs-LibGDX-Handoff/heroic-civs-libgdx-handoff/libgdx-ready/icons/ui/hourglass.png. BUILD прошёл за 38 секунд. Тесты не запускались; внешний вид и кнопка фокуса вручную ещё не проверены.
+
+
+## Осмотр героя на карте
+
+- `core/src/com/unciv/ui/worldscreen/WorldMapHolder.kt` и `WorldScreen.kt` передают в панель обследуемую клетку после обработки выбора.
+- `core/src/com/unciv/ui/worldscreen/WorldCommandDock.kt` переключает карточку, команды и сведения о местности.
+- `core/src/com/unciv/ui/worldscreen/WorldHeroSelector.kt` обрабатывает одинарное и двойное нажатие на портрет.
+- `desktop/src/com/unciv/app/desktop/WorldHeroInspectionChecks.kt` и `CityScreenGoldenChecks.kt` проверяют переходы на игровой сцене.
+- Документация этапа находится в `docs/features/RoyalUI/Plan/STEP_12_World_Hero_Inspection.md`. Обновлены `Plan/PLAN.md`, `Plan/STEPS.md`, `Plan/files.md`, `Research/RESEARCH.md` и `CODE_GUIDE.md` в том же каталоге темы.
