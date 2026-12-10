@@ -28,6 +28,7 @@ import com.unciv.ui.utils.extensions.disable
 import com.unciv.ui.utils.extensions.onClick
 import com.unciv.ui.utils.extensions.toLabel
 import com.unciv.ui.utils.extensions.toTextButton
+import com.unciv.ui.worldscreen.commandPanelWidth
 import com.unciv.ui.worldscreen.WorldScreen
 import com.unciv.ui.worldscreen.bottombar.BattleTableHelpers.flashWoundedCombatants
 import com.unciv.ui.worldscreen.bottombar.BattleTableHelpers.getHealthBar
@@ -43,7 +44,7 @@ class BattleTable(val worldScreen: WorldScreen): Table() {
             tintColor = BaseScreen.skinStrings.skinConfig.baseColor.apply { a = 0.8f }
         )
 
-        defaults().pad(5f)
+        defaults().pad(if (docked) 2f else 5f)
         pad(5f)
         touchable = Touchable.enabled
     }
@@ -77,7 +78,7 @@ class BattleTable(val worldScreen: WorldScreen): Table() {
 
         isVisible = true
         pack()
-        addBorderAllowOpacity(1f, Color.WHITE)
+        if (!docked) addBorderAllowOpacity(1f, Color.WHITE)
     }
 
     private fun tryGetAttacker(): ICombatant? {
@@ -172,7 +173,23 @@ class BattleTable(val worldScreen: WorldScreen): Table() {
         if (combatant is MapUnitCombatant) UnitGroup(combatant.unit,25f)
         else ImageGetter.getNationIndicator(combatant.getCivInfo().nation, 25f)
 
-    private val quarterScreen = worldScreen.stage.width / 4
+    private val docked get() = worldScreen.game.settings.skin == "Minimal"
+    private val previewWidth get() = if (docked) (worldScreen.commandPanelWidth() - 2f - 10f - 10f - 8f - 12f).coerceAtLeast(1f) else null
+    private val quarterScreen get() = previewWidth?.div(2f) ?: (worldScreen.stage.width / 4)
+
+    private fun Table.addParticipantIcon(combatant: ICombatant) {
+        val cell = add(getIcon(combatant)).padRight(5f)
+        if (docked) cell.size(25f)
+    }
+
+    /** Ограничивает имя участника его колонкой с учётом места для значка. */
+    private fun Table.addParticipantName(label: Label, withIcon: Boolean) {
+        val cell = add(label)
+        previewWidth?.let { available ->
+            label.wrap = true
+            cell.width((available / 2f - if (withIcon) 30f else 0f).coerceAtLeast(1f))
+        }
+    }
 
     private fun getModifierTable(key: String, value: Int) = Table().apply {
         val description = if (key.startsWith("vs "))
@@ -190,8 +207,9 @@ class BattleTable(val worldScreen: WorldScreen): Table() {
     /** Показывает занятие пустого города либо оценку тактических армий; обычная формула урона по городу здесь не подходит. */
     private fun simulateNeutralGarrison(attacker: MapUnitCombatant, defender: CityCombatant) {
         clear()
-        add(attacker.getName().tr().toLabel())
-        add(defender.getName().tr().toLabel()).row()
+        addParticipantName(attacker.getName().tr().toLabel(), false)
+        addParticipantName(defender.getName().tr().toLabel(), false)
+        row()
         if (com.unciv.logic.city.NeutralCityEntry.decision(defender.city, attacker.unit) ==
             com.unciv.pure.domain.city.NeutralCityEntryRules.Decision.ACQUIRE
         ) {
@@ -211,7 +229,7 @@ class BattleTable(val worldScreen: WorldScreen): Table() {
             }
             add(enterButton).colspan(2).padTop(8f)
             pack()
-            setPosition(worldScreen.stage.width / 2 - width / 2, 5f)
+            if (!docked) setPosition(worldScreen.stage.width / 2 - width / 2, 5f)
             return
         }
         // У гарнизона нет героя и цивилизации; оценка использует живые войска с нулевыми навыками защитника.
@@ -225,7 +243,8 @@ class BattleTable(val worldScreen: WorldScreen): Table() {
                 BattleThreatArmyPreview(
                     0, 0, defender.city.garrisonInfo.getAllTroops()
                         .filterNotNull().filter { it.currentAmount > 0 }
-                )
+                ),
+                availableWidth = previewWidth
             )).colspan(2).growX().row()
         val target = BattleHelper.getAttackableEnemies(
             attacker.unit, attacker.unit.movement.getDistanceToTiles()
@@ -244,7 +263,7 @@ class BattleTable(val worldScreen: WorldScreen): Table() {
         }
         add(button).colspan(2).padTop(8f)
         pack()
-        setPosition(worldScreen.stage.width / 2 - width / 2, 5f)
+        if (!docked) setPosition(worldScreen.stage.width / 2 - width / 2, 5f)
     }
 
     private fun simulateBattle(attacker: ICombatant, defender: ICombatant) {
@@ -258,12 +277,12 @@ class BattleTable(val worldScreen: WorldScreen): Table() {
         clear()
 
         val attackerNameWrapper = Table().apply {
-            add(getIcon(attacker)).padRight(5f)
-            add(attacker.getName().toLabel())
+            addParticipantIcon(attacker)
+            addParticipantName(attacker.getName().toLabel(), true)
         }
         val defenderNameWrapper = Table().apply {
-            add(getIcon(defender)).padRight(5f)
-            add(defender.getName().tr().toLabel())
+            addParticipantIcon(defender)
+            addParticipantName(defender.getName().tr().toLabel(), true)
         }
         add(attackerNameWrapper)
         add(defenderNameWrapper).row()
@@ -280,7 +299,7 @@ class BattleTable(val worldScreen: WorldScreen): Table() {
                 defenseSkill = defender.unit.heroDefenseSkill,
                 troops = defender.unit.army.getAllTroops().filterNotNull()
             )
-            add(buildBattleThreatPreview(attackerArmy, defenderArmy)).colspan(2).growX().row()
+            add(buildBattleThreatPreview(attackerArmy, defenderArmy, previewWidth)).colspan(2).growX().row()
         } else {
             add("HP ${attacker.getHealth()} / ${attacker.getMaxHealth()}".toLabel(fontSize = 14))
             add("HP ${defender.getHealth()} / ${defender.getMaxHealth()}".toLabel(fontSize = 14)).row()
@@ -359,7 +378,7 @@ class BattleTable(val worldScreen: WorldScreen): Table() {
         add(attackButton).colspan(2).padTop(8f)
 
         pack()
-        setPosition(worldScreen.stage.width / 2 - width / 2, 5f)
+        if (!docked) setPosition(worldScreen.stage.width / 2 - width / 2, 5f)
     }
 
 
@@ -390,8 +409,8 @@ class BattleTable(val worldScreen: WorldScreen): Table() {
 
         val attackerNameWrapper = Table()
         val attackerLabel = attacker.getName().toLabel()
-        attackerNameWrapper.add(getIcon(attacker)).padRight(5f)
-        attackerNameWrapper.add(attackerLabel)
+        attackerNameWrapper.addParticipantIcon(attacker)
+        attackerNameWrapper.addParticipantName(attackerLabel, true)
         add(attackerNameWrapper)
 
         val canNuke = Battle.mayUseNuke(attacker, targetTile)
@@ -405,8 +424,9 @@ class BattleTable(val worldScreen: WorldScreen): Table() {
             val defender = tryGetDefenderAtTile(tile, true) ?: continue
 
             val defenderLabel = Label(defender.getName().tr(), skin)
-            defenderNameWrapper.add(getIcon(defender)).padRight(5f)
-            defenderNameWrapper.add(defenderLabel).row()
+            defenderNameWrapper.addParticipantIcon(defender)
+            defenderNameWrapper.addParticipantName(defenderLabel, true)
+            defenderNameWrapper.row()
         }
         add(defenderNameWrapper).row()
 
@@ -433,7 +453,7 @@ class BattleTable(val worldScreen: WorldScreen): Table() {
 
         pack()
 
-        setPosition(worldScreen.stage.width / 2 - width / 2, 5f)
+        if (!docked) setPosition(worldScreen.stage.width / 2 - width / 2, 5f)
     }
 
     private fun simulateAirsweep(attacker: MapUnitCombatant, targetTile: TileInfo)
@@ -442,8 +462,8 @@ class BattleTable(val worldScreen: WorldScreen): Table() {
 
         val attackerNameWrapper = Table()
         val attackerLabel = attacker.getName().toLabel()
-        attackerNameWrapper.add(getIcon(attacker)).padRight(5f)
-        attackerNameWrapper.add(attackerLabel)
+        attackerNameWrapper.addParticipantIcon(attacker)
+        attackerNameWrapper.addParticipantName(attackerLabel, true)
         add(attackerNameWrapper)
 
         val canAttack = attacker.canAttack()
@@ -492,6 +512,6 @@ class BattleTable(val worldScreen: WorldScreen): Table() {
 
         pack()
 
-        setPosition(worldScreen.stage.width / 2 - width / 2, 5f)
+        if (!docked) setPosition(worldScreen.stage.width / 2 - width / 2, 5f)
     }
 }

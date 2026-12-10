@@ -89,4 +89,40 @@ class UiGoldenUpdateTest {
     fun victoryEditor() {
         UiGoldenTestRunner.main(arrayOf("--update", "--scenario=victory-editor"))
     }
+
+    /** Создаёт эталон только после просмотра фактического изображения. */
+    @Test
+    fun terrainPlayground() {
+        UiGoldenTestRunner.main(arrayOf("--update", "--scenario=terrain-playground"))
+    }
+
+    /** Создаёт эталон дополнительных настроек после просмотра кадра. */
+    @Test
+    fun terrainParameters() {
+        UiGoldenTestRunner.main(arrayOf("--update", "--scenario=terrain-parameters"))
+    }
+
+    /** Создаёт эталон сюжетного диалога после просмотра фактического кадра. */
+    @Test
+    fun storyDialogue() {
+        UiGoldenTestRunner.main(arrayOf("--update", "--scenario=story-dialogue"))
+    }
+
+    /** Утверждает эталоны форм только после просмотра фактических кадров. */
+    @Test
+    fun storyEditors() {
+        UiGoldenTestRunner.main(
+            arrayOf(
+                "--update",
+                "--scenario=hero-editor",
+                "--scenario=story-editor"
+            )
+        )
+    }
+
+    /** Обновляет эталон автономного города только после отдельного просмотра и принятия изображения. */
+    @Test
+    fun citySandbox() {
+        UiGoldenTestRunner.main(arrayOf("--update", "--scenario=city-sandbox"))
+    }
 }

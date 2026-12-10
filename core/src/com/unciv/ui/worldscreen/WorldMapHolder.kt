@@ -195,6 +195,7 @@ class WorldMapHolder(
 
         // Update the selected tile in the bottom unit table
         unitTable.tileSelected(tileInfo)
+        worldScreen.inspectWorldTile(tileInfo)
         val newSelectedUnit = unitTable.selectedUnit
 
         // Check if any of the previously selected units can move to or interact with the clicked tile.

@@ -20,6 +20,9 @@ interface NativeFontImplementation {
     fun getFontSize(): Int
     fun getCharPixmap(char: Char): Pixmap
     fun getAvailableFontFamilies(): Sequence<FontFamilyData>
+
+    /** Загружает комплектную гарнитуру; неподдерживаемая платформа сохраняет текущий шрифт. */
+    fun withBundledFont(assetPath: String): NativeFontImplementation = this
 }
 
 // If save in `GameSettings` need use invariantFamily.
@@ -110,38 +113,54 @@ class NativeBitmapFontData(
     }
 
     private fun getPixmapFromChar(ch: Char): Pixmap {
-        // Images must be 50*50px so they're rendered at the same height as the text - see Fonts.ORIGINAL_FONT_SIZE
-        return when (ch) {
-            Fonts.strength -> Fonts.extractPixmapFromTextureRegion(ImageGetter.getDrawable("StatIcons/Strength").region)
-            Fonts.rangedStrength -> Fonts.extractPixmapFromTextureRegion(ImageGetter.getDrawable("StatIcons/RangedStrength").region)
-            Fonts.range -> Fonts.extractPixmapFromTextureRegion(ImageGetter.getDrawable("StatIcons/Range").region)
-            Fonts.movement -> Fonts.extractPixmapFromTextureRegion(ImageGetter.getDrawable("StatIcons/Movement").region)
-            Fonts.turn -> Fonts.extractPixmapFromTextureRegion(ImageGetter.getDrawable("EmojiIcons/Turn").region)
-            Fonts.production -> Fonts.extractPixmapFromTextureRegion(ImageGetter.getDrawable("EmojiIcons/Production").region)
-            Fonts.gold -> Fonts.extractPixmapFromTextureRegion(ImageGetter.getDrawable("EmojiIcons/Gold").region)
-            Fonts.food -> Fonts.extractPixmapFromTextureRegion(ImageGetter.getDrawable("EmojiIcons/Food").region)
-            Fonts.science -> Fonts.extractPixmapFromTextureRegion(ImageGetter.getDrawable("EmojiIcons/Science").region)
-            Fonts.culture -> Fonts.extractPixmapFromTextureRegion(ImageGetter.getDrawable("EmojiIcons/Culture").region)
-            Fonts.faith -> Fonts.extractPixmapFromTextureRegion(ImageGetter.getDrawable("EmojiIcons/Faith").region)
-            Fonts.happiness -> Fonts.extractPixmapFromTextureRegion(ImageGetter.getDrawable("EmojiIcons/Happiness").region)
-            Fonts.population -> {
-                // Scale StatIcons/Population (100x100) to match EmojiIcons size (50x50)
-                val originalPixmap = Fonts.extractPixmapFromTextureRegion(ImageGetter.getDrawable("StatIcons/Population").region)
-                val scaledPixmap = Pixmap(50, 50, originalPixmap.format)
-                scaledPixmap.drawPixmap(originalPixmap, 0, 0, originalPixmap.width, originalPixmap.height, 0, 0, 50, 50)
-                originalPixmap.dispose()
-                scaledPixmap
+        // Комплектные символы сохраняют размер 50×50 независимо от разрешения исходного PNG.
+        val resource = when (ch) {
+            Fonts.production -> "Production"
+            Fonts.gold -> "Gold"
+            Fonts.food -> "Food"
+            Fonts.science -> "Science"
+            Fonts.culture -> "Culture"
+            Fonts.population -> "Population"
+            Fonts.turn -> "Turn"
+            else -> null
+        }
+        if (resource != null) {
+            com.unciv.ui.images.HeroicResourceIcons.glyph(resource)?.let { return it }
+        }
+        val path = when (ch) {
+            Fonts.strength -> "StatIcons/Strength"
+            Fonts.rangedStrength -> "StatIcons/RangedStrength"
+            Fonts.range -> "StatIcons/Range"
+            Fonts.movement -> "StatIcons/Movement"
+            Fonts.turn -> "EmojiIcons/Turn"
+            Fonts.production -> "EmojiIcons/Production"
+            Fonts.gold -> "EmojiIcons/Gold"
+            Fonts.food -> "EmojiIcons/Food"
+            Fonts.science -> "EmojiIcons/Science"
+            Fonts.culture -> "EmojiIcons/Culture"
+            Fonts.faith -> "EmojiIcons/Faith"
+            Fonts.happiness -> "EmojiIcons/Happiness"
+            Fonts.population -> "StatIcons/Population"
+            Fonts.greatArtist -> "EmojiIcons/Great Artist"
+            Fonts.greatEngineer -> "EmojiIcons/Great Engineer"
+            Fonts.greatGeneral -> "EmojiIcons/Great General"
+            Fonts.greatMerchant -> "EmojiIcons/Great Merchant"
+            Fonts.greatScientist -> "EmojiIcons/Great Scientist"
+            MayaCalendar.tun -> MayaCalendar.tunIcon
+            MayaCalendar.katun -> MayaCalendar.katunIcon
+            MayaCalendar.baktun -> MayaCalendar.baktunIcon
+            in MayaCalendar.digits -> MayaCalendar.digitIcon(ch)
+            else -> return fontImplementation.getCharPixmap(ch)
+        }
+        val original = Fonts.extractPixmapFromTextureRegion(ImageGetter.getDrawable(path).region)
+        if (ch != Fonts.population) return original
+        // Прежняя иконка населения крупнее текстовых символов и также требует уменьшения.
+        try {
+            return Pixmap(50, 50, original.format).apply {
+                drawPixmap(original, 0, 0, original.width, original.height, 0, 0, 50, 50)
             }
-            Fonts.greatArtist -> Fonts.extractPixmapFromTextureRegion(ImageGetter.getDrawable("EmojiIcons/Great Artist").region)
-            Fonts.greatEngineer -> Fonts.extractPixmapFromTextureRegion(ImageGetter.getDrawable("EmojiIcons/Great Engineer").region)
-            Fonts.greatGeneral -> Fonts.extractPixmapFromTextureRegion(ImageGetter.getDrawable("EmojiIcons/Great General").region)
-            Fonts.greatMerchant -> Fonts.extractPixmapFromTextureRegion(ImageGetter.getDrawable("EmojiIcons/Great Merchant").region)
-            Fonts.greatScientist -> Fonts.extractPixmapFromTextureRegion(ImageGetter.getDrawable("EmojiIcons/Great Scientist").region)
-            MayaCalendar.tun -> Fonts.extractPixmapFromTextureRegion(ImageGetter.getDrawable(MayaCalendar.tunIcon).region)
-            MayaCalendar.katun -> Fonts.extractPixmapFromTextureRegion(ImageGetter.getDrawable(MayaCalendar.katunIcon).region)
-            MayaCalendar.baktun -> Fonts.extractPixmapFromTextureRegion(ImageGetter.getDrawable(MayaCalendar.baktunIcon).region)
-            in MayaCalendar.digits -> Fonts.extractPixmapFromTextureRegion(ImageGetter.getDrawable(MayaCalendar.digitIcon(ch)).region)
-            else -> fontImplementation.getCharPixmap(ch)
+        } finally {
+            original.dispose()
         }
     }
 
@@ -170,13 +189,10 @@ object Fonts {
 
     lateinit var font: BitmapFont
 
-    /** This resets all cached font data in object Fonts.
-     *  Do not call from normal code - reset the Skin instead: `BaseScreen.setSkin()`
-     */
+    /** Создаёт шрифт для нового Skin; прежний шрифт остаётся у своего владельца. */
     fun resetFont() {
         val fontData = NativeBitmapFontData(UncivGame.Current.fontImplementation!!)
-        font = BitmapFont(fontData, fontData.regions, false)
-        font.setOwnsTexture(true)
+        font = NativeBitmapFont(fontData)
         font.data.setScale(Constants.defaultFontSize / ORIGINAL_FONT_SIZE)
     }
 

@@ -60,10 +60,8 @@ class UncivTooltip <T: Actor>(
     //endregion
     //region show, hide and positioning
 
-    /** Show the Tooltip ([immediate]ly or begin the animation). _Can_ be called programmatically. */
     fun show(immediate: Boolean = false) {
-        if (target.stage == null) return
-
+        val stage = target.stage ?: return
         val useAnimation = animate && !immediate
         if (state == TipState.Shown || state == TipState.Showing && useAnimation || !target.hasParent()) return
         if (state == TipState.Showing || state == TipState.Hiding) {
@@ -71,11 +69,30 @@ class UncivTooltip <T: Actor>(
             state = TipState.Hidden
             container.remove()
         }
-
         val pos = target.localToStageCoordinates(target.getEdgePoint(targetAlign)).add(offset)
+        val originX = getOriginX(contentWidth, tipAlign)
+        var originY = getOriginY(contentHeight, tipAlign)
+        val panel = avoidPanel
+        if (panel != null) {
+            val top = panel.localToStageCoordinates(Vector2(0f, panel.height)).y
+            val bottom = panel.localToStageCoordinates(Vector2()).y
+            val center = target.localToStageCoordinates(Vector2(target.width / 2f, 0f)).x
+            val left = (center - contentWidth / 2f).coerceIn(
+                0f,
+                (stage.width - contentWidth).coerceAtLeast(0f)
+            )
+            pos.x = left + originX
+            val gap = 4f
+            if (top + gap + contentHeight <= stage.height) {
+                originY = 0f
+                pos.y = top + gap
+            } else {
+                originY = contentHeight
+                pos.y = bottom - gap
+            }
+            container.touchable = Touchable.disabled
+        }
         container.run {
-            val originX = getOriginX(contentWidth, tipAlign)
-            val originY = getOriginY(contentHeight, tipAlign)
             setOrigin(originX, originY)
             setPosition(pos.x - originX, pos.y - originY)
             if (useAnimation) {
@@ -88,19 +105,18 @@ class UncivTooltip <T: Actor>(
                 setScale(1f)
             }
         }
-        target.stage.addActor(container)
-
+        stage.addActor(container)
         if (useAnimation) {
             state = TipState.Showing
-            container.addAction(Actions.sequence(
-                Actions.parallel(
-                    Actions.fadeIn(UncivSlider.tipAnimationDuration, Interpolation.fade),
-                    Actions.scaleTo(1f, 1f, 0.2f, Interpolation.fade)
-                ),
-                Actions.run { if (state == TipState.Showing) state = TipState.Shown }
-            ))
-        } else
-            state = TipState.Shown
+            container.addAction(
+                Actions.sequence(
+                    Actions.parallel(
+                        Actions.fadeIn(UncivSlider.tipAnimationDuration, Interpolation.fade),
+                        Actions.scaleTo(1f, 1f, 0.2f, Interpolation.fade)
+                    ),
+                    Actions.run { if (state == TipState.Showing) state = TipState.Shown }
+                ))
+        } else state = TipState.Shown
     }
 
     /** Hide the Tooltip ([immediate]ly or begin the animation). _Can_ be called programmatically. */
@@ -237,4 +253,7 @@ class UncivTooltip <T: Actor>(
                 addTooltip(key.toString().tr(), size, always)
         }
     }
+
+    /** При заданной панели подсказка размещается за её пределами в координатах сцены. */
+    internal var avoidPanel: Actor? = null
 }

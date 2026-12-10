@@ -11,6 +11,7 @@ import com.unciv.ui.utils.extensions.isEnabled
 import com.unciv.ui.utils.extensions.keyShortcuts
 import com.unciv.ui.utils.extensions.onActivation
 import com.unciv.ui.utils.extensions.setSize
+import com.unciv.ui.utils.extensions.setFontSize
 
 class NextTurnButton(
 ) : IconTextButton("", null, 30) {
@@ -44,6 +45,34 @@ class NextTurnButton(
 
         isEnabled = !isSomethingOpen && isPlayersTurn && !waitingForAutosave && !isNextTurnUpdateRunning
     }
+
+}
+
+/** Подпись занимает свободную ширину строки после размещения значка. */
+internal fun IconTextButton.fitCommandDock(available: Float) {
+    val up = com.unciv.ui.worldscreen.WorldDockArt.action(false)
+    if (style.up !== up) {
+        style = com.badlogic.gdx.scenes.scene2d.ui.Button.ButtonStyle(style).apply {
+            this.up = up
+            over = up
+            down = up
+            checked = up
+            disabled = com.unciv.ui.worldscreen.WorldDockArt.action(true)
+            pressedOffsetY = -2f
+        }
+    }
+    val hasIcon = iconCell.hasActor()
+    pad(3f, if (hasIcon) 12f else 6f, 3f, 6f)
+    label.setFontSize(16)
+    label.color = Color.valueOf("FFF0CB")
+    label.wrap = false
+    label.setEllipsis(true)
+    label.setAlignment(com.badlogic.gdx.utils.Align.center)
+    val iconWidth = if (hasIcon) 18f else 0f
+    val gap = if (hasIcon) 3f else 0f
+    iconCell.size(iconWidth).padRight(gap)
+    labelCell.pad(0f).minWidth(0f).prefWidth((available - padLeft - padRight - iconWidth - gap).coerceAtLeast(0f)).growX()
+    pack()
 }
 
 class NextTurnAction(val text: String, val color: Color, val icon: String? = null, val action: () -> Unit)

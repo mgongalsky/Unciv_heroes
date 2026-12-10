@@ -64,6 +64,7 @@ class GameSettings {
     var continuousRendering = false
     var orderTradeOffersByAmount = true
     var confirmNextTurn = false
+    var desktopFullscreen = false
     var windowState = WindowState()
     var isFreshlyCreated = false
     var visualMods = HashSet<String>()
@@ -103,7 +104,7 @@ class GameSettings {
     }
 
     fun save() {
-        if (!isFreshlyCreated && Gdx.app?.type == Application.ApplicationType.Desktop) {
+        if (!isFreshlyCreated && Gdx.app?.type == Application.ApplicationType.Desktop && !Gdx.graphics.isFullscreen && Gdx.graphics.width > 0 && Gdx.graphics.height > 0) {
             windowState = WindowState(Gdx.graphics.width, Gdx.graphics.height)
         }
         UncivGame.Current.files.setGeneralSettings(this)

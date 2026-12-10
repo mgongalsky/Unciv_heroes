@@ -25,6 +25,7 @@ import java.io.File
 import com.unciv.ui.playground.openBattleThreatPreview
 import com.unciv.ui.playground.openBattleTurnQueuePreview
 import com.unciv.ui.playground.openBattleTroopInfoPreview
+import com.unciv.ui.playground.openBattleFlankingPreview
 
 object UiGoldenTestRunner {
     private const val WIDTH = 1280
@@ -43,6 +44,16 @@ object UiGoldenTestRunner {
         require(!(update && captureOnly)) { "Capture-only cannot update baselines" }
         val requestedScenarios = args.filter { it.startsWith("--scenario=") }
             .map { it.substringAfter('=') }.toSet()
+        val compactPortrait = args.contains("--compact-city-portrait")
+        require(!compactPortrait || (captureOnly && requestedScenarios == setOf("city-screen-compact"))) {
+            "Portrait mode requires capture-only and the compact city scenario"
+        }
+        val menuPortrait = args.contains("--main-menu-portrait")
+        val menuWide = args.contains("--main-menu-wide")
+        require(!(menuPortrait && menuWide)) { "Choose one main menu window size" }
+        require(!(menuPortrait || menuWide) || (captureOnly && requestedScenarios == setOf("main-menu"))) {
+            "Main menu window sizes require capture-only and the main-menu scenario"
+        }
         val armySetup = requestedScenarios == setOf("army-setup-laptop")
         require("army-setup-laptop" !in requestedScenarios || armySetup) {
             "Run army-setup-laptop separately at its laptop resolution"
@@ -68,7 +79,13 @@ object UiGoldenTestRunner {
             val config = Lwjgl3ApplicationConfiguration().apply {
                 setTitle("Heroic Civs UI golden tests")
                 setHdpiMode(HdpiMode.Logical)
-                setWindowedMode(if (armySetup) 1366 else WIDTH, if (armySetup) 768 else HEIGHT)
+                val windowSize = when {
+                    compactPortrait || menuPortrait -> 360 to 480
+                    menuWide -> 1920 to 1080
+                    armySetup -> 1366 to 768
+                    else -> WIDTH to HEIGHT
+                }
+                setWindowedMode(windowSize.first, windowSize.second)
                 setInitialVisible(false)
                 setForegroundFPS(60)
                 setIdleFPS(60)
@@ -87,6 +104,16 @@ object UiGoldenTestRunner {
     }
 
     private fun scenarios() = listOf(
+        // Автономный сценарий должен выполняться до сценариев, загружающих партию в приложение.
+        Scenario("city-sandbox") {},
+        Scenario("main-menu") {},
+        Scenario("terrain-playground") {},
+        Scenario("native-font-lifecycle") { NativeFontGoldenChecks.open(it) },
+        Scenario("royal-checkbox") { RoyalCheckBoxGoldenChecks.open(it) },
+        Scenario("royal-slider") { RoyalSliderGoldenChecks.open(it) },
+        Scenario("royal-selectbox") { RoyalSelectBoxGoldenChecks.open(it) },
+        Scenario("terrain-parameters") { TerrainParametersGoldenChecks.open(it) },
+        Scenario("terrain-editor-layers") {},
         Scenario("network-room") {},
         Scenario("network-battle") {},
         arenaScenario("arena-start", 0),
@@ -94,14 +121,23 @@ object UiGoldenTestRunner {
         arenaScenario("arena-complete", 3),
         Scenario("split-troop-empty") { com.unciv.ui.playground.openSplitTroopPreview(it) },
         Scenario("split-troop-occupied") {
-            com.unciv.ui.playground.openSplitTroopPreview(
-                it,
-                targetAmount = 12
-            )
+            com.unciv.ui.playground.openSplitTroopPreview(it, targetAmount = 12)
         },
         Scenario("army-troop-info") { com.unciv.ui.playground.openArmyTroopInfoPreview(it) },
+        Scenario("hero-overview") {},
+        Scenario("city-screen") {},
+        Scenario("city-screen-compact") {},
+        Scenario("empire-overview-stats") {},
+        Scenario("confirm-popup-layout") { ConfirmPopupGoldenChecks.open(it) },
+        Scenario("ask-text-popup-layout") { AskTextPopupGoldenChecks.open(it) },
+        Scenario("ask-number-popup-layout") { AskNumberPopupGoldenChecks.open(it) },
+        Scenario("toast-popup-layout") { ToastPopupGoldenChecks.open(it) },
         Scenario("city-editor") { com.unciv.ui.playground.openScenarioCityEditorPreview(it) },
         Scenario("victory-editor") { com.unciv.ui.playground.openScenarioVictoryEditorPreview(it) },
+        Scenario("story-dialogue") { com.unciv.ui.playground.openStoryDialoguePreview(it) },
+        Scenario("story-dialogue-layout") { StoryDialogueGoldenChecks.open(it) },
+        Scenario("hero-editor") { com.unciv.ui.playground.openScenarioHeroEditorPreview(it) },
+        Scenario("story-editor") { com.unciv.ui.playground.openScenarioStoryEditorPreview(it) },
         Scenario("victory-selection") {},
         Scenario("neutral-city-minimap") { com.unciv.ui.playground.openNeutralCityMinimapPreview(it) },
         Scenario("city-editor-tabs") {},
@@ -111,11 +147,10 @@ object UiGoldenTestRunner {
         Scenario("battle-troop-info") { openBattleTroopInfoPreview(it) },
         Scenario("battle-threat-preview") { openBattleThreatPreview(it) },
         Scenario("battle-tile-highlights") {
-            com.unciv.ui.playground.openBattleTileHighlightPreview(
-                it
-            )
+            com.unciv.ui.playground.openBattleTileHighlightPreview(it)
         },
-        Scenario("battle-flanking") { com.unciv.ui.playground.openBattleFlankingPreview(it) },
+        Scenario("battle-flanking") { openBattleFlankingPreview(it) },
+        Scenario("battle-result-layout") { BattleResultLayoutChecks.open(it) },
         Scenario("battle-result-attacker-victory") { screen ->
             BattleResultPopup(
                 screen, BattleReport(
@@ -151,12 +186,12 @@ object UiGoldenTestRunner {
 
         override fun create() {
             Gdx.graphics.isContinuousRendering = true
+            ToastTimerGoldenChecks.reset()
             val settings = UncivFiles.getSettingsForPlatformLaunchers()
             game = UncivGame(
                 UncivGameParameters(
                     fontImplementation = NativeFontDesktop(
-                        Fonts.ORIGINAL_FONT_SIZE.toInt(),
-                        settings.fontFamily
+                        Fonts.ORIGINAL_FONT_SIZE.toInt(), settings.fontFamily
                     ),
                     initialScreenFactory = { scenarioScreen(scenarios.first()) }
                 )
@@ -164,7 +199,6 @@ object UiGoldenTestRunner {
             game.create()
         }
 
-        /** Ждёт готовности нужного экрана, снимает кадр и выполняет выбранный режим: захват, сравнение или обновление. */
         override fun render() {
             Gdx.graphics.isContinuousRendering = true
             if (System.currentTimeMillis() - startedAt > 30_000L) {
@@ -178,6 +212,27 @@ object UiGoldenTestRunner {
                 stableFrames = 0
                 return
             }
+            val mainMenu = expectedScreen as? com.unciv.MainMenuScreen
+            if (mainMenu != null && !MainMenuGoldenChecks.ready(mainMenu)) {
+                stableFrames = 0
+                return
+            }
+            if (scenarios[scenarioIndex].name == "toast-popup-layout" && !ToastTimerGoldenChecks.ready()) {
+                stableFrames = 0
+                return
+            }
+            val terrainScreen = expectedScreen as? com.unciv.ui.mapeditor.TerrainPlaygroundScreen
+            if (terrainScreen != null && !TerrainPlaygroundGoldenChecks.ready(terrainScreen)) {
+                stableFrames = 0
+                return
+            }
+            val editorScreen = expectedScreen as? com.unciv.ui.mapeditor.MapEditorScreen
+            if (scenarios[scenarioIndex].name == "terrain-editor-layers" && editorScreen != null &&
+                    !TerrainEditorLayersGoldenChecks.ready(editorScreen)
+            ) {
+                stableFrames = 0
+                return
+            }
             stableFrames++
             if (stableFrames < STABLE_FRAMES_BEFORE_CAPTURE) return
             val framebuffer = ScreenUtils.getFrameBufferPixmap(
@@ -186,8 +241,6 @@ object UiGoldenTestRunner {
             val actual = flipVertically(framebuffer)
             framebuffer.dispose()
             if (captureOnly) {
-                // Сценарий уже выполнил встроенные проверки, но этот режим не сравнивает и не утверждает изображение.
-                // Пишется только actual в results; эталоны baseline остаются прежними.
                 val platform = System.getProperty("os.name").lowercase()
                     .replace(Regex("[^a-z0-9]+"), "-").trim('-')
                 val name = scenarios[scenarioIndex].name
@@ -198,41 +251,76 @@ object UiGoldenTestRunner {
                 println("RENDERED $name: form/layout checks passed; visual comparison not performed")
             } else {
                 allPassed = compareOrUpdate(
-                    scenario = scenarios[scenarioIndex].name,
-                    actual = actual,
-                    projectRoot = projectRoot,
-                    update = update
+                    scenarios[scenarioIndex].name,
+                    actual,
+                    projectRoot,
+                    update
                 ) && allPassed
             }
             actual.dispose()
             scenarioIndex++
             stableFrames = 0
-            if (scenarioIndex < scenarios.size) {
-                game.replaceCurrentScreen(scenarioScreen(scenarios[scenarioIndex]))
-            } else {
+            if (scenarioIndex < scenarios.size) game.replaceCurrentScreen(scenarioScreen(scenarios[scenarioIndex]))
+            else {
                 result.passed = allPassed
                 Gdx.app.exit()
             }
         }
 
-        /** Навигационные сценарии используют настоящие экраны; формы — общий контейнер предпросмотра. */
         private fun scenarioScreen(scenario: Scenario): BaseScreen = when (scenario.name) {
-            "network-room" -> NetworkBattleGoldenScreens.room()
+            "main-menu" -> com.unciv.MainMenuScreen()
             "network-battle" -> NetworkBattleGoldenScreens.battle()
             "army-setup-laptop" -> ArmySetupGoldenChecks.screen()
+            "hero-overview" -> HeroOverviewGoldenChecks.screen()
+            "city-screen" -> CityScreenGoldenChecks.loadingScreen { screen ->
+                expectedScreen = screen
+                stableFrames = 0
+            }
+
+            "city-screen-compact" -> CityScreenGoldenChecks.compactLoadingScreen { screen ->
+                expectedScreen = screen
+                stableFrames = 0
+            }
+
+            "city-sandbox" -> CityScreenGoldenChecks.standaloneLoadingScreen { screen ->
+                expectedScreen = screen
+                stableFrames = 0
+            }
+
+            "empire-overview-stats" -> CityScreenGoldenChecks.overviewLoadingScreen { screen ->
+                expectedScreen = screen
+                stableFrames = 0
+            }
+
+            "terrain-playground" -> TerrainPlaygroundGoldenChecks.screen()
+            "terrain-editor-layers" -> TerrainEditorLayersGoldenChecks.screen()
             "city-editor-tabs" -> com.unciv.ui.playground.createScenarioCityEditorTabsPreview()
             "scenario-player-slots" -> com.unciv.ui.playground.createScenarioPlayerPickerPreview()
-            "victory-selection" -> com.unciv.ui.playground.createScenarioVictorySelectionPreview()
+            "victory-selection" -> {
+                NewGameColumnChecks.verify()
+                com.unciv.ui.playground.createScenarioVictorySelectionPreview()
+            }
+
             else -> GoldenScenarioScreen(scenario.open)
-        }.also { expectedScreen = it }
+        }.also {
+            expectedScreen = if (scenario.name in setOf(
+                    "city-screen",
+                    "city-screen-compact",
+                    "city-sandbox",
+                    "empire-overview-stats"
+                )
+            ) null else it
+        }
 
         override fun dispose() {
+            ToastTimerGoldenChecks.reset()
             if (!::game.isInitialized) return
             // UncivGame.dispose() exits the JVM with code 0, hiding golden failures from JUnit.
             // Release the test application's resources without saving user settings or exiting.
             Gdx.input.inputProcessor = null
             game.screenStack.toList().forEach { it.dispose() }
             game.screenStack.clear()
+            com.unciv.ui.utils.ApplicationSkinResources.dispose()
             com.unciv.ui.audio.SoundPlayer.clearCache()
             if (game.isInitialized) game.musicController.gracefulShutdown()
         }

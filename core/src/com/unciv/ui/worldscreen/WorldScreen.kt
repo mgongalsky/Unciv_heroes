@@ -1,5 +1,7 @@
 package com.unciv.ui.worldscreen
 
+import com.unciv.ui.worldscreen.status.fitCommandDock
+
 import com.badlogic.gdx.Gdx
 import com.badlogic.gdx.Input
 import com.badlogic.gdx.graphics.Color
@@ -102,9 +104,10 @@ class WorldScreen(
     var fogOfWar = true
         private set
 
-    /** `true` when it's the player's turn unless he is a spectator*/
+    /** Изменение мира доступно в свой ход после завершения обязательной сюжетной сцены. */
     val canChangeState
-        get() = isPlayersTurn && !viewingCiv.isSpectator()
+        get() = isPlayersTurn && !viewingCiv.isSpectator() &&
+                !com.unciv.logic.story.StoryRuntime.isMapActionBlocked(gameInfo) && gameInfo.storyPendingAttack == null
 
     val mapHolder = WorldMapHolder(this, gameInfo.tileMap)
 
@@ -167,7 +170,7 @@ class WorldScreen(
         stage.addActor(bottomTileInfoTable)
         battleTable.width = stage.width / 3
         battleTable.x = stage.width / 3
-        stage.addActor(battleTable)
+        if (game.settings.skin != "Minimal") stage.addActor(battleTable)
 
         stage.addActor(unitActionsTable)
 
@@ -268,7 +271,7 @@ class WorldScreen(
             notificationsScroll.isVisible = uiEnabled
             minimapWrapper.isVisible = uiEnabled
             bottomUnitTable.isVisible = uiEnabled
-            battleTable.isVisible = uiEnabled && battleTable.update() != hide()
+            if (uiEnabled) shouldUpdate = true else battleTable.isVisible = false
             fogOfWarButton.isVisible = uiEnabled && viewingCiv.isSpectator()
         }
     }
@@ -603,6 +606,8 @@ class WorldScreen(
     }
 
     fun nextTurn() {
+        // Не запускаем клонирование и передачу хода, пока игрок отвечает на сюжетную сцену.
+        if (com.unciv.logic.story.StoryRuntime.isBlocked(gameInfo)) return
         isPlayersTurn = false
         shouldUpdate = true
 
@@ -624,23 +629,21 @@ class WorldScreen(
                         is FileStorageRateLimitReached -> "Server limit reached! Please wait for [${ex.limitRemainingSeconds}] seconds"
                         else -> "Could not upload game!"
                     }
-                    launchOnGLThread { // Since we're changing the UI, that should be done on the main thread
+                    launchOnGLThread {
                         val cantUploadNewGamePopup = Popup(this@WorldScreen)
                         cantUploadNewGamePopup.addGoodSizedLabel(message).row()
                         cantUploadNewGamePopup.addCloseButton()
                         cantUploadNewGamePopup.open()
                     }
-                    this@WorldScreen.isPlayersTurn = true // Since we couldn't push the new game clone, then it's like we never clicked the "next turn" button
+                    this@WorldScreen.isPlayersTurn = true
                     this@WorldScreen.shouldUpdate = true
                     return@runOnNonDaemonThreadPool
                 }
             }
 
-            if (game.gameInfo != originalGameInfo) // while this was turning we loaded another game
-                return@runOnNonDaemonThreadPool
+            if (game.gameInfo != originalGameInfo) return@runOnNonDaemonThreadPool
 
             debug("Next turn took %sms", System.currentTimeMillis() - startTime)
-
             startNewScreenJob(gameInfoClone)
         }
     }
@@ -667,12 +670,23 @@ class WorldScreen(
     }
 
     private fun updateGameplayButtons() {
-        nextTurnButton.update(hasOpenPopups(), isPlayersTurn, waitingForAutosave, isNextTurnUpdateRunning(), getNextTurnAction())
-
+        nextTurnButton.update(
+            hasOpenPopups(),
+            isPlayersTurn,
+            waitingForAutosave,
+            isNextTurnUpdateRunning(),
+            getNextTurnAction()
+        )
         updateMultiplayerStatusButton()
-
+        if (game.settings.skin == "Minimal") {
+            val networkWidth = statusButtons.multiplayerStatusButton?.let { it.width + 10f } ?: 0f
+            nextTurnButton.fitCommandDock((commandPanelWidth() - 8f - networkWidth) / 2f)
+        }
         statusButtons.pack()
-        statusButtons.setPosition(stage.width - statusButtons.width - 10f, topBar.y - statusButtons.height - 10f)
+        if (game.settings.skin != "Minimal") statusButtons.setPosition(
+            stage.width - statusButtons.width - 10f,
+            topBar.y - statusButtons.height - 10f
+        )
     }
 
     private fun updateMultiplayerStatusButton() {
@@ -822,22 +836,34 @@ class WorldScreen(
     }
 
 
+    internal fun inspectWorldTile(tile: com.unciv.logic.map.TileInfo) {
+        commandDock?.inspectTile(tile)
+    }
+
     override fun render(delta: Float) {
-        //  This is so that updates happen in the MAIN THREAD, where there is a GL Context,
-        //    otherwise images will not load properly!
+        storyPresentation.update()
+        if (game.screen !== this) return
+        val dock = commandDock
         if (shouldUpdate) {
             shouldUpdate = false
-
-            // Since updating the worldscreen can take a long time, *especially* the first time, we disable input processing to avoid ANRs
             Gdx.input.inputProcessor = null
             update()
+            dock?.refresh()
             showTutorialsOnNextTurn()
-            if (Gdx.input.inputProcessor == null) // Update may have replaced the worldscreen with a GreatPersonPickerScreen etc, so the input would already be set
-                Gdx.input.inputProcessor = stage
+            if (Gdx.input.inputProcessor == null) Gdx.input.inputProcessor = stage
         }
-//        topBar.selectedCivLabel.setText(Gdx.graphics.framesPerSecond) // for framerate testing
-
-
+        dock?.showContext(storyPresentation.currentChatter ?: bottomTileInfoTable, battleTable)
+        dock?.isVisible = uiEnabled
+        if (dock != null) {
+            val mapRight = stage.width - dock.coveredWidth
+            notificationsScroll.setTopRight(mapRight - 10f, topBar.y - 8f)
+            zoomController.setPosition(12f, 14f)
+            zoomController.isVisible = uiEnabled && game.settings.showZoomButtons
+            worldFrame?.apply {
+                isVisible = uiEnabled
+                setBounds(0f, 0f, mapRight, topBar.y.coerceAtLeast(0f))
+            }
+        }
         super.render(delta)
     }
 
@@ -894,6 +920,37 @@ class WorldScreen(
             // only enable the user to next turn once we've saved the current one
             waitingForAutosave = false
             shouldUpdate = true
+        }
+    }
+
+    /** Представление читает сохраняемую очередь, поэтому переживает пересоздание экрана. */
+    private val storyPresentation by lazy { com.unciv.ui.story.StoryPresentation(this) }
+
+    /** Декоративный слой между картой и её управлением. */
+    private val worldFrame by lazy {
+        if (game.settings.skin != "Minimal") null else com.badlogic.gdx.scenes.scene2d.ui.Image(
+            WorldMapFrame()
+        ).apply {
+            name = "worldMapFrame"
+            touchable = com.badlogic.gdx.scenes.scene2d.Touchable.disabled
+            this@WorldScreen.stage.addActor(this)
+            setZIndex(mapHolder.zIndex + 1)
+        }
+    }
+
+    /** Колонка создаётся после размещения исходных виджетов на сцене. */
+    private val commandDock by lazy {
+        if (game.settings.skin != "Minimal") null else WorldCommandDock(
+            this,
+            minimapWrapper,
+            techPolicyAndDiplomacy,
+            bottomUnitTable,
+            unitActionsTable,
+            statusButtons,
+            bottomTileInfoTable
+        ).also {
+            stage.addActor(it)
+            it.setZIndex(topBar.zIndex)
         }
     }
 }

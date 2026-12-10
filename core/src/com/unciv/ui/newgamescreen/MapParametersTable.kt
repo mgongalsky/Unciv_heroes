@@ -34,6 +34,12 @@ class MapParametersTable(
     private val forMapEditor: Boolean = false,
     private val sizeChangedCallback: (()->Unit)? = null
 ) : Table() {
+    /** Пустой блок не занимает высоту у исторических шаблонов. */
+    private val mountainZoneControls = Table()
+
+    /** Блок редактора синхронизируется при сбросе и смене формы. */
+    private lateinit var latitudeControls: MapLatitudeControls
+
     // These are accessed fom outside the class to read _and_ write values,
     // namely from MapOptionsTable, NewMapScreen and NewGameScreen
     lateinit var mapTypeSelectBox: TranslatedSelectBox
@@ -63,13 +69,18 @@ class MapParametersTable(
         addMapShapeSelectBox()
         addMapTypeSelectBox()
         addWorldSizeTable()
+        if (forMapEditor) {
+            latitudeControls = MapLatitudeControls(mapParameters)
+            add(latitudeControls).colspan(2).growX().row()
+        }
         addResourceSelectBox()
         addWrappedCheckBoxes()
         addAdvancedSettings()
     }
 
-    fun reseed() {
-        mapParameters.reseed()
+    /** Обновляет модель и поле seed; явное значение используется закреплённой генерацией. */
+    fun reseed(seed: Long? = null) {
+        if (seed == null) mapParameters.reseed() else mapParameters.seed = seed
         seedTextField.text = mapParameters.seed.toString()
     }
 
@@ -83,6 +94,7 @@ class MapParametersTable(
             TranslatedSelectBox(mapShapes, mapParameters.shape, skin)
         mapShapeSelectBox.onChange {
             mapParameters.shape = mapShapeSelectBox.selected.value
+            if (::latitudeControls.isInitialized) latitudeControls.updateState()
             updateWorldSizeTable()
         }
 
@@ -91,47 +103,38 @@ class MapParametersTable(
     }
 
     private fun addMapTypeSelectBox() {
-        // MapType is not an enum so we can't simply enumerate. //todo: make it so!
         val mapTypes = listOfNotNull(
-            MapType.default,
-            MapType.pangaea,
-            MapType.continentAndIslands,
-            MapType.twoContinents,
-            MapType.threeContinents,
-            MapType.fourCorners,
-            MapType.smoothedRandom,
-            MapType.archipelago,
-            MapType.innerSea,
+            MapType.default, MapType.pangaea, MapType.continentAndIslands,
+            MapType.twoContinents, MapType.threeContinents, MapType.fourCorners,
+            MapType.smoothedRandom, MapType.archipelago, MapType.innerSea,
+            MapType.mountainCross, MapType.mountainZones,
             if (forMapEditor) MapType.empty else null
         )
-
         mapTypeSelectBox = TranslatedSelectBox(mapTypes, mapParameters.type, skin)
-
         mapTypeSelectBox.onChange {
             mapParameters.type = mapTypeSelectBox.selected.value
-
-            // If the map won't be generated, these options are irrelevant and are hidden
             noRuinsCheckbox.isVisible = mapParameters.type != MapType.empty
             noNaturalWondersCheckbox.isVisible = mapParameters.type != MapType.empty
+            refreshMountainZoneControls()
+            sizeChangedCallback?.invoke()
         }
-
         add("{Map Generation Type}:".toLabel()).left()
         add(mapTypeSelectBox).fillX().row()
+        add(mountainZoneControls).colspan(2).growX().pad(0f).row()
+        refreshMountainZoneControls()
     }
 
     private fun addWorldSizeTable() {
         val mapSizes = MapSize.values().map { it.name } + listOf(MapSize.custom)
         worldSizeSelectBox = TranslatedSelectBox(mapSizes, mapParameters.mapSize.name, skin)
         worldSizeSelectBox.onChange { updateWorldSizeTable() }
-
         addHexagonalSizeTable()
         addRectangularSizeTable()
-
         add("{World Size}:".toLabel()).left()
         add(worldSizeSelectBox).fillX().row()
         add(customWorldSizeTable).colspan(2).grow().row()
-
         updateWorldSizeTable()
+        if (forMapEditor) addEditorScales()
     }
 
     private fun addHexagonalSizeTable() {
@@ -140,12 +143,10 @@ class MapParametersTable(
             textFieldFilter = DigitsOnlyFilter()
         }
         customMapSizeRadius.onChange {
-            mapParameters.mapSize = MapSizeNew(customMapSizeRadius.text.toIntOrNull() ?: 0 )
+            mapParameters.mapSize = MapSizeNew(customMapSizeRadius.text.toIntOrNull() ?: 0)
         }
         hexagonalSizeTable.add("{Radius}:".toLabel()).grow().left()
         hexagonalSizeTable.add(customMapSizeRadius).right().row()
-        hexagonalSizeTable.add("Anything above 40 may work very slowly on Android!".toLabel(Color.RED)
-            .apply { wrap=true }).width(prefWidth).colspan(hexagonalSizeTable.columns)
     }
 
     private fun addRectangularSizeTable() {
@@ -250,77 +251,167 @@ class MapParametersTable(
         val expander = ExpanderTab("Advanced Settings", startsOutOpened = false) {
             addAdvancedControls(it)
         }
+        expander.name = "map-advanced-settings"
         add(expander).pad(0f).padTop(10f).colspan(2).growX().row()
     }
 
     private fun addAdvancedControls(table: Table) {
         table.defaults().pad(5f)
-
         seedTextField = UncivTextField.create("RNG Seed", mapParameters.seed.toString())
         seedTextField.textFieldFilter = DigitsOnlyFilter()
-
-        // If the field is empty, fallback seed value to 0
-        seedTextField.onChange {
-            mapParameters.seed = try {
-                seedTextField.text.toLong()
-            } catch (e: Exception) {
-                0L
-            }
-        }
-
+        seedTextField.onChange { mapParameters.seed = seedTextField.text.toLongOrNull() ?: 0L }
         table.add("RNG Seed".toLabel()).left()
         table.add(seedTextField).fillX().padBottom(10f).row()
-
-        fun addSlider(text: String, getValue:()->Float, min: Float, max: Float, onChange: (value: Float)->Unit): UncivSlider {
-            val slider = UncivSlider(min, max, (max - min) / 20, onChange = onChange, initial = getValue())
-            table.add(text.toLabel()).left()
-            table.add(slider).fillX().row()
-            advancedSliders[slider] = getValue
-            return slider
-        }
-
-        fun addSlider(text: String, getValue:()->Float, min: Float, max: Float, step: Float, onChange: (value: Float)->Unit): UncivSlider {
+        fun addSlider(
+            text: String, getValue: () -> Float, min: Float, max: Float,
+            step: Float = (max - min) / 20, onChange: (Float) -> Unit
+        ): UncivSlider {
             val slider = UncivSlider(min, max, step, onChange = onChange, initial = getValue())
             table.add(text.toLabel()).left()
             table.add(slider).fillX().row()
             advancedSliders[slider] = getValue
             return slider
         }
-
-        addSlider("Map Elevation", {mapParameters.elevationExponent}, 0.6f, 0.8f)
-        { mapParameters.elevationExponent = it }
-
-        addSlider("Temperature extremeness", {mapParameters.temperatureExtremeness}, 0.4f, 0.8f)
-        { mapParameters.temperatureExtremeness = it }
-
-        addSlider("Temperature shift", {mapParameters.temperatureShift}, -0.4f, 0.4f, 0.1f)
-        { mapParameters.temperatureShift = it }
-
-        addSlider("Resource richness", {mapParameters.resourceRichness},0f, 0.5f)
-        { mapParameters.resourceRichness = it }
-
-        addSlider("Vegetation richness", {mapParameters.vegetationRichness}, 0f, 1f)
-        { mapParameters.vegetationRichness = it }
-
-        addSlider("Rare features richness", {mapParameters.rareFeaturesRichness}, 0f, 0.5f)
-        { mapParameters.rareFeaturesRichness = it }
-
-        addSlider("Max Coast extension", {mapParameters.maxCoastExtension.toFloat()}, 0f, 5f)
-        { mapParameters.maxCoastExtension = it.toInt() }.apply { stepSize = 1f }
-
-        addSlider("Biome areas extension", {mapParameters.tilesPerBiomeArea.toFloat()}, 1f, 15f)
-        { mapParameters.tilesPerBiomeArea = it.toInt() }.apply { stepSize = 1f }
-
-        addSlider("Water level", {mapParameters.waterThreshold}, -0.1f, 0.1f)
-        { mapParameters.waterThreshold = it }
-
-        val resetToDefaultButton = "Reset to defaults".toTextButton()
+        addSlider("Map Elevation", { mapParameters.elevationExponent }, 0.6f, 0.8f) {
+            mapParameters.elevationExponent = it
+        }
+        // В редакторе эти масштабы уже находятся в основном блоке; вторых источников ввода нет.
+        if (!forMapEditor) {
+            addSlider(
+                "Elevation scale",
+                { mapParameters.elevationScale.toFloat() },
+                0.5f,
+                30f,
+                0.5f
+            ) {
+                mapParameters.elevationScale = it.toDouble()
+            }
+        }
+        addSlider("Temperature extremeness", { mapParameters.temperatureExtremeness }, 0.4f, 0.8f) {
+            mapParameters.temperatureExtremeness = it
+        }
+        addSlider("Temperature shift", { mapParameters.temperatureShift }, -0.4f, 0.4f, 0.1f) {
+            mapParameters.temperatureShift = it
+        }
+        addSlider("Resource richness", { mapParameters.resourceRichness }, 0f, 0.5f) {
+            mapParameters.resourceRichness = it
+        }
+        addSlider("Vegetation richness", { mapParameters.vegetationRichness }, 0f, 1f) {
+            mapParameters.vegetationRichness = it
+        }
+        if (!forMapEditor) {
+            addSlider(
+                "Vegetation scale",
+                { mapParameters.vegetationScale.toFloat() },
+                0.5f,
+                30f,
+                0.5f
+            ) {
+                mapParameters.vegetationScale = it.toDouble()
+            }
+        }
+        addSlider("Rare features richness", { mapParameters.rareFeaturesRichness }, 0f, 0.5f) {
+            mapParameters.rareFeaturesRichness = it
+        }
+        addSlider("Max Coast extension", { mapParameters.maxCoastExtension.toFloat() }, 0f, 5f) {
+            mapParameters.maxCoastExtension = it.toInt()
+        }.apply { stepSize = 1f }
+        if (!forMapEditor) {
+            addSlider(
+                "Biome areas extension",
+                { mapParameters.tilesPerBiomeArea.toFloat() },
+                1f,
+                15f
+            ) {
+                mapParameters.tilesPerBiomeArea = it.toInt()
+            }.apply { stepSize = 1f }
+        }
+        addSlider("Water level", { mapParameters.waterThreshold }, -0.1f, 0.1f) {
+            mapParameters.waterThreshold = it
+        }
+        val resetToDefaultButton = "Reset to defaults".toTextButton().apply { name = "map-reset-advanced" }
         resetToDefaultButton.onClick {
             mapParameters.resetAdvancedSettings()
+            if (::latitudeControls.isInitialized) latitudeControls.refresh()
             seedTextField.text = mapParameters.seed.toString()
-            for (entry in advancedSliders)
-                entry.key.value = entry.value()
+            for (entry in advancedSliders) entry.key.value = entry.value()
         }
         table.add(resetToDefaultButton).colspan(2).padTop(10f).row()
+    }
+
+    /** Основные масштабы редактора доступны без раскрытия Advanced; значения постоянно видны рядом с ползунками. */
+    private fun addEditorScales() {
+        val controls = Table(skin).apply {
+            name = "map-editor-scales"
+            defaults().pad(5f)
+        }
+
+        fun scale(
+            label: String, actorName: String, getValue: () -> Float,
+            minimum: Float, step: Float, changed: (Float) -> Unit
+        ) {
+            val valueLabel = getValue().toString().toLabel().apply { name = "$actorName-value" }
+            val slider = UncivSlider(minimum, 30f, step, initial = getValue(), onChange = {
+                changed(it)
+                valueLabel.setText(if (step == 1f) it.toInt().toString() else it.toString())
+            }).apply { name = actorName }
+            advancedSliders[slider] = getValue
+            controls.add(label.toLabel()).left()
+            val row = Table(skin)
+            row.add(slider).minWidth(180f).growX()
+            row.add(valueLabel).width(50f).right()
+            controls.add(row).growX().row()
+        }
+        scale(
+            "Climate scale",
+            "map-climate-scale",
+            { mapParameters.tilesPerBiomeArea.toFloat() },
+            1f,
+            1f
+        ) {
+            mapParameters.tilesPerBiomeArea = it.toInt()
+        }
+        scale(
+            "Vegetation scale",
+            "map-vegetation-scale",
+            { mapParameters.vegetationScale.toFloat() },
+            0.5f,
+            0.5f
+        ) {
+            mapParameters.vegetationScale = it.toDouble()
+        }
+        scale(
+            "Elevation scale",
+            "map-elevation-scale",
+            { mapParameters.elevationScale.toFloat() },
+            0.5f,
+            0.5f
+        ) {
+            mapParameters.elevationScale = it.toDouble()
+        }
+        add(controls).colspan(2).growX().row()
+    }
+
+    /** Число зон доступно только структурным шаблонам; в Cross центр входит в общее число. */
+    private fun refreshMountainZoneControls() {
+        mountainZoneControls.clear()
+        mountainZoneControls.name = "map-mountain-zone-controls"
+        if (mapParameters.isMountainZoneType()) {
+            val count = com.badlogic.gdx.scenes.scene2d.ui.SelectBox<Int>(skin).apply {
+                name = "map-mountain-zone-count"
+                setItems(*(3..12).toList().toTypedArray())
+                selected = mapParameters.mountainZoneCount
+            }
+            count.onChange { mapParameters.mountainZoneCount = count.selected }
+            mountainZoneControls.defaults().pad(5f)
+            mountainZoneControls.add("Zones".toLabel()).left()
+            mountainZoneControls.add(count).growX().row()
+            val description = if (mapParameters.type == MapType.mountainCross)
+                "Includes the central zone; passages lead through the centre"
+            else "Mountain walls with one narrow passage per connection"
+            mountainZoneControls.add(description.toLabel(fontSize = 14).apply { wrap = true })
+                .colspan(2).width(280f).growX().row()
+        }
+        invalidateHierarchy()
     }
 }

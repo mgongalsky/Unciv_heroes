@@ -73,18 +73,49 @@ class WorldScreenTopBar(val worldScreen: WorldScreen) : Table() {
     //endregion
 
     init {
-        // Not the Table, the Cells (all except one) have the background. To avoid gaps, _no_
-        // padding except inside the cell actors, and all actors need to _fill_ their cell.
+        val royal = worldScreen.game.settings.skin == "Minimal"
         val backColor = BaseScreen.skinStrings.skinConfig.baseColor.darken(0.5f)
-        statsTable.background = BaseScreen.skinStrings.getUiBackground("WorldScreen/TopBar/StatsTable", tintColor = backColor)
-        resourceTable.background = BaseScreen.skinStrings.getUiBackground("WorldScreen/TopBar/ResourceTable", tintColor = backColor)
+        val paper = if (royal) worldParchment() else null
+        background = paper
+        statsTable.background = if (royal) null else BaseScreen.skinStrings.getUiBackground(
+            "WorldScreen/TopBar/StatsTable",
+            tintColor = backColor
+        )
+        resourceTable.background = if (royal) null else BaseScreen.skinStrings.getUiBackground(
+            "WorldScreen/TopBar/ResourceTable",
+            tintColor = backColor
+        )
         add(statsTable).colspan(3).growX().row()
         add(resourceTable).colspan(3).growX().row()
-        val leftFillerBG = BaseScreen.skinStrings.getUiBackground("WorldScreen/TopBar/LeftAttachment", BaseScreen.skinStrings.roundedEdgeRectangleShape, backColor)
-        leftFillerCell = add(BackgroundActor(leftFillerBG, Align.topLeft))
+        val left = paper ?: BaseScreen.skinStrings.getUiBackground(
+            "WorldScreen/TopBar/LeftAttachment",
+            BaseScreen.skinStrings.roundedEdgeRectangleShape,
+            backColor
+        )
+        val right = paper ?: BaseScreen.skinStrings.getUiBackground(
+            "WorldScreen/TopBar/RightAttachment",
+            BaseScreen.skinStrings.roundedEdgeRectangleShape,
+            backColor
+        )
+        leftFillerCell = add(BackgroundActor(left, Align.topLeft))
         add().growX()
-        val rightFillerBG = BaseScreen.skinStrings.getUiBackground("WorldScreen/TopBar/RightAttachment", BaseScreen.skinStrings.roundedEdgeRectangleShape, backColor)
-        rightFillerCell = add(BackgroundActor(rightFillerBG, Align.topRight))
+        rightFillerCell = add(BackgroundActor(right, Align.topRight))
+        if (royal) {
+            val ink = Color.valueOf("453925")
+            turnsLabel.setFontColor(ink)
+            goldLabel.setFontColor(Color.valueOf("78561F"))
+            scienceLabel.setFontColor(Color.valueOf("365D67"))
+            cultureLabel.setFontColor(Color.valueOf("70516F"))
+            faithLabel.setFontColor(Color.valueOf("485C83"))
+            for (resource in resourceActors) resource.Label.setFontColor(ink)
+            for (child in statsTable.children) if (child is Label && child !== goldLabel && child !== scienceLabel && child !== cultureLabel && child !== faithLabel) child.setFontColor(
+                ink
+            )
+            for (child in selectedCivTable.children) if (child is Label) child.setFontColor(ink)
+            selectedCivTable.children.first().color = ink
+            malcontentColor.set(Color.valueOf("963E32"))
+            happinessColor.set(Color.valueOf("426442"))
+        }
         pack()
     }
 
@@ -187,13 +218,22 @@ class WorldScreenTopBar(val worldScreen: WorldScreen) : Table() {
         }
 
         fun update(worldScreen: WorldScreen) {
-            val newVisible = worldScreen.selectedCiv.stats().getUnitSupplyDeficit() > 0
-            if (newVisible == unitSupplyCell.hasActor()) return
-            if (newVisible) unitSupplyCell.setActor(unitSupplyImage)
-                .size(50f).padLeft(10f)
-            else unitSupplyCell.setActor(null).size(0f).pad(0f)
+            val visible = worldScreen.selectedCiv.stats().getUnitSupplyDeficit() > 0
+            if (visible == unitSupplyCell.hasActor()) return
+            if (visible) {
+                val compact = worldScreen.game.settings.skin == "Minimal"
+                unitSupplyCell.setActor(unitSupplyImage).size(if (compact) 24f else 50f)
+                    .padLeft(if (compact) 4f else 10f)
+            } else unitSupplyCell.setActor(null).size(0f).pad(0f)
             invalidate()
             pack()
+        }
+
+        /** Фон кнопки доходит до внешних краёв шапки, индикатор снабжения занимает место слева. */
+        fun compact() {
+            pad(0f)
+            cells.peek().pad(0f).grow()
+            invalidateHierarchy()
         }
     }
 
@@ -235,16 +275,24 @@ class WorldScreenTopBar(val worldScreen: WorldScreen) : Table() {
         }
 
         fun update(worldScreen: WorldScreen) {
-            val newCiv = worldScreen.selectedCiv.civName
-            if (this.selectedCiv == newCiv) return
-            this.selectedCiv = newCiv
-
-            selectedCivLabel.setText(newCiv.tr())
-            val nation = worldScreen.gameInfo.ruleSet.nations[worldScreen.selectedCiv.civName]!!
-            val selectedCivIcon = ImageGetter.getNationIndicator(nation, 35f)
-            selectedCivIconHolder.actor = selectedCivIcon
+            val name = worldScreen.selectedCiv.civName
+            if (selectedCiv == name) return
+            selectedCiv = name
+            selectedCivLabel.setText(name.tr())
+            val nation = worldScreen.gameInfo.ruleSet.nations.getValue(name)
+            val size = if (worldScreen.game.settings.skin == "Minimal") 26f else 35f
+            selectedCivIconHolder.actor = ImageGetter.getNationIndicator(nation, size)
             invalidate()
             pack()
+        }
+
+        /** Компактные размеры меню, герба и названия для однострочной шапки. */
+        fun compact() {
+            getCell(menuButton).size(28f).pad(2f, 5f, 2f, 0f)
+            getCell(selectedCivLabel).pad(2f, 6f, 2f, 0f)
+            selectedCivLabel.setFontSize(20)
+            getCell(selectedCivIconHolder).size(26f).pad(2f, 5f, 2f, 5f)
+            invalidateHierarchy()
         }
     }
 
@@ -308,7 +356,12 @@ class WorldScreenTopBar(val worldScreen: WorldScreen) : Table() {
         updateResourcesTable(civInfo)
         selectedCivTable.update(worldScreen)
         overviewButton.update(worldScreen)
-        layoutButtons()
+        if (worldScreen.game.settings.skin == "Minimal") {
+            if (getCell(overviewButton) == null) installCompactRow()
+            setSize(stage.width, prefHeight)
+            setPosition(0f, stage.height, Align.topLeft)
+            validate()
+        } else layoutButtons()
     }
 
     private fun updateStatsTable(civInfo: CivilizationInfo) {
@@ -377,4 +430,29 @@ class WorldScreenTopBar(val worldScreen: WorldScreen) : Table() {
         return happinessText
     }
 
+    private fun installCompactRow() {
+        clearChildren()
+        pad(0f)
+        selectedCivTable.compact()
+        overviewButton.compact()
+        for (cell in statsTable.cells) {
+            cell.padTop(2f).padBottom(2f)
+            (cell.actor as? Label)?.setFontSize(16)
+        }
+        for (resource in resourceActors) resource.Label.setFontSize(16)
+        resourcesWrapper.defaults().padTop(2f).padBottom(2f)
+        turnsLabel.setFontSize(16)
+        resourceTable.getCell(turnsLabel).padTop(2f).padBottom(2f)
+        val indicators = Table().apply {
+            add(statsTable)
+            add(resourceTable)
+        }
+        val strip = com.badlogic.gdx.scenes.scene2d.ui.ScrollPane(indicators).apply {
+            setScrollingDisabled(false, true)
+            setOverscroll(false, false)
+        }
+        add(selectedCivTable).left().minHeight(36f)
+        add(strip).minWidth(0f).growX().fillY()
+        add(overviewButton).right().growY()
+    }
 }

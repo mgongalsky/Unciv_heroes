@@ -14,6 +14,7 @@ import com.unciv.ui.utils.BaseScreen
 import com.unciv.ui.utils.extensions.addBorderAllowOpacity
 import com.unciv.ui.utils.extensions.darken
 import com.unciv.ui.utils.extensions.toLabel
+import com.unciv.ui.worldscreen.commandPanelWidth
 
 class TileInfoTable(private val viewingCiv :CivilizationInfo) : Table(BaseScreen.skin) {
     init {
@@ -25,16 +26,52 @@ class TileInfoTable(private val viewingCiv :CivilizationInfo) : Table(BaseScreen
 
     internal fun updateTileTable(tile: TileInfo?) {
         clearChildren()
-
-        if (tile != null && (UncivGame.Current.viewEntireMapForDebug || viewingCiv.hasExplored(tile)) ) {
-            add(getStatsTable(tile))
-            add( MarkupRenderer.render(tile.toMarkup(viewingCiv), padding = 0f, iconDisplay = IconDisplay.None) {
-                UncivGame.Current.pushScreen(CivilopediaScreen(viewingCiv.gameInfo.ruleSet, link = it))
-            } ).pad(5f).row()
-            if (UncivGame.Current.viewEntireMapForDebug)
-                add(tile.position.run { "(${x.toInt()},${y.toInt()})" }.toLabel()).colspan(2).pad(5f)
+        val game = UncivGame.Current
+        val visible = tile != null && (game.viewEntireMapForDebug || viewingCiv.hasExplored(tile))
+        val openLink: (String) -> Unit = { link ->
+            game.pushScreen(
+                CivilopediaScreen(
+                    viewingCiv.gameInfo.ruleSet,
+                    link = link
+                )
+            )
         }
-
+        val world = game.worldScreen
+        if (game.settings.skin == "Minimal" && world != null) {
+            background = com.unciv.ui.worldscreen.worldParchment()
+            top().left()
+            val available = (world.commandPanelWidth() - 24f).coerceAtLeast(72f)
+            if (tile != null && visible) {
+                add(
+                    com.unciv.ui.worldscreen.WorldLandCard(
+                        tile,
+                        viewingCiv,
+                        available,
+                        openLink
+                    )
+                ).width(available).row()
+                if (game.viewEntireMapForDebug) add(tile.position.run { "(${x.toInt()},${y.toInt()})" }
+                    .toLabel(Color.DARK_GRAY, 12)).left()
+            } else add(
+                "Select a tile".toLabel(Color.valueOf("625B45"), 15).apply { wrap = true }).width(
+                available
+            ).pad(4f)
+            pack()
+            return
+        }
+        if (tile != null && visible) {
+            add(getStatsTable(tile))
+            add(
+                MarkupRenderer.render(
+                    tile.toMarkup(viewingCiv),
+                    padding = 0f,
+                    iconDisplay = IconDisplay.None,
+                    linkAction = openLink
+                )
+            ).pad(5f).row()
+            if (game.viewEntireMapForDebug) add(tile.position.run { "(${x.toInt()},${y.toInt()})" }
+                .toLabel()).colspan(2).pad(5f)
+        }
         pack()
         addBorderAllowOpacity(1f, Color.WHITE)
     }

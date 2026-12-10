@@ -23,6 +23,7 @@ import com.unciv.ui.images.ImageGetter
 import com.unciv.ui.pickerscreens.PickerScreen
 import com.unciv.ui.popup.ConfirmPopup
 import com.unciv.ui.popup.Popup
+import com.unciv.ui.popup.applyRoyalTextLayout
 import com.unciv.ui.popup.ToastPopup
 import com.unciv.ui.saves.LoadGameScreen
 import com.unciv.ui.utils.BaseScreen
@@ -71,11 +72,11 @@ class NewGameScreen(
         if (isNarrowerThan4to3()) initPortrait() else initLandscape()
         pickerPane.bottomTable.background = skinStrings.getUiBackground(
             "NewGameScreen/BottomTable",
-            tintColor = skinStrings.skinConfig.clearColor
+            tintColor = if (game.settings.skin == "Minimal") Color.valueOf("EADFBD") else skinStrings.skinConfig.clearColor
         )
         pickerPane.topTable.background = skinStrings.getUiBackground(
             "NewGameScreen/TopTable",
-            tintColor = skinStrings.skinConfig.clearColor
+            tintColor = if (game.settings.skin == "Minimal") Color.valueOf("EADFBD") else skinStrings.skinConfig.clearColor
         )
         if (UncivGame.Current.settings.lastGameSetup != null) {
             rightSideGroup.addActorAt(0, VerticalGroup().padBottom(5f))
@@ -100,6 +101,7 @@ class NewGameScreen(
                 Popup(this).apply {
                     addGoodSizedLabel(newGameOptionsTable.scenarioVictoryError).row()
                     addCloseButton()
+                    applyRoyalTextLayout()
                     open()
                 }
                 return@onClick
@@ -109,6 +111,7 @@ class NewGameScreen(
                     Popup(this).apply {
                         addGoodSizedLabel((if (OnlineMultiplayer.usesCustomServer()) "Couldn't connect to Multiplayer Server!" else "Couldn't connect to Dropbox!").tr()).row()
                         addCloseButton()
+                        applyRoyalTextLayout()
                         open()
                     }
                     return@onClick
@@ -117,14 +120,14 @@ class NewGameScreen(
                     try {
                         UUID.fromString(IdChecker.checkAndReturnPlayerUuid(player.playerId))
                     } catch (_: Exception) {
-                        Popup(this).apply { addGoodSizedLabel("Invalid player ID!".tr()).row(); addCloseButton(); open() }
+                        Popup(this).apply { addGoodSizedLabel("Invalid player ID!".tr()).row(); addCloseButton(); applyRoyalTextLayout(); open() }
                         return@onClick
                     }
                 }
                 if (!gameSetupInfo.gameParameters.anyoneCanSpectate && gameSetupInfo.gameParameters.players.none {
                             it.playerId == UncivGame.Current.settings.multiplayer.userId
                         }) {
-                    Popup(this).apply { addGoodSizedLabel("You are not allowed to spectate!".tr()).row(); addCloseButton(); open() }
+                    Popup(this).apply { addGoodSizedLabel("You are not allowed to spectate!".tr()).row(); addCloseButton(); applyRoyalTextLayout(); open() }
                     return@onClick
                 }
             }
@@ -132,11 +135,11 @@ class NewGameScreen(
                         it.playerType == PlayerType.Human && !(it.chosenCiv == Constants.spectator &&
                                 gameSetupInfo.gameParameters.isOnlineMultiplayer && it.playerId != UncivGame.Current.settings.multiplayer.userId)
                     }) {
-                Popup(this).apply { addGoodSizedLabel("No human players selected!".tr()).row(); addCloseButton(); open() }
+                Popup(this).apply { addGoodSizedLabel("No human players selected!".tr()).row(); addCloseButton(); applyRoyalTextLayout(); open() }
                 return@onClick
             }
             if (gameSetupInfo.gameParameters.victoryTypes.isEmpty()) {
-                Popup(this).apply { addGoodSizedLabel("No victory conditions were selected!".tr()).row(); addCloseButton(); open() }
+                Popup(this).apply { addGoodSizedLabel("No victory conditions were selected!".tr()).row(); addCloseButton(); applyRoyalTextLayout(); open() }
                 return@onClick
             }
             Gdx.input.inputProcessor = null
@@ -156,7 +159,7 @@ class NewGameScreen(
                         it.scenarioSlotId.isNotEmpty() && it.chosenCiv == Constants.spectator
                     }) { "A spectator cannot occupy a scenario player slot" }
                 } catch (invalid: IllegalArgumentException) {
-                    Popup(this).apply { addGoodSizedLabel(invalid.message.orEmpty()).row(); addCloseButton(); open() }
+                    Popup(this).apply { addGoodSizedLabel(invalid.message.orEmpty()).row(); addCloseButton(); applyRoyalTextLayout(); open() }
                     Gdx.input.inputProcessor = stage
                     return@onClick
                 }
@@ -166,6 +169,7 @@ class NewGameScreen(
                         addGoodSizedLabel("Map is incompatible with the chosen ruleset!".tr()).row()
                         for (incompatibility in incompatibilities) addGoodSizedLabel(incompatibility).row()
                         addCloseButton()
+                        applyRoyalTextLayout()
                         open()
                     }
                     Gdx.input.inputProcessor = stage
@@ -192,26 +196,42 @@ class NewGameScreen(
         }
     }
 
-    private fun initLandscape() {
-        scrollPane.setScrollingDisabled(true,true)
+    override fun render(delta: Float) {
+        com.unciv.ui.utils.RoyalUi.applyPaperText(pickerPane.topTable)
+        com.unciv.ui.utils.RoyalUi.applyPaperText(pickerPane.bottomTable)
+        super.render(delta)
+    }
 
-        topTable.add("Game Options".toLabel(fontSize = Constants.headingFontSize)).pad(20f, 0f)
+    private fun initLandscape() {
+        scrollPane.setScrollingDisabled(true, true)
+        fun addHeading(title: String) {
+            topTable.add(title.toLabel(fontSize = Constants.headingFontSize)).minWidth(0f)
+                .uniformX().expandX().pad(8f, 0f)
+        }
+        addHeading("Game Options")
         topTable.addSeparatorVertical(Color.BLACK, 1f)
-        topTable.add("Map Options".toLabel(fontSize = Constants.headingFontSize)).pad(20f,0f)
+        addHeading("Map Options")
         topTable.addSeparatorVertical(Color.BLACK, 1f)
-        topTable.add("Civilizations".toLabel(fontSize = Constants.headingFontSize)).pad(20f,0f)
+        addHeading("Civilizations")
         topTable.addSeparator(Color.CLEAR, height = 1f)
 
-        topTable.add(ScrollPane(newGameOptionsTable)
-                .apply { setOverscroll(false, false) })
-                .width(stage.width / 3).top()
+        fun addOptions(options: com.badlogic.gdx.scenes.scene2d.ui.Table) {
+            val pane = ScrollPane(NewGameColumn(options)).apply {
+                setScrollingDisabled(true, false)
+                setOverscroll(false, false)
+            }
+            topTable.add(pane).minSize(0f).prefWidth(0f).uniformX().grow()
+        }
+        addOptions(newGameOptionsTable)
         topTable.addSeparatorVertical(Color.CLEAR, 1f)
-        topTable.add(ScrollPane(mapOptionsTable)
-                .apply { setOverscroll(false, false) })
-                .width(stage.width / 3).top()
+        addOptions(mapOptionsTable)
         topTable.addSeparatorVertical(Color.CLEAR, 1f)
-        topTable.add(playerPickerTable)  // No ScrollPane, PlayerPickerTable has its own
-                .width(stage.width / 3).top()
+        val players = playerPickerTable.playerListTable
+        val playerPane = players.parent as ScrollPane
+        playerPane.actor = NewGameColumn(players)
+        playerPane.setScrollingDisabled(true, false)
+        playerPickerTable.getCell(playerPane).minSize(0f).prefWidth(0f).maxWidth(0f).grow()
+        topTable.add(playerPickerTable).minSize(0f).prefWidth(0f).uniformX().grow()
     }
 
     private fun initPortrait() {
@@ -254,6 +274,7 @@ class NewGameScreen(
         val popup = Popup(this@NewGameScreen)
         launchOnGLThread {
             popup.addGoodSizedLabel("Working...").row()
+            popup.applyRoyalTextLayout()
             popup.open()
         }
 
@@ -268,6 +289,7 @@ class NewGameScreen(
                     row()
                     addGoodSizedLabel(exception.message ?: exception.javaClass.simpleName).row()
                     addCloseButton()
+                    applyRoyalTextLayout()
                 }
                 Gdx.input.inputProcessor = stage
                 rightSideButton.enable()
@@ -284,6 +306,7 @@ class NewGameScreen(
             } catch (ex: FileStorageRateLimitReached) {
                 launchOnGLThread {
                     popup.reuseWith("Server limit reached! Please wait for [${ex.limitRemainingSeconds}] seconds", true)
+                    popup.applyRoyalTextLayout()
                     rightSideButton.enable()
                     rightSideButton.setText("Start game!".tr())
                 }
@@ -293,6 +316,7 @@ class NewGameScreen(
                 Log.error("Error while creating game", ex)
                 launchOnGLThread {
                     popup.reuseWith("Could not upload game!", true)
+                    popup.applyRoyalTextLayout()
                     rightSideButton.enable()
                     rightSideButton.setText("Start game!".tr())
                 }
