@@ -168,7 +168,7 @@ class WorldScreen(
         stage.addActor(bottomTileInfoTable)
         battleTable.width = stage.width / 3
         battleTable.x = stage.width / 3
-        stage.addActor(battleTable)
+        if (game.settings.skin != "Minimal") stage.addActor(battleTable)
 
         stage.addActor(unitActionsTable)
 
@@ -269,7 +269,7 @@ class WorldScreen(
             notificationsScroll.isVisible = uiEnabled
             minimapWrapper.isVisible = uiEnabled
             bottomUnitTable.isVisible = uiEnabled
-            battleTable.isVisible = uiEnabled && battleTable.update() != hide()
+            if (uiEnabled) shouldUpdate = true else battleTable.isVisible = false
             fogOfWarButton.isVisible = uiEnabled && viewingCiv.isSpectator()
         }
     }
@@ -850,7 +850,7 @@ class WorldScreen(
             showTutorialsOnNextTurn()
             if (Gdx.input.inputProcessor == null) Gdx.input.inputProcessor = stage
         }
-        dock?.showContext(storyPresentation.currentChatter ?: bottomTileInfoTable)
+        dock?.showContext(storyPresentation.currentChatter ?: bottomTileInfoTable, battleTable)
         dock?.isVisible = uiEnabled
         if (dock != null) {
             val mapRight = stage.width - dock.coveredWidth

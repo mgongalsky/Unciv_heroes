@@ -461,3 +461,8 @@ HeroicResourceIcons содержит соответствия Food→food, Produ
 ## Осмотр героя на карте
 
 WorldHeroSelector сохраняет обработчик между обновлениями карты. Первый клик выбирает героя для осмотра, второй открывает HeroOverviewScreen. WorldCommandDock показывает WorldHeroCard с армией и подключает UnitActionsTable для активного героя. При выборе местности используется TileInfoTable. Для проверки запустите тест `UiGoldenTest.empireOverviewStatsRender`. [Подробности этапа](Plan/STEP_12_World_Hero_Inspection.md).
+
+
+## Предпросмотр атаки на карте
+
+WorldCommandDock.showContext выбирает сюжетную реплику, доступный BattleTable либо текущую карточку осмотра. Выбор портрета возвращает к герою, выбор цели на карте снова показывает бой. Доступность атаки определяет BattleTable. Details в верхнем списке относится к выбранному городу. Проверка и перечень изменений приведены в [этапе 13](Plan/STEP_13_World_Attack_Preview.md).

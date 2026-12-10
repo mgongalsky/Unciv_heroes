@@ -82,7 +82,11 @@ internal class WorldCommandDock(
         add(orders).left().row()
     }
     private var inspectedHero: MapUnit? = null
-    private val selector = WorldHeroSelector(::inspectHero) { hero ->
+    private var portraitSelected = false
+    private val selector = WorldHeroSelector({ hero ->
+        portraitSelected = true
+        inspectHero(hero)
+    }) { hero ->
         if (screen.canChangeState && hero === screen.bottomUnitTable.selectedUnit)
             screen.game.pushScreen(HeroOverviewScreen(hero))
     }
@@ -95,6 +99,7 @@ internal class WorldCommandDock(
 
     /** Осмотр клетки учитывает героя в городе при сохранении обычного выбора для приказов. */
     fun inspectTile(tile: TileInfo) {
+        portraitSelected = false
         val selected = screen.bottomUnitTable.selectedUnit
         val hero = selected?.takeIf { it.currentTile === tile }
             ?: tile.getUnits().firstOrNull { it.civInfo === screen.viewingCiv || screen.viewingCiv.isSpectator() }
@@ -190,19 +195,18 @@ internal class WorldCommandDock(
             mapCell.width(innerWidth).height(mapHeight)
             mapView.invalidate()
             // Высоту обычной карточки задают реальные строки описания с учётом переноса.
-            val contextHeight = if (contextScroll.actor === land || contextScroll.actor === heroContext) {
+            val contextHeight = if (contextScroll.actor?.name != "story-chatter") {
                 val wanted = contextScroll.prefHeight + 2f * sectionInset
                 val fixed = mapHeight + researchRow.prefHeight + commandRow.prefHeight
                 val budget = (height - fixed - minOf(72f, height * 0.15f) - 6f).coerceAtLeast(1f)
                 minOf(wanted, budget)
             } else minOf(innerWidth, height * 0.20f)
             contextCell.width(innerWidth).height(contextHeight)
-            val hasSelection =
-                    screen.bottomUnitTable.selectedUnit != null || screen.bottomUnitTable.selectedCity != null
-            detailsToggle.isVisible = hasSelection
+            val showCityDetails = screen.bottomUnitTable.selectedCity != null
+            detailsToggle.isVisible = showCityDetails
             detailsToggle.setText("Details".tr() + if (detailsOpen) " ▾" else " ›")
-            rows.getCell(detailsToggle).height(if (hasSelection) 20f else 0f)
-            selection.isVisible = hasSelection && detailsOpen
+            rows.getCell(detailsToggle).height(if (showCityDetails) 20f else 0f)
+            selection.isVisible = showCityDetails && detailsOpen
             selectionCell.width(if (selection.isVisible) (selection as Table).prefWidth else 0f)
                 .height(if (selection.isVisible) (selection as Table).prefHeight else 0f)
 
@@ -215,14 +219,26 @@ internal class WorldCommandDock(
     val coveredWidth: Float get() = if (collapsed) 0f else width - 30f
     private val contextCell = checkNotNull(content.getCell(contextSection))
 
-    fun showContext(requested: Actor) {
-        val actor = if (requested === land && inspectedHero != null) heroContext else requested
+    fun showContext(requested: Actor, battle: Actor) {
+        val actor = when {
+            requested !== land -> requested
+            battle.isVisible && !(portraitSelected && inspectedHero === screen.bottomUnitTable.selectedUnit && inspectedHero != null) -> battle
+            inspectedHero != null -> heroContext
+            else -> land
+        }
         if (contextScroll.actor === actor && actor.parent === contextScroll) return
         contextScroll.actor = actor
         contextScroll.scrollY = 0f
         contextScroll.updateVisualScroll()
-        if (actor.name == "story-chatter") collapsed = false
+        if (actor === battle || actor.name == "story-chatter") collapsed = false
         refresh()
+        if (actor === battle && selector.isVisible) {
+            // Длинная сводка сужает видимую часть списка. Оставляем портрет доступным для возврата к герою.
+            scroll.validate()
+            rows.validate()
+            scroll.scrollTo(selector.x, selector.y, selector.width, selector.height)
+            scroll.updateVisualScroll()
+        }
     }
 }
 

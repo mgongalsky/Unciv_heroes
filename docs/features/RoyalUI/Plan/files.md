@@ -237,3 +237,11 @@ android/assets/UI_bundles/ существовал до задачи и не от
 - `core/src/com/unciv/ui/worldscreen/WorldHeroSelector.kt` обрабатывает одинарное и двойное нажатие на портрет.
 - `desktop/src/com/unciv/app/desktop/WorldHeroInspectionChecks.kt` и `CityScreenGoldenChecks.kt` проверяют переходы на игровой сцене.
 - Документация этапа находится в `docs/features/RoyalUI/Plan/STEP_12_World_Hero_Inspection.md`. Обновлены `Plan/PLAN.md`, `Plan/STEPS.md`, `Plan/files.md`, `Research/RESEARCH.md` и `CODE_GUIDE.md` в том же каталоге темы.
+
+
+## Предпросмотр атаки на карте
+
+- `core/src/com/unciv/ui/worldscreen/WorldScreen.kt` и `WorldCommandDock.kt` — размещение боевой карточки, выбор контекста и видимость Details.
+- `core/src/com/unciv/ui/worldscreen/bottombar/BattleTable.kt` и `BattleThreatPreview.kt` — ширина подписей, шкалы и строк армии.
+- `desktop/src/com/unciv/app/desktop/WorldHeroInspectionChecks.kt` — проверка боевой карточки и возврата к герою.
+- В `docs/features/RoyalUI` обновлены `Plan/PLAN.md`, `Plan/STEPS.md`, `Plan/files.md`, `Research/RESEARCH.md`, `CODE_GUIDE.md` и добавлен [документ этапа](STEP_13_World_Attack_Preview.md).
