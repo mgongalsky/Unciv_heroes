@@ -555,7 +555,6 @@ class CityScreen(
         super.dispose()
     }
 
-    /** Шапка закреплена над вкладками, каталог и очередь получают отдельные области прокрутки. */
     private fun createCompactLayout() {
         val minimumControls = (stage.width / 3f).coerceAtLeast(300f) + 104f
         val availableMapSide = minOf(stage.height, stage.width - minimumControls)
@@ -570,9 +569,9 @@ class CityScreen(
         val frameInsets = if (wide) 60f else 12f
         val pagerHeight = (stage.height - frameInsets - header.prefHeight).coerceAtLeast(1f)
         val pager = com.unciv.ui.utils.TabbedPager(
-            minimumWidth = contentWidth, maximumWidth = contentWidth,
-            maximumHeight = pagerHeight, backgroundColor = Color.valueOf("EADFBD")
+            minimumWidth = contentWidth, maximumWidth = contentWidth, maximumHeight = pagerHeight
         )
+        pager.background = null
         compactPager = pager
         pager.name = "cityCompactPager"
         fun page(ownScroll: Boolean = false) =
@@ -594,8 +593,8 @@ class CityScreen(
         val tileContentWidth = (contentWidth - 24f).coerceAtLeast(1f)
         pager.addPage("Tile", page().apply {
             name = "cityTilePage"
-            add(tileTable.embeddedContent(tileContentWidth))
-                .width(tileContentWidth).pad(8f).top().row()
+            add(tileTable.embeddedContent(tileContentWidth)).width(tileContentWidth).pad(8f).top()
+                .row()
         })
         pager.addPage("Stats", page().apply {
             add(cityStatsTable).top().row()
@@ -611,7 +610,8 @@ class CityScreen(
         constructionPage.add(constructionsTable.asCompactContent(contentWidth, pageHeight))
             .width(contentWidth).height(pageHeight).row()
         val controls = Table().apply {
-            if (wide) background = HeroicCityStyle.panel() else pad(6f)
+            background = HeroicCityStyle.panel()
+            if (!wide) pad(6f)
             add(header).width(contentWidth).top().row()
             add(pager).width(contentWidth).height(pagerHeight).top().row()
         }

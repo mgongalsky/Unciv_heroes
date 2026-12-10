@@ -906,6 +906,7 @@ internal object CityScreenGoldenChecks {
                     }
                     game.pushScreen(screen)
                     check(screen.stage.width < 900f)
+                    verifyIncomeTooltips(screen)
                     screen.stage.root.addAction(object : com.badlogic.gdx.scenes.scene2d.Action() {
                         override fun act(delta: Float): Boolean {
                             if (!compactCityReady(screen, city)) return false
@@ -1586,6 +1587,56 @@ internal object CityScreenGoldenChecks {
                         }
                     })
                 }
+            }
+        }
+    }
+
+    /** Проверяет границы открытых подсказок и попадание указателя в каждую кнопку панели. */
+    private fun verifyIncomeTooltips(screen: CityScreen) {
+        val stage = screen.stage
+        val tips = mutableListOf<com.unciv.ui.utils.UncivTooltip<*>>()
+        fun visit(actor: com.badlogic.gdx.scenes.scene2d.Actor) {
+            tips.addAll(actor.listeners.filterIsInstance<com.unciv.ui.utils.UncivTooltip<*>>())
+            if (actor is com.badlogic.gdx.scenes.scene2d.Group) actor.children.forEach { visit(it) }
+        }
+
+        val root =
+                checkNotNull(stage.root.findActor<com.badlogic.gdx.scenes.scene2d.ui.Table>("cityCompactRoot"))
+        val controls = root.children.first() as com.badlogic.gdx.scenes.scene2d.ui.Table
+        val header = controls.children.first() as com.badlogic.gdx.scenes.scene2d.ui.Table
+        val incomePanel = header.children[1] as com.badlogic.gdx.scenes.scene2d.ui.Table
+        stage.draw()
+        visit(incomePanel)
+        check(tips.size >= 3) { "Expected focus and citizen tooltips" }
+        val panelBottom = incomePanel.localToStageCoordinates(Vector2()).y
+        val panelTop = incomePanel.localToStageCoordinates(Vector2(0f, incomePanel.height)).y
+        for (tip in tips) {
+            tip.show(immediate = true)
+            try {
+                stage.draw()
+                check(tip.content.stage === stage)
+                val bottom = tip.content.localToStageCoordinates(Vector2())
+                val top = tip.content.localToStageCoordinates(
+                    Vector2(
+                        tip.content.width,
+                        tip.content.height
+                    )
+                )
+                check(bottom.y >= panelTop || top.y <= panelBottom) { "Tooltip overlaps income panel: $bottom .. $top" }
+                check(bottom.x >= -1f && bottom.y >= -1f && top.x <= stage.width + 1f && top.y <= stage.height + 1f)
+                for (other in tips) {
+                    val button = other.target
+                    val point = button.localToStageCoordinates(
+                        Vector2(
+                            button.width / 2f,
+                            button.height / 2f
+                        )
+                    )
+                    val hit = stage.hit(point.x, point.y, true)
+                    check(hit === button || hit?.isDescendantOf(button) == true) { "Income control cannot receive input at $point" }
+                }
+            } finally {
+                tip.hide(immediate = true)
             }
         }
     }

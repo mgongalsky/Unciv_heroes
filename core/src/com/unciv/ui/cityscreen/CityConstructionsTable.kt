@@ -964,18 +964,18 @@ class CityConstructionsTable(private val cityScreen: CityScreen) {
         add(expander).prefWidth(prefWidth).growX().row()
     }
 
-    /** Две колонки требуют достаточной ширины и в сцене, и в окне; иначе очередь находится снизу. */
+    /** Каталог и очередь прокручиваются независимо поверх общего городского пергамента. */
     internal fun asCompactContent(width: Float, height: Float): Table {
         compactContent?.let { return it }
-        // ExtendViewport сохраняет минимальную ширину сцены даже при уменьшении окна.
-        val windowScale = com.badlogic.gdx.Gdx.graphics.width.toFloat() / cityScreen.stage.width
-        val sideBySide = width * minOf(1f, windowScale) >= 441f
-        val queueWidth = if (sideBySide) maxOf(145f, (width - 14f) * 0.7f / 1.7f) else width
-        val catalogueWidth = if (sideBySide) width - queueWidth - 14f else width
+        val gap = minOf(10f, width * 0.015f)
+        val queueWidth = (width - gap) * 0.45f
+        val catalogueWidth = width - gap - queueWidth
         compactPanelWidth = (catalogueWidth - 12f).coerceAtLeast(1f)
         compactQueueWidth = (queueWidth - 12f).coerceAtLeast(1f)
         upperTable.remove()
         lowerTable.remove()
+        constructionsQueueTable.background = null
+        availableConstructionsTable.background = null
         constructionsQueueScrollPane.actor = constructionsQueueTable
         availableConstructionsScrollPane.actor = availableConstructionsTable
         constructionsQueueScrollPane.setScrollingDisabled(true, false)
@@ -992,22 +992,13 @@ class CityConstructionsTable(private val cityScreen: CityScreen) {
             cityScreen.clearSelection()
             cityScreen.update()
         }
-        val columns = Table().apply {
-            top().left()
-            if (sideBySide) {
-                add(compactViewHost).width(catalogueWidth).minHeight(0f).growY().padRight(14f)
-                add(constructionsQueueScrollPane).width(queueWidth).minHeight(0f).growY()
-            } else {
-                add(compactViewHost).width(width).minHeight(0f).growY().row()
-                add(constructionsQueueScrollPane).width(width)
-                    .height(minOf(190f, (height - 55f) * 0.30f).coerceAtLeast(44f)).padTop(9f).row()
-            }
-        }
         return Table().apply {
             name = "cityCompactConstructions"
             top().left()
-            add(categories).width(width).height(48f).padBottom(7f).row()
-            add(columns).width(width).minHeight(0f).growY().row()
+            add(categories).colspan(2).width(width).height(48f).padBottom(7f).row()
+            add(compactViewHost).width(catalogueWidth).minHeight(0f).growY().padRight(gap)
+            add(constructionsQueueScrollPane).width(queueWidth).minHeight(0f).growY()
+            setSize(width, height)
             compactContent = this
         }
     }
@@ -1067,45 +1058,71 @@ class CityConstructionsTable(private val cityScreen: CityScreen) {
             compactPanelWidth ?: (cityScreen.stage.width / 3f).coerceAtLeast(300f)
                 .coerceAtMost(cityScreen.stage.width - 24f)
 
-    /** Быстрый доступ к описанию и операциям текущего проекта из шапки. */
+    /** Действия шапки используют те же прозрачные кнопки, что и строки очереди. */
     internal fun currentProjectActions(): Table {
-        val city = cityScreen.city
-        val queue = city.cityConstructions.constructionQueue
+        val queue = cityScreen.city.cityConstructions.constructionQueue
         val actions = Table()
-        if (queue.isEmpty()) return actions
-        val select = "?".toTextButton()
-        HeroicCityStyle.applyCompactStyle(select)
-        select.addTooltip("Description")
-        select.onClick {
-            openCompactDescription(city.cityConstructions.getConstruction(queue[0]), 0)
-        }
-        actions.add(select).size(32f).padRight(3f)
-        if (queue.size > 1) actions.add(getLowerPriorityButton(0, queue[0], city)).size(32f)
-            .padRight(3f)
-        actions.add(getRemoveFromQueueButton(0, city)).size(32f)
+        val name = queue.firstOrNull() ?: return actions
+        val ink = Color.valueOf("453925")
+        actions.add(constructionRowButton("?", "Description", ink, true) {
+            openCompactDescription(cityScreen.city.cityConstructions.getConstruction(name), 0)
+        }).size(21f, 28f)
+        if (queue.size > 1) actions.add(
+            constructionRowButton(
+                "↓",
+                "Move down",
+                ink,
+                cityScreen.canCityBeChanged()
+            ) {
+                if (cityScreen.canCityBeChanged() && queue.firstOrNull() == name && queue.size > 1) {
+                    cityScreen.city.cityConstructions.lowerPriority(0)
+                    selectedQueueEntry = 1
+                    cityScreen.selectConstruction(name)
+                    cityScreen.update()
+                }
+            }).size(21f, 28f)
+        actions.add(
+            constructionRowButton(
+                "×",
+                "Remove from queue",
+                ink,
+                cityScreen.canCityBeChanged()
+            ) {
+                if (cityScreen.canCityBeChanged() && queue.firstOrNull() == name) {
+                    cityScreen.city.cityConstructions.removeFromQueue(0, false)
+                    selectedQueueEntry = -1
+                    cityScreen.clearSelection()
+                    cityScreen.update()
+                }
+            }).size(21f, 28f)
         return actions
     }
 
-    /** Полная очередь с исходными индексами модели и компактными действиями в своей колонке. */
     private fun updateCompactQueue() {
         val savedY = constructionsQueueScrollPane.scrollY
         val city = cityScreen.city
         val queue = city.cityConstructions.constructionQueue
         val ink = Color.valueOf("453925")
         constructionsQueueTable.clear()
+        constructionsQueueTable.background = null
         constructionsQueueTable.top().left()
         val heading =
-                "Construction queue".toLabel(fontSize = 13, fontColor = ink).apply { setWrap(true) }
-        constructionsQueueTable.add(heading).width(compactQueueWidth).left().padBottom(6f).row()
-        if (queue.isEmpty()) {
-            constructionsQueueTable.add("—".toLabel(fontSize = 16, fontColor = ink)).left().row()
-        }
-        for (index in queue.indices) {
-            val name = queue[index]
+                "Construction queue".toLabel(fontSize = 12, fontColor = Color.valueOf("70634C"))
+                    .apply { setWrap(true) }
+        constructionsQueueTable.add(heading).width(compactQueueWidth).left().padTop(4f)
+            .padBottom(6f).row()
+        if (queue.isEmpty()) constructionsQueueTable.add(
+            "—".toLabel(
+                fontSize = 15,
+                fontColor = ink
+            )
+        ).left().row()
+        for ((index, name) in queue.withIndex()) {
             val row = Table().apply { left() }
-            row.add((index + 1).toString().toLabel(fontSize = 12, fontColor = ink)).width(14f)
-            row.add(CityConstructionVisuals.portrait(name, 26f)).size(26f).padRight(4f)
-            val label = name.toLabel(fontSize = 16, fontColor = ink).apply { setEllipsis(true) }
+            val number = (index + 1).toString().toLabel(fontSize = 11, fontColor = ink)
+            row.add(number).padRight(2f)
+            row.add(CityConstructionVisuals.portrait(name, 20f)).size(20f).padRight(3f)
+            val label = name.toLabel(fontSize = 15, fontColor = ink)
             label.addTooltip(if (index == 0) "Current construction".tr() + ": " + name.tr() else name.tr())
             label.onClick {
                 openCompactDescription(
@@ -1113,26 +1130,17 @@ class CityConstructionsTable(private val cityScreen: CityScreen) {
                     index
                 )
             }
-            row.add(label).width((compactQueueWidth - 116f).coerceAtLeast(1f)).left()
-            fun action(text: String, tooltip: String, enabled: Boolean, block: () -> Unit) {
-                val button = text.toTextButton()
-                button.style = TextButton.TextButtonStyle(button.style).apply {
-                    up = null; over = null; down = null; checked = null; checkedOver =
-                        null; disabled = null
-                    font = com.unciv.ui.utils.Fonts.font
-                    fontColor = ink
-                    disabledFontColor = Color.valueOf("A99D82")
+            val actions = Table()
+            fun action(caption: String, tooltip: String, enabled: Boolean, run: () -> Unit) {
+                val button = constructionRowButton(
+                    caption,
+                    tooltip,
+                    ink,
+                    enabled && cityScreen.canCityBeChanged()
+                ) {
+                    if (cityScreen.canCityBeChanged()) run()
                 }
-                button.label.setFontScale(16f / com.unciv.ui.utils.Fonts.ORIGINAL_FONT_SIZE)
-                button.labelCell.pad(0f)
-                button.pad(0f)
-                button.isDisabled = !enabled || !cityScreen.canCityBeChanged()
-                button.addTooltip(tooltip)
-                button.onClick {
-                    if (!button.isDisabled && cityScreen.canCityBeChanged()) block()
-                }
-                // Обёртка не даёт общему обходу TextButton подменить локальное оформление.
-                row.add(button).width(24f).height(30f)
+                actions.add(button).size(19f, 28f)
             }
             action("↑", "Move up", index > 0) {
                 city.cityConstructions.raisePriority(index)
@@ -1152,7 +1160,16 @@ class CityConstructionsTable(private val cityScreen: CityScreen) {
                 cityScreen.clearSelection()
                 cityScreen.update()
             }
-            constructionsQueueTable.add(row).width(compactQueueWidth).minHeight(40f).row()
+            // Измеряем перевод до включения переноса: длинному названию отдаём всю первую строку.
+            val separateActions =
+                    number.prefWidth + 25f + label.prefWidth + actions.prefWidth > compactQueueWidth
+            label.setWrap(true)
+            row.add(label).minWidth(0f).growX().left()
+            if (separateActions) {
+                row.row()
+                row.add(actions).colspan(3).right()
+            } else row.add(actions).right()
+            constructionsQueueTable.add(row).width(compactQueueWidth).minHeight(31f).row()
             constructionsQueueTable.addSeparator(color = Color.valueOf("CBBB95"))
         }
         constructionsQueueScrollPane.layout()
@@ -1172,64 +1189,62 @@ class CityConstructionsTable(private val cityScreen: CityScreen) {
         return Table().apply { add(button).size(32f) }
     }
 
-    /** Компактная строка макета; название, описание и быстрое добавление имеют отдельные обработчики. */
     private fun getCompactConstructionButton(dto: ConstructionButtonDTO): Table {
         val construction = dto.construction
-        val ink = Color.valueOf("453925")
         val row = Table().apply {
             name = "cityConstruction:${construction.name}"
-            left().padTop(4f).padBottom(4f)
+            left().padTop(2f).padBottom(2f)
         }
-        row.add(CityConstructionVisuals.portrait(construction.name, 36f)).size(36f).padRight(8f)
-        val textWidth = (contentWidth() - 104f).coerceAtLeast(1f)
+        row.add(CityConstructionVisuals.portrait(construction.name, 28f)).size(28f).padRight(4f)
         val text = Table().apply { left() }
-        val title =
-                construction.name.toLabel(fontSize = 17, fontColor = ink).apply { setWrap(true) }
+        val title = construction.name.toLabel(fontSize = 16, fontColor = Color.valueOf("453925"))
+            .apply { setWrap(true) }
         title.onClick { openCompactDescription(construction) }
-        text.add(title).width(textWidth).left().row()
+        text.add(title).minWidth(0f).growX().row()
         val details = dto.buttonText.removePrefix(construction.name.tr()).trim()
         if (details.isNotEmpty()) {
             text.add(
                 details.toLabel(fontSize = 12, fontColor = Color.valueOf("70634C"))
-                    .apply { setWrap(true) })
-                .width(textWidth).left().row()
+                    .apply { setWrap(true) }).minWidth(0f).growX().row()
         }
-        dto.rejectionReason?.let {
+        dto.rejectionReason?.let { reason ->
             text.add(
-                it.toLabel(fontSize = 12, fontColor = Color.valueOf("8C2923"))
-                    .apply { setWrap(true) })
-                .width(textWidth).left().row()
+                reason.toLabel(fontSize = 12, fontColor = Color.valueOf("8C2923"))
+                    .apply { setWrap(true) }).minWidth(0f).growX().row()
         }
-        row.add(text).width(textWidth).left()
-        fun action(caption: String, tooltip: String, enabled: Boolean = true, run: () -> Unit) {
-            val button = caption.toTextButton()
-            button.style = TextButton.TextButtonStyle(button.style).apply {
-                up = null; down = null; over = null; checked = null; checkedOver = null; disabled =
-                    null
-                font = com.unciv.ui.utils.Fonts.font
-                fontColor = Color.valueOf("365C85")
-                disabledFontColor = Color.valueOf("A99D82")
-            }
-            button.label.setFontScale(18f / com.unciv.ui.utils.Fonts.ORIGINAL_FONT_SIZE)
-            button.labelCell.pad(0f)
-            button.pad(0f)
-            button.isDisabled = !enabled
-            button.addTooltip(tooltip)
-            button.onClick { if (!button.isDisabled) run() }
-            row.add(button).width(28f).height(30f).padLeft(2f)
-        }
-        action("?", "Description") { openCompactDescription(construction) }
-        action(
-            "+",
-            "Add to queue",
-            !cannotAddConstructionToQueue(
-                construction,
-                cityScreen.city,
-                cityScreen.city.cityConstructions
+        row.add(text).minWidth(0f).growX().left()
+        val ink = Color.valueOf("365C85")
+        row.add(constructionRowButton("?", "Description", ink, true) {
+            openCompactDescription(
+                construction
             )
-        ) {
-            addConstructionToQueue(construction, cityScreen.city.cityConstructions)
-        }
+        }).size(21f, 28f)
+        val city = cityScreen.city
+        val canAdd = !cannotAddConstructionToQueue(construction, city, city.cityConstructions)
+        row.add(constructionRowButton("+", "Add to queue", ink, canAdd) {
+            addConstructionToQueue(construction, city.cityConstructions)
+        }).size(21f, 28f)
         return row
+    }
+    private fun constructionRowButton(
+        caption: String,
+        tooltip: String,
+        ink: Color,
+        enabled: Boolean,
+        action: () -> Unit
+    ): TextButton {
+        val button = caption.toTextButton()
+        button.style = TextButton.TextButtonStyle().apply {
+            font = com.unciv.ui.utils.Fonts.font
+            fontColor = ink
+            disabledFontColor = Color.valueOf("A99D82")
+        }
+        button.label.setFontScale(15f / com.unciv.ui.utils.Fonts.ORIGINAL_FONT_SIZE)
+        button.labelCell.pad(0f)
+        button.pad(0f)
+        button.isDisabled = !enabled
+        button.addTooltip(tooltip)
+        button.onClick { if (!button.isDisabled) action() }
+        return button
     }
 }
