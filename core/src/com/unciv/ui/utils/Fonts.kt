@@ -1,5 +1,6 @@
 package com.unciv.ui.utils
 
+import kotlin.math.roundToInt
 import com.badlogic.gdx.graphics.Color
 import com.badlogic.gdx.graphics.Pixmap
 import com.badlogic.gdx.graphics.Texture
@@ -84,16 +85,37 @@ class NativeBitmapFontData(
         spaceXadvance = spaceGlyph.xadvance.toFloat()
     }
 
+    // Метрика зависит от выбранной гарнитуры и вычисляется один раз для её атласа.
+    private val digitInkCenter by lazy {
+        val digit = fontImplementation.getCharPixmap('6')
+        try {
+            digit.inkCenterFromBottom()
+        } finally {
+            digit.dispose()
+        }
+    }
+
+    /** Середина видимых строк в координатах глифа, где ось Y направлена вверх. */
+    private fun Pixmap.inkCenterFromBottom(): Float {
+        fun hasInk(y: Int) = (0 until width).any { x -> (getPixel(x, y) and 0xff) >= 32 }
+        val top = (0 until height).firstOrNull(::hasInk) ?: return height / 2f
+        val bottom = (height - 1 downTo top).first(::hasInk)
+        return height - (top + bottom + 1) / 2f
+    }
+
     override fun getGlyph(ch: Char): Glyph {
         var glyph: Glyph? = super.getGlyph(ch)
         if (glyph == null) {
-            val charPixmap = getPixmapFromChar(ch)
+            val iconPixmap = getIconPixmap(ch)
+            val charPixmap = iconPixmap ?: fontImplementation.getCharPixmap(ch)
 
-            glyph = Glyph()
+            glyph = if (iconPixmap == null) Glyph() else SpriteGlyph()
             glyph.id = ch.code
             glyph.width = charPixmap.width
             glyph.height = charPixmap.height
             glyph.xadvance = glyph.width
+            if (iconPixmap != null)
+                glyph.yoffset = (digitInkCenter - iconPixmap.inkCenterFromBottom()).roundToInt()
 
             val rect = packer.pack(charPixmap)
             charPixmap.dispose()
@@ -112,7 +134,7 @@ class NativeBitmapFontData(
         return glyph
     }
 
-    private fun getPixmapFromChar(ch: Char): Pixmap {
+    private fun getIconPixmap(ch: Char): Pixmap? {
         // Комплектные символы сохраняют размер 50×50 независимо от разрешения исходного PNG.
         val resource = when (ch) {
             Fonts.production -> "Production"
@@ -150,7 +172,7 @@ class NativeBitmapFontData(
             MayaCalendar.katun -> MayaCalendar.katunIcon
             MayaCalendar.baktun -> MayaCalendar.baktunIcon
             in MayaCalendar.digits -> MayaCalendar.digitIcon(ch)
-            else -> return fontImplementation.getCharPixmap(ch)
+            else -> return null
         }
         val original = Fonts.extractPixmapFromTextureRegion(ImageGetter.getDrawable(path).region)
         if (ch != Fonts.population) return original

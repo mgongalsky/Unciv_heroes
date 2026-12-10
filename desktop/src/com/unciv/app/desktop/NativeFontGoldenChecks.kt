@@ -1,7 +1,9 @@
 package com.unciv.app.desktop
 
+import com.badlogic.gdx.graphics.Color
 import com.badlogic.gdx.graphics.g2d.GlyphLayout
 import com.unciv.ui.utils.BaseScreen
+import com.unciv.ui.utils.Fonts
 import com.unciv.ui.utils.NativeBitmapFont
 import com.unciv.ui.utils.NativeBitmapFontData
 
@@ -16,6 +18,8 @@ internal object NativeFontGoldenChecks {
                 val layout =
                         GlyphLayout(font, "Royal font lifecycle: Latin and Кириллица 0123456789")
                 check(layout.width > 0f && layout.height > 0f)
+                verifyIconColors(font, screen)
+                verifyIconAlignment(font)
                 val textures = data.regions.map { it.texture }.distinct()
                 check(textures.isNotEmpty() && textures.all { it.textureObjectHandle != 0 })
                 // PixmapPacker сохраняет Pixmap для восстановления текстуры после потери контекста.
@@ -40,6 +44,68 @@ internal object NativeFontGoldenChecks {
                 "Native font and shared Skin disposal checks passed", BaseScreen.skin
             ).apply { setPosition(24f, 24f) })
     }
+    /** Проверяет цвет текста и спрайтов после окрашивания и при полупрозрачной отрисовке. */
+    private fun verifyIconColors(font: NativeBitmapFont, screen: BaseScreen) {
+        val icons = listOf(Fonts.food, Fonts.production, Fonts.turn, Fonts.population)
+        val text = "A" + icons.joinToString("") + "B"
+        val cache = font.newFontCache()
+        cache.setText(text, 0f, 0f)
+        val batch = screen.stage.batch
+        for (alpha in listOf(1f, 0.5f)) {
+            val ink = Color.valueOf("453925").apply { a = alpha }
+            cache.tint(ink)
+            batch.begin()
+            try {
+                cache.draw(batch)
+            } finally {
+                batch.end()
+            }
+            val offsets = IntArray(font.regions.size)
+            for (ch in text) {
+                val page = font.data.getGlyph(ch).page
+                val expected = if (ch in icons) Color(1f, 1f, 1f, alpha) else ink
+                val vertices = cache.getVertices(page)
+                for (corner in 0 until 4) {
+                    val actual = vertices[offsets[page] + corner * 5 + 2]
+                    check(actual.toRawBits() == expected.toFloatBits().toRawBits()) {
+                        "Неверный цвет символа $ch при прозрачности $alpha"
+                    }
+                }
+                offsets[page] += 20
+            }
+        }
+    }
+
+    /** Сверяет середины видимых пикселей цифры и значков на их фактических координатах в строке. */
+    private fun verifyIconAlignment(font: NativeBitmapFont) {
+        val text = "6${Fonts.production}${Fonts.turn}${Fonts.food}${Fonts.population}"
+        val cache = font.newFontCache()
+        cache.setText(text, 0f, 0f)
+        val offsets = IntArray(font.regions.size)
+        val centers = text.map { ch ->
+            val glyph = font.data.getGlyph(ch)
+            // Pixmap принадлежит странице атласа и живёт до освобождения шрифта.
+            val pixels = font.regions[glyph.page].texture.textureData.consumePixmap()
+            val visibleRows = (0 until glyph.height).filter { y ->
+                (0 until glyph.width).any { x ->
+                    (pixels.getPixel(glyph.srcX + x, glyph.srcY + y) and 0xff) >= 32
+                }
+            }
+            check(visibleRows.isNotEmpty()) { "Пустой рисунок символа $ch" }
+            val vertices = cache.getVertices(glyph.page)
+            val offset = offsets[glyph.page]
+            offsets[glyph.page] += 20
+            val bottom = vertices[offset + 1]
+            val top = vertices[offset + 6]
+            top - (visibleRows.first() + visibleRows.last() + 1) * 0.5f * (top - bottom) / glyph.height
+        }
+        for (i in 1 until centers.size) {
+            check(kotlin.math.abs(centers[i] - centers.first()) <= 0.51f) {
+                "Символ ${text[i]} смещён относительно цифры на ${centers[i] - centers.first()}"
+            }
+        }
+    }
+
     private fun verifySharedAtlas(screen: BaseScreen) {
         val atlas = com.badlogic.gdx.graphics.g2d.TextureAtlas()
         val pixels = com.badlogic.gdx.graphics.Pixmap(

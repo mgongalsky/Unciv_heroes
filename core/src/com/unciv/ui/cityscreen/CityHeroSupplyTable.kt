@@ -63,7 +63,14 @@ internal class CityHeroSupplyTable(
             icon.setScaling(Scaling.fit)
             add(icon).size(fontSize * 1.15f).padLeft(3f).padBottom(2f)
         }
-        fun food(label: Label, size: Int) = metric(label, ImageGetter.getStatIcon("Food"), size)
+        fun food(label: Label, size: Int): Table {
+            val apple = ImageGetter.getStatIcon("Food")
+            return metric(label, apple, size).apply {
+                // Встречные отступы поднимают яблоко, сохраняя высоту строки.
+                val lift = size / 8f
+                getCell(apple).padTop(-lift).padBottom(2f + lift)
+            }
+        }
         val cityLabel = "".toLabel(fontColor = ink, fontSize = 18)
         val heroLabel = "".toLabel(fontColor = ink, fontSize = 18)
         fun showStocks(amount: Float) {

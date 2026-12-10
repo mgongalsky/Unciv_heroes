@@ -81,7 +81,11 @@ internal class CityTileSummary(city: CityInfo, tile: TileInfo, contentWidth: Flo
                     add(ImageGetter.getStatIcon(stat.name)).size(25f).padRight(5f)
                     add(text.toLabel(fontSize = 24, fontColor = if (value == 0f) muted else ink))
                         .expandX().left().row()
-                    add(stat.name.tr().toLabel(fontSize = 14, fontColor = muted).apply { setWrap(true) })
+                    val caption = stat.name.toLabel(fontSize = 14, fontColor = muted).apply {
+                        setText(this.text.toString().removePrefix(stat.character.toString()))
+                        setWrap(true)
+                    }
+                    add(caption)
                         .colspan(2).width((cellWidth - 12f).coerceAtLeast(1f)).padTop(3f)
                 }
                 add(entry).width(cellWidth).padBottom(14f)
