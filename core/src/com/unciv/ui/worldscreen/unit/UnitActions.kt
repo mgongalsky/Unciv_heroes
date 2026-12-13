@@ -162,11 +162,7 @@ object UnitActions {
         if (getFoundCityAction != null) actionList += getFoundCityAction
     }
 
-    /**
-     * Создаёт действие основания: null скрывает его, а action == null оставляет отключённую кнопку.
-     * Доступность и подтверждение обещаний остаются на этой границе; игровые эффекты выполняет CityFounding.
-     * Обработчики по умолчанию работают с UI и настройками, а тесты могут изолировать эти внешние эффекты.
-     */
+    /** Сохраняет исходную команду на время подтверждения. Устаревший ответ не запускает обучение. */
     fun getFoundCityAction(
         unit: MapUnit,
         tile: TileInfo,
@@ -186,27 +182,16 @@ object UnitActions {
             ).open(force = true)
         }
     ): UnitAction? {
-        if (!unit.hasUnique(UniqueType.FoundCity)
-            || tile.isWater || tile.isImpassible()
-        ) return null
-        // Режим одного города запрещает основание после владения исходной столицей, но не создание самого юнита.
-        if (unit.civInfo.isOneCityChallenger() && unit.civInfo.hasEverOwnedOriginalCapital == true) return null
-
-        // Требование Small village относится к человеку; прежние правила AI сохраняются.
-        if (unit.civInfo.isPlayerCivilization() && tile.improvement != "Small village") return null
-
-        if (unit.currentMovement <= 0 ||
-            !tile.canBeSettled()
-        )
+        if (unit.currentTile !== tile || !CityFounding.isAvailable(unit, tile)) return null
+        if (!unit.currentMovement.isFinite() || unit.currentMovement <= 0f || !tile.canBeSettled())
             return UnitAction(UnitActionType.FoundCity, action = null)
 
-        val foundAction = {
-            // Порядок важен: обучение видит мир до основания, а экран обновляется после всех игровых изменений.
-            onFoundingTutorial()
-            CityFounding.complete(unit, tile)
-            onWorldUpdated()
+        val owner = unit.civInfo.civName
+        val adapter = com.unciv.logic.WorldCommandAdapter(unit.civInfo.gameInfo)
+        val command = adapter.foundCity(unit)
+        val foundAction: () -> Unit = {
+            adapter.executeFounding(owner, command, onFoundingTutorial, onWorldUpdated)
         }
-
         if (unit.civInfo.playerType == PlayerType.AI)
             return UnitAction(UnitActionType.FoundCity, action = foundAction)
 
@@ -215,12 +200,7 @@ object UnitActions {
             uncivSound = UncivSound.Chimes,
             action = {
                 val leaders = testPromiseNotToSettle(unit.civInfo, tile)
-                if (leaders == null)
-                    foundAction()
-                else {
-                    // До вызова продолжения из подтверждения город и основатель остаются неизменными.
-                    confirmBrokenPromise(leaders, foundAction)
-                }
+                if (leaders == null) foundAction() else confirmBrokenPromise(leaders, foundAction)
             }
         )
     }

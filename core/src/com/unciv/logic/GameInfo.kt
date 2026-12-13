@@ -234,10 +234,11 @@ class GameInfo : IsPartOfGameInfoSerialization, HasGameInfoSerializationVersion,
         }
     }
 
-    /** Снимок сохраняет личность партии, фазу хода и собственные последовательности номеров. */
+    /** Снимок сохраняет личность партии, фазу хода, позицию генератора и собственные последовательности номеров. */
     fun clone(): GameInfo {
         val toReturn = GameInfo()
         toReturn.sessionIds = sessionIds.copy()
+        toReturn.scenarioRandomState = scenarioRandomState?.copy()
         toReturn.tileMap = tileMap.clone()
         toReturn.civilizations.addAll(civilizations.map { it.clone() })
         // Города игроков скопированы с цивилизациями, нейтральные восстанавливаем отдельно.
@@ -379,15 +380,22 @@ class GameInfo : IsPartOfGameInfoSerialization, HasGameInfoSerializationVersion,
     fun nextTurn(command: com.unciv.pure.application.scenario.EndTurn = endTurnCommand()): com.unciv.pure.application.scenario.TurnStop =
             GameTurnAdapter(this).nextTurn(command)
 
-    /** Выполняет ограниченный прогон до абсолютного номера раунда без изменения настроек следующей команды. */
-    fun simulateUntil(roundLimit: Int): com.unciv.pure.application.scenario.TurnStop {
+    /** Запускает автоматические ходы до абсолютной границы раунда или исчерпания переданного бюджета. */
+    fun simulateUntil(
+        roundLimit: Int,
+        budget: com.unciv.pure.application.scenario.SimulationBudget? = null
+    ): com.unciv.pure.application.scenario.TurnStop {
         require(roundLimit >= 0)
         val previous = simulateUntilWin
+        val previousBudget = simulationBudget
+        val activeBudget = previousBudget ?: budget
         try {
             simulateUntilWin = true
+            simulationBudget = activeBudget
             return com.unciv.pure.application.scenario.TurnSession(GameTurnAdapter(this))
-                .runUntil(roundLimit)
+                .runUntil(roundLimit, activeBudget)
         } finally {
+            simulationBudget = previousBudget
             simulateUntilWin = previous
         }
     }
@@ -698,6 +706,25 @@ class GameInfo : IsPartOfGameInfoSerialization, HasGameInfoSerializationVersion,
     /** Исключает повторный вход из обработчика события. В снимке нет выполняющегося вызова. */
     @Transient
     internal val worldCommandRunning = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /** В старых сохранениях поле отсутствует. Поток создаётся после привязки карты. */
+    private var scenarioRandomState: com.unciv.pure.domain.scenario.ScenarioRandom? = null
+
+    /** Поток решений участников принадлежит конкретной партии и сохраняет позицию между ходами. */
+    val decisionRandom: com.unciv.pure.domain.scenario.ScenarioRandom
+        get() = scenarioRandomState
+            ?: com.unciv.pure.domain.scenario.ScenarioRandom(tileMap.mapParameters.seed).also {
+                scenarioRandomState = it
+            }
+
+    /** Бюджет действует только во время вызова симуляции и не попадает в сохранение или копию. */
+    @Transient
+    internal var simulationBudget: com.unciv.pure.application.scenario.SimulationBudget? = null
+        private set
+
+    /** Проверка воспроизведения действует только на исполняющем мире и не сериализуется. */
+    @Transient
+    internal var simulationTrace: com.unciv.pure.application.scenario.SimulationTrace? = null
 }
 
 /**

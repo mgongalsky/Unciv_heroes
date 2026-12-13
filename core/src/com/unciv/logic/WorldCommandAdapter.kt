@@ -49,9 +49,8 @@ class WorldCommandAdapter(private val game: GameInfo) {
     }
 
     /** Участника передаёт вызывающий адаптер независимо от содержимого запроса. */
-    fun execute(player: String, command: WorldCommand): WorldResult = exclusive {
-        WorldCommands(Operations()).execute(player, command)
-    }
+    fun execute(player: String, command: WorldCommand): WorldResult =
+            submit(player, command, Operations())
 
     /** Восстанавливает уже принятое решение без повторного ответа и без вложенного вызова из события. */
     fun resumePending(player: String) {
@@ -76,9 +75,7 @@ class WorldCommandAdapter(private val game: GameInfo) {
     inner class PreparedMove internal constructor(
         private val command: WorldCommand, private val hero: MapUnit, private val step: TileInfo
     ) {
-        fun execute(player: String): WorldResult = exclusive {
-            WorldCommands(Operations(hero, step)).execute(player, command)
-        }
+        fun execute(player: String): WorldResult = submit(player, command, Operations(hero, step))
     }
 
     /** Фоновый расчёт подготавливает шаг для повторной проверки на игровом потоке. */
@@ -116,6 +113,14 @@ class WorldCommandAdapter(private val game: GameInfo) {
 
         override fun canApply(action: WorldAction): Boolean {
             return when (action) {
+                is WorldAction.Purchase -> false // Покупка возвращает результат через purchase.
+                is WorldAction.FoundCity -> {
+                    val hero = findHero(action.actor.id) ?: return false
+                    hero.currentTile.improvement == action.improvement && com.unciv.logic.city.CityFounding.canFoundHere(
+                        hero
+                    )
+                }
+
                 is WorldAction.Move -> {
                     val hero = findHero(action.actor.id) ?: return false
                     val destination = target(action) ?: return false
@@ -168,6 +173,12 @@ class WorldCommandAdapter(private val game: GameInfo) {
 
         override fun applyAction(action: WorldAction) {
             when (action) {
+                is WorldAction.Purchase -> error("Purchase requires a placement result")
+                is WorldAction.FoundCity -> {
+                    val hero = requireNotNull(findHero(action.actor.id))
+                    com.unciv.logic.city.CityFounding.complete(hero, hero.currentTile)
+                }
+
                 is WorldAction.Move -> {
                     val hero = requireNotNull(findHero(action.actor.id))
                     hero.movement.moveToTile(requireNotNull(step))
@@ -198,6 +209,32 @@ class WorldCommandAdapter(private val game: GameInfo) {
         }
 
         override fun resumeAttack(owner: String) = StoryBattleEvents.resume(game, owner)
+
+        /** Проверяет принадлежность города и применяет покупку без повторного входа в обработчик команд. */
+        override fun purchase(action: WorldAction.Purchase): Boolean {
+            val owner = game.currentPlayerCiv
+            val city = owner.cities.firstOrNull { it.id == action.cityId } ?: return false
+            if (city.ownerOrNull !== owner || city.turnAcquired != action.acquired ||
+                    city.location.x != action.x.toFloat() || city.location.y != action.y.toFloat()
+            ) return false
+            val stat =
+                    com.unciv.models.stats.Stat.values().firstOrNull { it.name == action.currency }
+                        ?: return false
+            val x = action.tileX
+            val y = action.tileY
+            val tile = if (x == null && y == null) null else {
+                if (x == null || y == null || !game.tileMap.contains(x, y)) return false
+                game.tileMap[x, y]
+            }
+            return city.cityConstructions.applyPurchase(
+                action.construction,
+                action.queuePosition,
+                !owner.isPlayerCivilization() || game.simulateUntilWin,
+                stat,
+                tile,
+                action.cost
+            )
+        }
     }
 
     /** Подписчик может синхронно вызвать другой адаптер этой же партии до записи результата. */
@@ -208,6 +245,77 @@ class WorldCommandAdapter(private val game: GameInfo) {
         } finally {
             game.worldCommandRunning.set(false)
         }
+    }
+
+    /** Запоминает основателя и улучшение до возможного дипломатического подтверждения. */
+    fun foundCity(hero: MapUnit): WorldCommand {
+        require(hero.civInfo.gameInfo === game && hero.currentTile.tileMap === game.tileMap)
+        return request(WorldAction.FoundCity(snapshot(hero), hero.currentTile.improvement))
+    }
+
+    /** Записывает принятые команды и отдельно сверяет попытки покупки, включая отказ размещения. */
+    private fun submit(
+        player: String,
+        command: WorldCommand,
+        operations: WorldCommandPort
+    ): WorldResult = exclusive {
+        val trace = game.simulationTrace
+        val port = if (trace == null) operations else object : WorldCommandPort by operations {
+            override fun applyAction(action: WorldAction) {
+                trace.checkNext(command)
+                operations.applyAction(action)
+            }
+
+            override fun purchase(action: WorldAction.Purchase): Boolean =
+                    trace.purchase(command) { operations.purchase(action) }
+
+            override fun record(command: WorldCommand) {
+                operations.record(command)
+                trace.record(command)
+            }
+        }
+        game.simulationBudget?.execute(port, player, command)
+            ?: WorldCommands(port).execute(player, command)
+    }
+
+    /** Вызывает обработчики интерфейса только для нового, проверенного основания города. */
+    fun executeFounding(
+        player: String, command: WorldCommand, beforeFounding: () -> Unit, afterFounding: () -> Unit
+    ): WorldResult {
+        require(command.action is WorldAction.FoundCity)
+        val operations = Operations()
+        var founded = false
+        val result = submit(player, command, object : WorldCommandPort by operations {
+            override fun applyAction(action: WorldAction) {
+                beforeFounding()
+                operations.applyAction(action)
+                founded = true
+            }
+        })
+        if (founded) afterFounding()
+        return result
+    }
+
+    /** Фиксирует город, условия оплаты и выбранную клетку до подтверждения покупки. */
+    fun purchase(
+        city: com.unciv.logic.city.CityInfo, construction: String, queuePosition: Int,
+        stat: com.unciv.models.stats.Stat, cost: Int, tile: TileInfo? = null
+    ): WorldCommand {
+        require(city.ownerOrNull?.gameInfo === game && (tile == null || tile.tileMap === game.tileMap))
+        return request(
+            WorldAction.Purchase(
+                city.id,
+                city.location.x.toInt(),
+                city.location.y.toInt(),
+                city.turnAcquired,
+                construction,
+                queuePosition,
+                stat.name,
+                cost,
+                tile?.position?.x?.toInt(),
+                tile?.position?.y?.toInt()
+            )
+        )
     }
 }
 

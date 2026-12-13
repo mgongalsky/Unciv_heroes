@@ -240,4 +240,22 @@ object CityFounding {
             tile.removeRoad()
         unit.destroy()
     }
+
+    /** Общие условия показа действия на выбранной клетке, включая ограничения игрока. */
+    fun isAvailable(unit: MapUnit, tile: TileInfo): Boolean {
+        if (unit.isDestroyed || !unit.hasUnique(UniqueType.FoundCity) || tile.isWater || tile.isImpassible()) return false
+        val civ = unit.civInfo
+        if (civ.isOneCityChallenger() && civ.hasEverOwnedOriginalCapital == true) return false
+        return !civ.isPlayerCivilization() || tile.improvement == "Small village"
+    }
+
+    /** Проверяет возможность основания на месте после подхода или ожидания подтверждения. */
+    fun canFoundHere(unit: MapUnit): Boolean {
+        val tile = unit.currentTile
+        return isAvailable(
+            unit,
+            tile
+        ) && unit.currentMovement.isFinite() && unit.currentMovement > 0f &&
+                tile.getUnits().any { it === unit } && !tile.isCityCenter() && tile.canBeSettled()
+    }
 }

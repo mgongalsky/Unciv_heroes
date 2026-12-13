@@ -753,11 +753,7 @@ class CityConstructionsTable(private val cityScreen: CityScreen) {
         askToBuyConstruction(construction, stat, tileForImprovement)
     }
 
-    /** Ask whether user wants to buy [construction] for [stat].
-     *
-     * Used from onClick and keyboard dispatch, thus only minimal parameters are passed,
-     * and it needs to do all checks and the sound as appropriate.
-     */
+    /** Сохраняет команду с ценой и позицией очереди до подтверждения игрока. */
     fun askToBuyConstruction(
         construction: INonPerpetualConstruction,
         stat: Stat = preferredBuyStat,
@@ -765,20 +761,27 @@ class CityConstructionsTable(private val cityScreen: CityScreen) {
     ) {
         if (!isConstructionPurchaseShown(construction, stat)) return
         val city = cityScreen.city
-        val constructionBuyCost = construction.getStatBuyCost(city, stat)!!
-        if (!isConstructionPurchaseAllowed(construction, stat, constructionBuyCost)) return
-
+        val owner = city.ownerOrNull ?: return
+        val cost = construction.getStatBuyCost(city, stat) ?: return
+        if (!isConstructionPurchaseAllowed(construction, stat, cost)) return
+        val queuePosition = selectedQueueEntry
+        val adapter = com.unciv.logic.WorldCommandAdapter(owner.gameInfo)
+        val command = adapter.purchase(city, construction.name, queuePosition, stat, cost, tile)
         cityScreen.closeAllPopups()
-
-        val purchasePrompt = "Currently you have [${city.getStatReserve(stat)}] [${stat.name}].".tr() + "\n\n" +
-                "Would you like to purchase [${construction.name}] for [$constructionBuyCost] [${stat.character}]?".tr()
+        val prompt =
+                "Currently you have [${city.getStatReserve(stat)}] [${stat.name}].".tr() + "\n\n" +
+                        "Would you like to purchase [${construction.name}] for [$cost] [${stat.character}]?".tr()
         ConfirmPopup(
             cityScreen,
-            purchasePrompt,
+            prompt,
             "Purchase",
             true,
-            restoreDefault = { cityScreen.update() }
-        ) { purchaseConstruction(construction, stat, tile) }.open()
+            restoreDefault = { cityScreen.update() }) {
+            if (cityScreen.city !== city || city.ownerOrNull !== owner || selectedQueueEntry != queuePosition ||
+                    adapter.stamp != command.stamp
+            ) cityScreen.update()
+            else purchaseConstruction(construction, stat, cost, adapter, command)
+        }.open()
     }
 
     /** This tests whether the buy button should be _shown_ */
@@ -802,37 +805,32 @@ class CityConstructionsTable(private val cityScreen: CityScreen) {
         }
 }
 
-    /** Called only by askToBuyConstruction's Yes answer - not to be confused with [CityConstructions.purchaseConstruction]
-     * @param tile supports [UniqueType.CreatesOneImprovement]
-     */
+    /** Обновляет выбор и воспроизводит звук после принятия команды покупки. */
     private fun purchaseConstruction(
         construction: INonPerpetualConstruction,
-        stat: Stat = Stat.Gold,
-        tile: TileInfo? = null
+        stat: Stat,
+        expectedCost: Int,
+        adapter: com.unciv.logic.WorldCommandAdapter,
+        command: com.unciv.pure.application.scenario.WorldCommand
     ) {
-        SoundPlayer.play(stat.purchaseSound)
         val city = cityScreen.city
-        if (!city.cityConstructions.purchaseConstruction(
-                    construction.name,
-                    selectedQueueEntry,
-                    false,
-                    stat,
-                    tile
-                )
+        if (!isConstructionPurchaseAllowed(construction, stat, expectedCost) ||
+                adapter.execute(
+                    city.civInfo.civName,
+                    command
+                ) != com.unciv.pure.application.scenario.WorldResult.APPLIED
         ) {
             ConstructionPurchaseFailurePopup(cityScreen.stage, construction.name, city.name).open()
             return
         }
+        SoundPlayer.play(stat.purchaseSound)
         if (isSelectedQueueEntry() || cityScreen.selectedConstruction?.isBuildable(city.cityConstructions) != true) {
             selectedQueueEntry = -1
             cityScreen.clearSelection()
-
-            // Allow buying next queued or auto-assigned construction right away
             city.cityConstructions.chooseNextConstruction()
             if (city.cityConstructions.currentConstructionFromQueue.isNotEmpty()) {
-                val newConstruction = city.cityConstructions.getCurrentConstruction()
-                if (newConstruction is INonPerpetualConstruction)
-                    cityScreen.selectConstruction(newConstruction)
+                val next = city.cityConstructions.getCurrentConstruction()
+                if (next is INonPerpetualConstruction) cityScreen.selectConstruction(next)
             }
         }
         cityScreen.update()

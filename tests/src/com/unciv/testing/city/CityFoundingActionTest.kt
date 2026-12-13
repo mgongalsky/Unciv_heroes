@@ -33,18 +33,21 @@ class CityFoundingActionTest {
         override fun after() { Gdx.input = previous }
     }
 
-    /** Для человека и AI обучение предшествует основанию, а обновление UI видит готовый мир. */
+    /** В активном ходе обучение предшествует основанию. Повтор запроса не дублирует город и вызовы интерфейса. */
     @Test
     fun humanAndAiFoundingApplyWorldEffectsBeforeUpdatingUi() {
         for (playerType in listOf(PlayerType.Human, PlayerType.AI)) {
             CityTestFixture().use { fixture ->
                 fixture.civilization.playerType = playerType
-                // Явно включаем ветвь улучшения центра, зависящую от состава правил.
-                fixture.ruleset.tileImprovements.putIfAbsent("City center", TileImprovement().apply {
-                    name = "City center"
-                })
+                fixture.game.turnPhase = com.unciv.pure.application.scenario.TurnPhase.ACTIVE
+                fixture.ruleset.tileImprovements.putIfAbsent(
+                    "City center",
+                    TileImprovement().apply {
+                        name = "City center"
+                    })
                 val tile = fixture.game.tileMap[Vector2(0f, 0f)]
-                val definition = fixture.ruleset.units.values.first { it.hasUnique(UniqueType.FoundCity) }
+                val definition =
+                    fixture.ruleset.units.values.first { it.hasUnique(UniqueType.FoundCity) }
                 val unit = MapUnit().apply {
                     civInfo = fixture.civilization
                     owner = civInfo.civName
@@ -60,7 +63,6 @@ class CityFoundingActionTest {
                 val events = mutableListOf<String>()
                 val action = UnitActions.getFoundCityAction(
                     unit, tile,
-                    // Обработчики проверяют порядок без записи настроек и создания WorldScreen.
                     onFoundingTutorial = {
                         assertTrue(fixture.civilization.cities.isEmpty())
                         assertFalse(unit.isDestroyed)
@@ -79,10 +81,13 @@ class CityFoundingActionTest {
                     confirmBrokenPromise = { _, _ -> fail("No diplomatic promise exists in this scenario") }
                 )
                 assertNotNull(action?.action)
-                action!!.action!!.invoke()
+                val perform = action!!.action!!
+                perform()
+                perform()
                 assertEquals(listOf("tutorial", "world"), events)
                 assertEquals(1, fixture.civilization.citiesCreated)
                 assertEquals(0f, unit.currentMovement, 0f)
+                assertEquals(1L, com.unciv.logic.WorldCommandAdapter(fixture.game).stamp.revision)
             }
         }
     }
