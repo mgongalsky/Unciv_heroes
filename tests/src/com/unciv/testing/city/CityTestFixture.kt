@@ -74,7 +74,6 @@ internal class CityTestFixture : Closeable {
                 RulesetCache[base.fullName] = loaded
             }
             ruleset = RulesetCache.getComplexRuleset(linkedSetOf(), BaseRuleset.Civ_V_GnK.fullName)
-            for (unit in ruleset.units.values) unit.ruleset = ruleset
 
             ownsKoin = true
             startKoin {

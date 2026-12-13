@@ -597,8 +597,6 @@ class GameInfo : IsPartOfGameInfoSerialization, HasGameInfoSerializationVersion,
             .joinToString(limit = 120) { it }
         if (missingMods.isNotEmpty()) throw MissingModsException(missingMods)
 
-        // Ruleset.add переносит ссылки из кэша. Привязка к миру не должна менять исходные определения.
-        for (entry in ruleSet.units.entries) entry.setValue(entry.value.copyForRuleset(ruleSet))
         removeMissingModReferences()
         convertOldGameSpeed()
     }

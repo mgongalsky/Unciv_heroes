@@ -6,6 +6,7 @@ import com.unciv.logic.MapSaver
 import com.unciv.ui.saves.Gzip
 import org.junit.Assert.*
 import org.junit.Test
+import com.unciv.models.ruleset.RulesetCache
 
 /** Проверки исторической записи армии без зависимости от локального каталога карт. */
 class HistoricalCampaignMapTest {
@@ -64,6 +65,63 @@ class HistoricalCampaignMapTest {
             val troop = map.values.single().militaryUnit!!.army.getAllTroops().filterNotNull().single()
             assertEquals("Spearman", troop.unitName)
             assertEquals(5, troop.currentAmount)
+        }
+    }
+
+    /** Повторная загрузка в редакторе восстанавливает тип юнита и не меняет определения кэша и первой карты. */
+    @Test
+    fun editorRestoresUnitsWithIndependentRulesets() {
+        CityTestFixture().use {
+            val base = com.unciv.models.metadata.BaseRuleset.Civ_V_GnK.fullName
+            val cached = RulesetCache.getValue(base).units.getValue("Archer")
+            val damage = cached.damage
+            fun open() = MapSaver.mapFromSavedString(mapWith(archers), false).let { map ->
+                map.mapParameters.baseRuleset = base
+                val rules = RulesetCache.getComplexRuleset(map.mapParameters)
+                map.setTransients(rules, false)
+                val unit = checkNotNull(map.values.single().militaryUnit)
+                val definition = rules.units.getValue(unit.name)
+                assertSame(definition, unit.baseUnit)
+                assertSame(rules, definition.ruleset)
+                assertSame(rules.unitTypes.getValue(definition.unitType), definition.getType())
+                assertNotSame(cached, definition)
+                rules
+            }
+
+            val first = open()
+            val archer = first.units.getValue("Archer")
+            archer.damage = damage + 1
+            val second = open().units.getValue("Archer")
+            assertNotSame(archer, second)
+            assertSame(first, archer.ruleset)
+            assertEquals(damage, second.damage)
+            assertEquals(damage, cached.damage)
+        }
+    }
+
+    /** После замены юнита модом редактор использует итоговое определение, сохраняя исходные правила мода. */
+    @Test
+    fun editorBindsOverriddenUnitAfterMergingMods() {
+        CityTestFixture().use { fixture ->
+            val original = fixture.ruleset.units.getValue("Archer")
+            val replacement = com.unciv.models.ruleset.unit.BaseUnit().apply {
+                name = original.name
+                unitType = original.unitType
+                damage = original.damage + 7
+            }
+            val mod = com.unciv.models.ruleset.Ruleset().apply {
+                name = "ArcherOverride"
+                units[replacement.name] = replacement
+            }
+            replacement.ruleset = mod
+            val rules = RulesetCache.getComplexRuleset(fixture.ruleset, listOf(mod))
+            val archer = rules.units.getValue("Archer")
+            assertEquals(original.damage + 7, archer.damage)
+            assertNotSame(replacement, archer)
+            assertSame(rules, archer.ruleset)
+            assertSame(rules.unitTypes.getValue(archer.unitType), archer.getType())
+            assertSame(mod, replacement.ruleset)
+            assertSame(fixture.ruleset, original.ruleset)
         }
     }
 }

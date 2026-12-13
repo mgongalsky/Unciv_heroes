@@ -139,6 +139,19 @@
 - `docs/refactor/ScenarioEngine/Research/RESEARCH.md` — обработчики ошибок и изменение выбора.
 - `docs/refactor/ScenarioEngine/CODE_GUIDE.md` — этапы отчёта и запуск теста.
 
+## M2-B. Привязка юнитов редактора
+
+- `core/src/com/unciv/models/ruleset/Ruleset.kt` — копирование итоговых определений после объединения модов.
+- `core/src/com/unciv/logic/GameInfo.kt` — устранение повторного копирования.
+- `tests/src/com/unciv/testing/city/CityTestFixture.kt` — удаление ручной привязки.
+- `tests/src/com/unciv/testing/city/HistoricalCampaignMapTest.kt` — повторное открытие, изоляция и замена юнита модом.
+- `docs/refactor/ScenarioEngine/Plan/PLAN.md` — контракт владения определениями.
+- `docs/refactor/ScenarioEngine/Plan/STEPS.md` — статус M2-B.
+- `docs/refactor/ScenarioEngine/Plan/STEP_02_Startup.md` — воспроизведение, проверки и приёмка.
+- `docs/refactor/ScenarioEngine/Plan/files.md` — перечень изменений.
+- `docs/refactor/ScenarioEngine/Research/RESEARCH.md` — причина расхождения с тестами.
+- `docs/refactor/ScenarioEngine/CODE_GUIDE.md` — точка привязки юнитов.
+
 ## Предварительные области следующих фаз
 
 - M3–M4. В `core/src/com/unciv/` проверить `logic/GameStarter.kt`, `logic/GameInfo.kt`, `logic/civilization/CivilizationInfo.kt`, `di/GameModule.kt` и `logic/story/StoryRuntime.kt`. Подготовить компоненты сценария и их тесты после исследования каждого контракта.
