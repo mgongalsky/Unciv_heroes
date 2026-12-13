@@ -284,4 +284,64 @@ class StoryMovementTest {
             assertSame(hero, hero.currentTile.militaryUnit)
         }
     }
+
+    /** После загрузки только актуальный ответ владельца снимает паузу и выдаёт награду один раз. */
+    @Test
+    fun savedRouteChoiceRejectsForeignStaleAndRepeatedAnswers() {
+        CityTestFixture().use { fixture ->
+            val game = fixture.game
+            val hero = fixture.civilization.placeUnitNearTile(Vector2.Zero, "Warrior")!!
+            hero.currentMovement = 10f
+            game.tileMap.story = story()
+            val gold = fixture.civilization.gold
+            val destination = Vector2(2f, 0f)
+            hero.action = "moveTo 2,0"
+            val reached = hero.movement.headTowards(game.tileMap[destination])
+            assertEquals(Vector2(1f, 0f), reached.position)
+            assertSame(hero, reached.militaryUnit)
+            assertNull(hero.action)
+            assertTrue(hero.currentMovement > 0f && hero.currentMovement < 10f)
+            val movement = hero.currentMovement
+            val waiting = game.storyProgress.deepCopy()
+            val sequence = waiting.pending.single().sequence
+            val data = com.unciv.logic.UncivFiles.gameInfoToString(game.clone(), true)
+            val loaded = com.unciv.logic.UncivFiles.gameInfoFromString(data)
+            val owner = loaded.currentPlayerCiv
+            val restored = owner.getCivUnits().single { it.id == hero.id }
+            val gate = loaded.tileMap[Vector2(1f, 0f)]
+            assertEquals(waiting, loaded.storyProgress)
+            assertTrue(StoryRuntime.isMapActionBlocked(loaded))
+            assertSame(gate, restored.movement.headTowards(loaded.tileMap[destination]))
+
+            fun reject(name: String, number: Long, revision: Long) {
+                val before = loaded.storyProgress.deepCopy()
+                val balance = owner.gold
+                val failure = runCatching {
+                    StoryRuntime.respond(loaded, name, number, revision, "leave")
+                }.exceptionOrNull()
+                assertTrue(failure is IllegalArgumentException)
+                assertEquals(before, loaded.storyProgress)
+                assertEquals(balance, owner.gold)
+                assertSame(gate, restored.currentTile)
+                assertSame(restored, gate.militaryUnit)
+                assertEquals(movement, restored.currentMovement, 0f)
+            }
+            reject("Greece", sequence, waiting.revision)
+            reject("Rome", sequence + 1, waiting.revision)
+            reject("Rome", sequence, waiting.revision - 1)
+            assertEquals(gold, owner.gold)
+            StoryRuntime.respond(loaded, "Rome", sequence, waiting.revision, "leave")
+            assertFalse(StoryRuntime.isBlocked(loaded))
+            assertEquals(gold + 5, owner.gold)
+            reject("Rome", sequence, waiting.revision)
+            assertSame(
+                loaded.tileMap[destination],
+                restored.movement.headTowards(loaded.tileMap[destination])
+            )
+            assertTrue(restored.currentMovement < movement)
+            assertEquals(gold + 5, owner.gold)
+            assertEquals(waiting, game.storyProgress)
+            assertEquals(gold, fixture.civilization.gold)
+        }
+    }
 }

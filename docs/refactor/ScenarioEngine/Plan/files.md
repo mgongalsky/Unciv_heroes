@@ -187,6 +187,21 @@
 - `docs/refactor/ScenarioEngine/Research/RESEARCH.md` — исследование и выводы.
 - `docs/refactor/ScenarioEngine/CODE_GUIDE.md` — контракты и запуск тестов.
 
+## M4-A. Команды мировой карты
+
+Фактические изменения относительно корня проекта.
+
+- `tests/src/com/unciv/testing/characterization/scenario/WorldMovementTest.kt` — сравнение шагов и недоступные цели.
+- `tests/src/com/unciv/testing/story/StoryMovementTest.kt` — загрузка во время выбора и защита от повторного ответа.
+- `tests/src/com/unciv/testing/story/StoryBattleEventsTest.kt` — загрузка после решения до продолжения атаки.
+- `docs/refactor/ScenarioEngine/Plan/STEP_03_Turns.md` — приёмка M3-B.
+- `docs/refactor/ScenarioEngine/Plan/STEPS.md` — статусы M3-B и M4-A.
+- `docs/refactor/ScenarioEngine/Plan/PLAN.md` — границы характеристизации.
+- `docs/refactor/ScenarioEngine/Plan/STEP_04_WorldCommands.md` — проверки и результаты.
+- `docs/refactor/ScenarioEngine/Plan/files.md` — перечень изменений.
+- `docs/refactor/ScenarioEngine/Research/RESEARCH.md` — вызовы игрока и ИИ.
+- `docs/refactor/ScenarioEngine/CODE_GUIDE.md` — маршрут выполнения и запуск тестов.
+
 ## Предварительные области следующих фаз
 
 - M3–M4. В `core/src/com/unciv/` проверить `logic/GameStarter.kt`, `logic/GameInfo.kt`, `logic/civilization/CivilizationInfo.kt`, `di/GameModule.kt` и `logic/story/StoryRuntime.kt`. Подготовить компоненты сценария и их тесты после исследования каждого контракта.

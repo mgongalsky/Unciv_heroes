@@ -80,3 +80,11 @@
 `pure/domain/scenario/TurnEconomy.kt` рассчитывает содержание, целые начисления и число расформирований по долгу. `CivInfoStats` выбирает применимые скидки, `CivilizationInfo` применяет изменения. `Simulation` копирует подготовленный сценарий и заново создаёт генерируемые карты. `SimulationStep` читает результат без повторной проверки победы. Для расчётов без экрана клавиатура проверяется только при запросе `KeyCharAndCode.keyboardAvailable`.
 
 В MaxVibes запустить TESTS для `com.unciv.testing.pure.application.scenario.TurnSessionTest`, `com.unciv.testing.pure.domain.scenario.TurnEconomyTest`, `com.unciv.testing.characterization.scenario.TurnFlowTest` и `com.unciv.testing.city.ScenarioGameStarterTest`. Полный перечень проверок и ограничения приведены в [результатах M3-B](Plan/STEP_03_Turns.md).
+
+### M4-A. Движение и сюжетные решения
+
+`WorldMapHolder.moveGroup` вызывает `getTileToMoveToThisTurn` в фоне и применяет шаг через `moveToTile` после проверки `MovementRequests.finish`. Экран назначает дальнейшее движение, если цель ещё не достигнута и движение разрешено. `headTowards` объединяет расчёт и применение шага и возвращает фактическую клетку. При обязательном диалоге она может отличаться от рассчитанной. Для немодальной линейной реплики проверка `StoryRuntime.isMapActionBlocked` разрешает движение, а `isBlocked` удерживает передачу хода.
+
+`StoryPresentation` передаёт владельца и данные показанного выбора в `StoryRuntime.respond`. `AdvanceStory` сверяет ревизию и номер эффекта. `GameInfo` сохраняет очередь, ожидающую атаку и признак отмены. После ответа `StoryBattleEvents.resume` проверяет владельца, отмену и актуальность цели. Эти вызовы пока координирует существующий код. Проектирование общего исполнителя относится к M4-B.
+
+В MaxVibes для новых проверок запустить TESTS по классам `com.unciv.testing.characterization.scenario.WorldMovementTest`, `com.unciv.testing.story.StoryMovementTest` и `com.unciv.testing.story.StoryBattleEventsTest`. [Результаты и границы проверки](Plan/STEP_04_WorldCommands.md) · [Исследование](Research/RESEARCH.md).

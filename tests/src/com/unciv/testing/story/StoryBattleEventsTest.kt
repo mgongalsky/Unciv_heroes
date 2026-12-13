@@ -153,4 +153,45 @@ class StoryBattleEventsTest {
             assertEquals(1, city.garrisonInfo.getTroopAt(0)!!.currentAmount)
         }
     }
+
+    /** Сохранение между отменой и обработкой решения сохраняет запрет атаки и владельца ожидания. */
+    @Test
+    fun cancelledAttackSurvivesReloadBeforeResume() {
+        CityTestFixture().use { fixture ->
+            val (hero, city) = prepare(fixture)
+            val game = fixture.game
+            val movement = hero.currentMovement
+            val attacks = hero.attacksThisTurn
+            val health = city.garrisonInfo.getTroopAt(0)!!.currentHealth
+            Battle.attack(MapUnitCombatant(hero), CityCombatant(city))
+            answer(game, "leave")
+            assertTrue(game.storyAttackCancelled)
+            assertFalse(StoryRuntime.isBlocked(game))
+            val pending = requireNotNull(game.storyPendingAttack).copy()
+            val data = com.unciv.logic.UncivFiles.gameInfoToString(game.clone(), true)
+            val loaded = com.unciv.logic.UncivFiles.gameInfoFromString(data)
+            val restored = loaded.currentPlayerCiv.getCivUnits().single { it.id == hero.id }
+            val target = loaded.getCities().single { it.id == city.id }
+            assertEquals(pending, loaded.storyPendingAttack)
+            assertTrue(loaded.storyAttackCancelled)
+            assertTrue(loaded.storyProgress.pending.isEmpty())
+            val foreign =
+                runCatching { StoryBattleEvents.resume(loaded, "Greece") }.exceptionOrNull()
+            assertTrue(foreign is IllegalArgumentException)
+            assertEquals(pending, loaded.storyPendingAttack)
+            assertTrue(loaded.storyAttackCancelled)
+            repeat(2) {
+                StoryBattleEvents.resume(loaded, "Rome")
+                assertNull(loaded.storyPendingAttack)
+                assertFalse(loaded.storyAttackCancelled)
+                assertEquals(attacks, restored.attacksThisTurn)
+                assertEquals(movement, restored.currentMovement, 0f)
+                assertSame(restored, loaded.tileMap[Vector2(3f, 0f)].militaryUnit)
+                assertNull(target.ownerOrNull)
+                assertEquals(health, target.garrisonInfo.getTroopAt(0)!!.currentHealth)
+            }
+            assertEquals(pending, game.storyPendingAttack)
+            assertTrue(game.storyAttackCancelled)
+        }
+    }
 }
