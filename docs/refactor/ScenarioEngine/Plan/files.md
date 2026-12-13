@@ -295,6 +295,60 @@
 - `docs/refactor/ScenarioEngine/Research/RESEARCH.md` — путь запуска, случайность и отчёт.
 - `docs/refactor/ScenarioEngine/CODE_GUIDE.md` — проверки симуляции.
 
+## M6-B. Автоматическая партия и повтор решений
+
+Фактический состав шести коммитов от `d771c5bb4` до `59fb0b535` и документация этапа.
+
+- `core/src/com/unciv/pure/application/scenario/WorldCommands.kt` — проверка команды основания.
+- `core/src/com/unciv/logic/WorldCommandAdapter.kt` — связь команды с текущим основателем и клеткой.
+- `core/src/com/unciv/logic/city/CityFounding.kt` — общие условия доступности и игровые эффекты.
+- `core/src/com/unciv/ui/worldscreen/unit/UnitActions.kt` — обучение, подтверждение и обновление экрана.
+- `core/src/com/unciv/logic/automation/unit/SpecificUnitAutomation.kt` — основание без графического ввода.
+- `core/src/com/unciv/logic/automation/civilization/NextTurnAutomation.kt` — решение о первой столице.
+- `tests/src/com/unciv/testing/characterization/scenario/SimulationFlowTest.kt` — развитие обеих сторон на сгенерированной карте.
+- `tests/src/com/unciv/testing/pure/application/scenario/WorldCommandsTest.kt` — повтор и отклонение устаревшего действия.
+- `docs/refactor/ScenarioEngine/Plan/PLAN.md` — порядок переноса.
+- `docs/refactor/ScenarioEngine/Plan/STEPS.md` — коммит M6-A и состояние M6-B.
+- `docs/refactor/ScenarioEngine/Plan/STEP_06_Simulation.md` — условия проверки и результаты.
+- `docs/refactor/ScenarioEngine/Plan/files.md` — перечень изменений.
+- `docs/refactor/ScenarioEngine/Research/RESEARCH.md` — правила основания и источники решений.
+- `docs/refactor/ScenarioEngine/CODE_GUIDE.md` — запуск и воспроизведение партии.
+
+- `core/src/com/unciv/logic/GameInfo.kt` — Состояние генератора решений, бюджет и журнал текущего прогона.
+- `core/src/com/unciv/logic/GameStarter.kt` — Воспроизводимый выбор стартовых позиций.
+- `core/src/com/unciv/logic/automation/Automation.kt` — Выбор действий с генератором партии.
+- `core/src/com/unciv/logic/automation/civilization/ReligionAutomation.kt` — Покупки за веру через общую операцию.
+- `core/src/com/unciv/logic/automation/unit/UnitAutomation.kt` — Воспроизводимые решения юнитов.
+- `core/src/com/unciv/logic/battle/WorldBattleSession.kt` — Регистрация исхода и потерь тактического столкновения.
+- `core/src/com/unciv/logic/city/CityConstructions.kt` — Проверка цены, запаса, очереди и клетки до покупки.
+- `core/src/com/unciv/logic/city/CityInfo.kt` — Воспроизводимые решения города.
+- `core/src/com/unciv/logic/civilization/CivilizationInfo.kt` — Изоляция автоматической партии от открытого интерфейса.
+- `core/src/com/unciv/logic/civilization/PolicyManager.kt` — Стабильный порядок вариантов политик.
+- `core/src/com/unciv/logic/map/TileMap.kt` — Стабильная обработка континентов.
+- `core/src/com/unciv/logic/map/mapgenerator/MapGenerator.kt` — Передача генератора карты.
+- `core/src/com/unciv/logic/map/mapgenerator/MapRegions.kt` — Региональное распределение по seed и порядок обхода клеток.
+- `core/src/com/unciv/logic/map/mapgenerator/TerrainGenerationAdapter.kt` — Стабильное применение правил растительности.
+- `core/src/com/unciv/logic/map/mapgenerator/TerrainRuleSnapshotAdapter.kt` — Порядок правил генерации растительности.
+- `core/src/com/unciv/logic/trade/TradeLogic.kt` — Дипломатические операции в контексте исполняемой партии.
+- `core/src/com/unciv/models/simulation/Simulation.kt` — Последовательная серия, длительность, победы и причины остановки.
+- `core/src/com/unciv/models/simulation/SimulationRunner.kt` — Запуск партии и проверка повтора журнала.
+- `core/src/com/unciv/models/simulation/SimulationSetup.kt` — Параметры сгенерированной карты для двух ИИ.
+- `core/src/com/unciv/models/simulation/SimulationStep.kt` — Результат отдельной партии и её журнал.
+- `core/src/com/unciv/pure/application/scenario/SimulationBattle.kt` — Значения исхода столкновения и потерь.
+- `core/src/com/unciv/pure/application/scenario/SimulationBudget.kt` — Ограничения команд и последовательных отказов.
+- `core/src/com/unciv/pure/application/scenario/SimulationJournal.kt` — Запись решений, попыток покупки, событий и результата.
+- `core/src/com/unciv/pure/application/scenario/TurnSession.kt` — Контроль остановок на границах фаз.
+- `core/src/com/unciv/pure/domain/scenario/ScenarioRandom.kt` — Воспроизводимый генератор с сохраняемой позицией.
+- `core/src/com/unciv/ui/cityscreen/CityConstructionsTable.kt` — Фиксация цены, позиции очереди и клетки до подтверждения.
+- `desktop/src/com/unciv/app/desktop/ConsoleLauncher.kt` — Параметры безграфической серии.
+- `tests/src/com/unciv/testing/city/CityFoundingActionTest.kt` — Повтор команды основания и порядок уведомлений.
+- `tests/src/com/unciv/testing/city/CityPurchaseTest.kt` — Цена, отказ и повтор покупки в настоящем городе.
+- `tests/src/com/unciv/testing/mapgeneration/TerrainGenerationCharacterizationTest.kt` — Повторяемость растительности на сгенерированной карте.
+- `tests/src/com/unciv/testing/pure/application/scenario/SimulationJournalTest.kt` — Сравнение журналов и отклонённые покупки.
+- `tests/src/com/unciv/testing/pure/domain/scenario/ScenarioRandomTest.kt` — Повтор последовательности и восстановление позиции.
+
+Предварительно для завершения M6-B дополнительно проверить `core/src/com/unciv/logic/automation/city/ConstructionAutomation.kt` и общий обработчик решений о производстве.
+
 ## Предварительные области следующих фаз
 
 - M3–M4. В `core/src/com/unciv/` проверить `logic/GameStarter.kt`, `logic/GameInfo.kt`, `logic/civilization/CivilizationInfo.kt`, `di/GameModule.kt` и `logic/story/StoryRuntime.kt`. Подготовить компоненты сценария и их тесты после исследования каждого контракта.
