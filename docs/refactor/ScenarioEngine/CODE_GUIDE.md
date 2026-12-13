@@ -58,3 +58,9 @@
 `logic/battle/Battle.kt` открывает `ui/battlescreen/BattleScreen.kt` через `fromCombatants`. Экран использует `attacker.getCivInfo().gameInfo.ruleSet` для генератора поля и стоимости отрядов. У нейтрального города владелец может отсутствовать. Его поле создаёт `NeutralCityBattleSession` по правилам города. `forArena` и `forTesting` используют `ArenaBattleSetup.ruleset()`.
 
 В MaxVibes запустите отдельно `com.unciv.testing.WorldBattleScreenTest` для боя из партии и `com.unciv.testing.BattleScreenThreadingTest` для автономного боя. Обе проверки требуют Desktop с графическим контекстом. [Повторная приёмка M2-B](Plan/STEP_02_Startup.md) охватывает кнопку атаки и возврат на карту.
+
+### Чтение ранних армий карт
+
+`logic/MapSaver.kt` передаёт JSON карты и превью в `logic/MapFormatMigration.kt`. Для версии 0, в том числе без номера, `migrateLegacyArmies` переносит массив `troops` в `army.slots` до создания `MapUnit`. Порядок и пустые позиции сохраняются. Уже заданная армия имеет приоритет. Характеристики коротких записей восстанавливает `ArmyInfo.restoreSlots` при привязке к правилам редактора или партии. Номер формата остаётся 5.
+
+В MaxVibes запустить `com.unciv.testing.city.HistoricalCampaignMapTest` и `com.unciv.testing.city.ScenarioCityMapFormatTest`. Для `com.unciv.integration.maps.MapCompatibilityTests` нужны местные карты `Campaign01` и `ArmyTest` в каталоге `maps`. [Проверка кампании](Plan/STEP_02_Startup.md).

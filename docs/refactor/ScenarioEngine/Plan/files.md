@@ -119,6 +119,16 @@
 - `docs/refactor/ScenarioEngine/Research/RESEARCH.md` — путь сбоя и границы воспроизведения.
 - `docs/refactor/ScenarioEngine/CODE_GUIDE.md` — источники правил и запуск проверок.
 
+## M2-B. Совместимость ранних карт кампании
+
+- `core/src/com/unciv/logic/MapFormatMigration.kt` — перенос записей войск при чтении карт версии 0.
+- `tests/src/com/unciv/testing/city/HistoricalCampaignMapTest.kt` — новый набор проверок ранней армии, пустых позиций и приоритета записанных слотов.
+- `docs/refactor/ScenarioEngine/Plan/STEPS.md` — подтверждение боя и статус проверки карт.
+- `docs/refactor/ScenarioEngine/Plan/STEP_02_Startup.md` — результаты и ручная проверка.
+- `docs/refactor/ScenarioEngine/Plan/files.md` — состав исправления.
+- `docs/refactor/ScenarioEngine/Research/RESEARCH.md` — различия исторических форматов.
+- `docs/refactor/ScenarioEngine/CODE_GUIDE.md` — путь миграции и запуск тестов.
+
 ## Предварительные области следующих фаз
 
 - M3–M4. В `core/src/com/unciv/` проверить `logic/GameStarter.kt`, `logic/GameInfo.kt`, `logic/civilization/CivilizationInfo.kt`, `di/GameModule.kt` и `logic/story/StoryRuntime.kt`. Подготовить компоненты сценария и их тесты после исследования каждого контракта.
