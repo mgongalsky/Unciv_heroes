@@ -26,8 +26,6 @@ class ScenarioGameStarterTest {
         Gdx.input = MockInput()
         val previousMonsterGame = CivilizationInfo.monsterGameInfo
         CivilizationInfo.monsterGameInfo = GameInfo()
-        val setupField = GameStarter::class.java.getDeclaredField("gameSetupInfo").apply { isAccessible = true }
-        val previousSetup = setupField.get(GameStarter)
         val previousZip = MapSaver.saveZipped
         val file = File.createTempFile("unciv-scenario-start-", ".json")
         try {
@@ -52,7 +50,6 @@ class ScenarioGameStarterTest {
             }
         } finally {
             file.delete()
-            setupField.set(GameStarter, previousSetup)
             MapSaver.saveZipped = previousZip
             CivilizationInfo.monsterGameInfo = previousMonsterGame
             Gdx.input = previousInput
@@ -506,22 +503,45 @@ class ScenarioGameStarterTest {
         }
     }
 
-    /** Без человека выбор первого игрока в setTransients прерывает запуск до сохранения настроек. */
+    /** Партия без человека запускается и восстанавливает ход ИИ, столицу и состав армии без повторной выдачи бонусов. */
     @Test
-    fun aiOnlyStartupFailsBeforeSavingSetup() {
+    fun aiOnlyStartupAndReloadKeepActiveMajorAndArmy() {
         withMap(true) { file, _ ->
             val request = setup(file, true)
             request.gameParameters.players.single().playerType = PlayerType.AI
-            var saves = 0
-            try {
-                GameStarter.startNewGame(request) { saves++ }
-                fail("Ожидался отказ при выборе первого игрока")
-            } catch (failure: NoSuchElementException) {
-                assertTrue(failure.stackTrace.any {
-                    it.className == GameInfo::class.java.name && it.methodName == "setTransients"
-                })
-            }
-            assertEquals(0, saves)
+            val saved = mutableListOf<GameSetupInfo>()
+            val game = GameStarter.startNewGame(request) { saved.add(it) }
+            assertEquals(1, saved.size)
+            assertEquals(PlayerType.AI, saved.single().gameParameters.players.single().playerType)
+            val owner = game.civilizations.single()
+            assertSame(owner, game.currentPlayerCiv)
+            assertEquals("Rome", game.currentPlayer)
+            assertEquals(PlayerType.AI, owner.playerType)
+            assertEquals("Rome", game.scenarioVictoryParticipants["first"])
+            assertEquals("home", owner.getCapital()!!.id)
+            val units = owner.getCivUnits().toList()
+            val hero = units.first { it.isMilitary() }
+            hero.army.fillArmy("Spearman", 20)
+            val army = hero.army.getAllTroops()
+                .map { it?.let { troop -> troop.unitName to troop.currentAmount } }
+            assertTrue(army.any { it != null })
+            val data = com.unciv.logic.UncivFiles.gameInfoToString(game.clone(), true)
+            val loaded = com.unciv.logic.UncivFiles.gameInfoFromString(data)
+            val restored = loaded.civilizations.single()
+            assertSame(restored, loaded.currentPlayerCiv)
+            assertEquals("Rome", loaded.currentPlayer)
+            assertEquals(PlayerType.AI, restored.playerType)
+            assertEquals("home", restored.getCapital()!!.id)
+            assertEquals(units.size, restored.getCivUnits().count())
+            val restoredHero = restored.getCivUnits().single { it.id == hero.id }
+            assertSame(restored, restoredHero.army.ownerOrNull)
+            assertSame(restoredHero, restoredHero.army.hero)
+            assertEquals(
+                army,
+                restoredHero.army.getAllTroops()
+                    .map { it?.let { troop -> troop.unitName to troop.currentAmount } })
+            assertEquals(owner.gold, restored.gold)
+            assertEquals(1, saved.size)
         }
     }
 
@@ -551,43 +571,38 @@ class ScenarioGameStarterTest {
         }
     }
 
-    /** Повторное использование настроек связывает партии. Копирование настроек отделяет список, но сохраняет объекты игроков. */
+    /** Оба конструктора настроек сохраняют назначение слота и отделяют игрока от запроса и запущенной партии. */
     @Test
-    fun reusedSetupSharesParametersAndCopiedSetupSharesPlayers() {
+    fun copiedSetupKeepsIndependentPlayersAndSlots() {
         withMap(true) { file, _ ->
             val request = setup(file, true)
-            val saved = mutableListOf<GameSetupInfo>()
-            val first = GameStarter.startNewGame(request) { saved.add(it) }
-            val second = GameStarter.startNewGame(request) { saved.add(it) }
-            assertEquals(2, saved.size)
-            assertTrue(saved.all { it === request })
-            assertSame(request.gameParameters, first.gameParameters)
-            second.gameParameters.noBarbarians = false
-            assertFalse(first.gameParameters.noBarbarians)
+            val first = GameStarter.startNewGame(request) { }
             for (copy in listOf(GameSetupInfo(request), GameSetupInfo(first))) {
                 assertNotSame(request.gameParameters, copy.gameParameters)
                 assertNotSame(request.gameParameters.players, copy.gameParameters.players)
-                assertSame(
-                    request.gameParameters.players.single(),
-                    copy.gameParameters.players.single()
-                )
+                val player = copy.gameParameters.players.single()
+                assertNotSame(request.gameParameters.players.single(), player)
+                assertNotSame(first.gameParameters.players.single(), player)
+                assertEquals("first", player.scenarioSlotId)
+                assertEquals(PlayerType.Human, player.playerType)
+                player.playerType = PlayerType.AI
+                player.scenarioSlotId = "second"
+                assertEquals(PlayerType.Human, request.gameParameters.players.single().playerType)
+                assertEquals("first", first.gameParameters.players.single().scenarioSlotId)
+                assertEquals(PlayerType.Human, first.currentPlayerCiv.playerType)
             }
-            GameSetupInfo(first).gameParameters.players.single().playerType = PlayerType.AI
-            assertEquals(PlayerType.AI, second.gameParameters.players.single().playerType)
-            assertEquals(PlayerType.Human, first.currentPlayerCiv.playerType)
-            assertEquals(PlayerType.Human, second.currentPlayerCiv.playerType)
         }
     }
 
-    /** Два мира из одного файла разделяют счётчики и регистрацию Koin, но имеют собственные армии, казну и описания карты. */
+    /** Два запуска выдают номера независимо и сохраняют регистрацию правил приложения. */
     @Test
-    fun separateStartsKeepLocalStateButShareCountersAndKoin() {
-        withMap(true) { file, _ ->
+    fun separateStartsKeepIndependentCountersAndApplicationRules() {
+        withMap(true) { file, fixture ->
             fun activeRules() = org.koin.core.context.GlobalContext.get()
                 .get<com.unciv.models.ruleset.Ruleset>()
-
+            assertSame(fixture.ruleset, activeRules())
             val first = GameStarter.startNewGame(setup(file, true)) { }
-            assertSame(first.ruleSet, activeRules())
+            assertSame(fixture.ruleset, activeRules())
             val firstUnit = first.currentPlayerCiv.getCivUnits().first { it.isMilitary() }
             val firstArmy = first.cityRegistry.byId(CityId("neutral"))!!.garrisonInfo
             val firstTroop = requireNotNull(firstArmy.getTroopAt(0))
@@ -597,12 +612,24 @@ class ScenarioGameStarterTest {
             val secondTroop = requireNotNull(secondArmy.getTroopAt(0))
             assertNotEquals(first.gameId, second.gameId)
             assertNotSame(first.ruleSet, second.ruleSet)
-            assertSame(second.ruleSet, activeRules())
-            assertTrue(secondUnit.id > firstUnit.id)
-            assertTrue(secondTroop.id > firstTroop.id)
+            assertSame(fixture.ruleset, activeRules())
+            assertNotSame(first.sessionIds, second.sessionIds)
+            assertTrue(firstUnit.id > 0)
+            assertTrue(firstTroop.id > 0)
+            assertEquals(firstUnit.id, secondUnit.id)
+            assertEquals(firstTroop.id, secondTroop.id)
+            assertTrue(
+                firstUnit.army.getAllTroops().filterNotNull().none { it.id == firstTroop.id })
             assertSame(first, firstUnit.currentTile.tileMap.gameInfo)
             assertSame(second, secondUnit.currentTile.tileMap.gameInfo)
             assertNotSame(firstUnit.army, secondUnit.army)
+            val last = second.sessionIds.lastTroop
+            assertEquals(last, first.sessionIds.lastTroop)
+            assertTrue(firstArmy.addUnits("Archer", 2))
+            assertEquals(last + 1, requireNotNull(firstArmy.getTroopAt(1)).id)
+            assertEquals(last + 1, first.sessionIds.lastTroop)
+            assertEquals(last, second.sessionIds.lastTroop)
+            assertNull(secondArmy.getTroopAt(1))
             val gold = second.currentPlayerCiv.gold
             first.currentPlayerCiv.addGold(17)
             firstArmy.setTroopAt(0, null)
@@ -613,6 +640,98 @@ class ScenarioGameStarterTest {
             assertEquals(5, secondArmy.getTroopAt(0)!!.currentAmount)
             assertEquals("Home", second.tileMap.scenarioCities.first().name)
             assertEquals("Home", MapSaver.loadMap(FileHandle(file)).scenarioCities.first().name)
+        }
+    }
+
+    /** Повторные старты, исходный запрос и оба снимка настроек изменяются независимо друг от друга. */
+    @Test
+    fun reusedSetupCreatesIndependentWorldsAndSavedSettings() {
+        withMap(true) { file, _ ->
+            val request = setup(file, true)
+            request.gameParameters.mods.add("Missing test mod M2")
+            val saved = mutableListOf<GameSetupInfo>()
+            val first = GameStarter.startNewGame(request) { saved.add(it) }
+            val second = GameStarter.startNewGame(request) { saved.add(it) }
+            assertEquals(2, saved.size)
+            assertNotSame(saved.first(), saved.last())
+            assertTrue(saved.all { it !== request && it.mapFile == request.mapFile })
+            assertTrue("Missing test mod M2" in request.gameParameters.mods)
+            assertTrue(saved.all { "Missing test mod M2" !in it.gameParameters.mods })
+            assertNotSame(request.gameParameters, first.gameParameters)
+            assertNotSame(first.gameParameters, second.gameParameters)
+            assertNotSame(
+                first.gameParameters.players.single(),
+                second.gameParameters.players.single()
+            )
+            second.gameParameters.noBarbarians = false
+            second.gameParameters.players.single().scenarioSlotId = "second"
+            saved.first().gameParameters.players.single().playerType = PlayerType.AI
+            saved.first().mapParameters.name = "Changed saved map"
+            assertTrue(first.gameParameters.noBarbarians)
+            assertTrue(request.gameParameters.noBarbarians)
+            assertTrue(saved.all { it.gameParameters.noBarbarians })
+            assertEquals("first", first.gameParameters.players.single().scenarioSlotId)
+            assertEquals("first", request.gameParameters.players.single().scenarioSlotId)
+            assertTrue(saved.all { it.gameParameters.players.single().scenarioSlotId == "first" })
+            assertEquals(PlayerType.Human, first.gameParameters.players.single().playerType)
+            assertEquals(PlayerType.Human, saved.last().gameParameters.players.single().playerType)
+            assertEquals(PlayerType.Human, request.gameParameters.players.single().playerType)
+            assertEquals("Test map", request.mapParameters.name)
+            assertEquals("Test map", saved.last().mapParameters.name)
+        }
+    }
+
+    /** Ошибка назначения слота не публикует настройки и не мешает повторному запуску исправленного запроса. */
+    @Test
+    fun invalidSlotDoesNotSaveOrMutateRequestBeforeRetry() {
+        withMap(true) { file, _ ->
+            val request = setup(file, true)
+            val player = request.gameParameters.players.single()
+            player.scenarioSlotId = "unknown"
+            request.gameParameters.mods.add("Missing test mod M2")
+            var saves = 0
+            try {
+                GameStarter.startNewGame(request) { saves++ }
+                fail("Неизвестный слот должен прервать запуск")
+            } catch (failure: IllegalArgumentException) {
+                assertTrue(failure.message.orEmpty().contains("Unknown scenario player slot"))
+            }
+            assertEquals(0, saves)
+            assertEquals("unknown", player.scenarioSlotId)
+            assertTrue("Missing test mod M2" in request.gameParameters.mods)
+            player.scenarioSlotId = "first"
+            val game = GameStarter.startNewGame(request) { saves++ }
+            assertEquals(1, saves)
+            assertEquals("Rome", game.scenarioVictoryParticipants["first"])
+            assertSame(game.currentPlayerCiv, game.cityRegistry.byId(CityId("home"))!!.ownerOrNull)
+        }
+    }
+
+    /** После второго старта каждый гарнизон получает пополнение по собственным правилам, кэш остаётся прежним. */
+    @Test
+    fun repeatedStartsBindUnitDefinitionsToTheirOwnWorld() {
+        withMap(true) { file, fixture ->
+            val cached = fixture.ruleset.units.getValue("Archer")
+            val originalDamage = cached.damage
+            val first = GameStarter.startNewGame(setup(file, true)) { }
+            val firstDefinition = first.ruleSet.units.getValue("Archer")
+            assertNotSame(cached, firstDefinition)
+            firstDefinition.damage = originalDamage + 37
+            val second = GameStarter.startNewGame(setup(file, true)) { }
+            val secondDefinition = second.ruleSet.units.getValue("Archer")
+            assertNotSame(firstDefinition, secondDefinition)
+            assertSame(first.ruleSet, firstDefinition.ruleset)
+            assertSame(second.ruleSet, secondDefinition.ruleset)
+            assertSame(fixture.ruleset, cached.ruleset)
+            assertEquals(originalDamage, cached.damage)
+            assertEquals(originalDamage, secondDefinition.damage)
+            fun recruit(game: GameInfo): Int {
+                val army = requireNotNull(game.cityRegistry.byId(CityId("neutral"))).garrisonInfo
+                assertTrue(army.addUnits("Archer", 2))
+                return requireNotNull(army.getTroopAt(1)).damage
+            }
+            assertEquals(originalDamage + 37, recruit(first))
+            assertEquals(originalDamage, recruit(second))
         }
     }
 }

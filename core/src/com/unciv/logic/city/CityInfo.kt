@@ -104,16 +104,16 @@ open class CityInfo : IsPartOfGameInfoSerialization, Json.Serializable {
     val ownerOrNull: CivilizationInfo?
         get() = if (state.ownership is CityOwnership.Player) civInfo else null
 
-    /**
-     * Привязывает уже нейтральный город к миру без основания, регистрации или создания цивилизации.
-     * Принадлежность должна быть назначена заранее; привязка также снимает владельца у адаптера гарнизона.
-     */
+    /** Привязывает нейтральный город и его гарнизон к миру без создания фиктивной цивилизации. */
     fun bindNeutralWorld(game: GameInfo) {
         require(state.ownership == CityOwnership.Neutral) { "City $id is not neutral" }
         check(worldAdapter == null || worldAdapter === game) { "City $id belongs to another world" }
         worldAdapter = game
         ownerAdapter = null
-        garrisonAdapter?.setTransients(null, null)
+        garrisonAdapter?.let {
+            it.setTransients(null, null)
+            it.neutralWorld = game
+        }
     }
 
     /**
@@ -223,10 +223,7 @@ open class CityInfo : IsPartOfGameInfoSerialization, Json.Serializable {
     @Transient
     private var garrisonAdapter: ArmyInfo? = null
 
-    /**
-     * Адаптер старых игровых сервисов над той же Army, которая хранится в CityState.
-     * При замене Army адаптер пересоздаётся вокруг нового объекта, без копирования войск в параллельное хранилище.
-     */
+    /** Адаптер использует единственную армию CityState. Нейтральный гарнизон получает правила и номера через мир города. */
     var garrisonInfo: ArmyInfo
         get() {
             val army = state.garrison
@@ -235,12 +232,14 @@ open class CityInfo : IsPartOfGameInfoSerialization, Json.Serializable {
             if (current != null && current.army === army) return current
             return ArmyInfo(ownerOrNull, army.maxSlots, army).also {
                 it.hero = current?.hero
+                it.neutralWorld = worldAdapter
                 garrisonAdapter = it
             }
         }
         set(value) {
             state.garrison = value.army
             garrisonAdapter = value
+            value.neutralWorld = worldAdapter
             ownerAdapter?.let { value.setTransients(civInfo, null) }
         }
 

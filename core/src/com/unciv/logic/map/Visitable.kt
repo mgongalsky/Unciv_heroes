@@ -59,17 +59,11 @@ class Visitable() :
         }
     }
 
-    fun clone(): Visitable {
-        // Carefull here, there can be infinite loop TileInfo <-> Visitable
-        val toReturn = Visitable()
-        toReturn.visitedHeroesIDs = visitedHeroesIDs
-        toReturn.visitedCivsIDs = visitedCivsIDs
-        //visitedHeroesIDs.forEach {it -> toReturn.visitedHeroesIDs.add(it)}
-        //toReturn.visitedHeroesIDs = HashSet<Int>(visitedHeroesIDs)
-        //toReturn.visitedCivsIDs = HashSet<Int>(visitedCivsIDs)
-        toReturn.turnsToRefresh = turnsToRefresh
-        //toReturn.improvement = improvement
-        return toReturn
+    /** История принадлежит копии. Связь с новой клеткой и тип улучшения восстановит TileInfo.setTerrainTransients. */
+    fun clone(): Visitable = Visitable().also {
+        it.visitedHeroesIDs = visitedHeroesIDs.toMutableSet()
+        it.visitedCivsIDs = visitedCivsIDs.toMutableSet()
+        it.turnsToRefresh = turnsToRefresh
     }
 
     // TODO: Here we need to change hand-written messages into JSON-fields

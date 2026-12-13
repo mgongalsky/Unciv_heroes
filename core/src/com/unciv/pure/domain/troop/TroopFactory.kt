@@ -6,11 +6,19 @@ object TroopFactory {
     // Seam for testing
     fun resetIdCounter() { nextId = 1 }
 
+    /** В партии фиксируем номер после успешного создания отряда. Для автономных вызовов сохраняем прежнюю последовательность. */
     fun create(
         unitName: String,
         amount: Int,
-        source: ITroopDefinitionSource
-    ): Troop = createWithId(nextId++, unitName, amount, source)
+        source: ITroopDefinitionSource,
+        ids: com.unciv.pure.domain.scenario.SessionIds? = null
+    ): Troop {
+        if (ids == null) return createWithId(nextId++, unitName, amount, source)
+        val id = ids.copy().nextTroop()
+        val troop = createWithId(id, unitName, amount, source)
+        ids.reserveTroop(id)
+        return troop
+    }
 
     fun createWithId(
         id: Int,

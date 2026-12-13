@@ -34,15 +34,10 @@ import com.unciv.models.ruleset.Ruleset
 import com.unciv.models.ruleset.RulesetCache
 import com.unciv.models.ruleset.Speed
 import com.unciv.models.ruleset.unique.UniqueType
-import com.unciv.pure.domain.supply.NoSupplyMechanic
-import com.unciv.pure.domain.supply.RealSupplyMechanic
-import com.unciv.pure.domain.supply.SupplyMechanic
 import com.unciv.ui.audio.MusicMood
 import com.unciv.ui.audio.MusicTrackChooserFlags
 import com.unciv.utils.debug
 import java.util.*
-import org.koin.core.context.loadKoinModules
-import org.koin.dsl.module
 
 
 /**
@@ -105,6 +100,9 @@ class GameInfo : IsPartOfGameInfoSerialization, HasGameInfoSerializationVersion,
     var currentPlayer = ""
     var currentTurnStartTime = 0L
     var gameId = UUID.randomUUID().toString() // random string
+
+    /** Последние выданные номера этой партии сохраняются даже после удаления юнита или отряда. */
+    var sessionIds = com.unciv.pure.domain.scenario.SessionIds()
 
     // Maps a civ to the civ they voted for
     var diplomaticVictoryVotesCast = HashMap<String, String>()
@@ -235,9 +233,10 @@ class GameInfo : IsPartOfGameInfoSerialization, HasGameInfoSerializationVersion,
         }
     }
 
-    /** Копирует мир, результат партии и сюжетный прогресс; gameParameters сохраняет прежний контракт общей ссылки. */
+    /** Снимок сохраняет личность партии и продолжает собственные последовательности номеров. */
     fun clone(): GameInfo {
         val toReturn = GameInfo()
+        toReturn.sessionIds = sessionIds.copy()
         toReturn.tileMap = tileMap.clone()
         toReturn.civilizations.addAll(civilizations.map { it.clone() })
         // Города игроков скопированы с цивилизациями, нейтральные восстанавливаем отдельно.
@@ -252,7 +251,7 @@ class GameInfo : IsPartOfGameInfoSerialization, HasGameInfoSerializationVersion,
         toReturn.currentTurnStartTime = currentTurnStartTime
         toReturn.turns = turns
         toReturn.difficulty = difficulty
-        toReturn.gameParameters = gameParameters
+        toReturn.gameParameters = gameParameters.clone()
         toReturn.gameId = gameId
         toReturn.diplomaticVictoryVotesCast.putAll(diplomaticVictoryVotesCast)
         toReturn.oneMoreTurnMode = oneMoreTurnMode
@@ -581,55 +580,55 @@ class GameInfo : IsPartOfGameInfoSerialization, HasGameInfoSerializationVersion,
         return true
     }
 
-    fun loadRulesetForMap(){
+    /** Загружает правила этой партии и восстанавливает ссылки без замены зависимостей приложения. */
+    fun loadRulesetForMap() {
         tileMap.gameInfo = this
-
-        // [TEMPORARY] Convert old saves to newer ones by moving base rulesets from the mod list to the base ruleset field
-        val baseRulesetInMods = gameParameters.mods.firstOrNull { RulesetCache[it]?.modOptions?.isBaseRuleset == true }
+        val baseRulesetInMods =
+                gameParameters.mods.firstOrNull { RulesetCache[it]?.modOptions?.isBaseRuleset == true }
         if (baseRulesetInMods != null) {
             gameParameters.baseRuleset = baseRulesetInMods
-            gameParameters.mods = LinkedHashSet(gameParameters.mods.filter { it != baseRulesetInMods })
+            gameParameters.mods =
+                    LinkedHashSet(gameParameters.mods.filter { it != baseRulesetInMods })
         }
         barbarians.migrateBarbarianCamps()
-
         ruleSet = RulesetCache.getComplexRuleset(gameParameters)
-
-        loadKoinModules(module {
-            single { ruleSet }
-            single<SupplyMechanic> { RealSupplyMechanic() }
-            //single<SupplyMechanic> { NoSupplyMechanic() }
-        })
-
-        // any mod the saved game lists that is currently not installed causes null pointer
-        // exceptions in this routine unless it contained no new objects or was very simple.
-        // Player's fault, so better complain early:
         val missingMods = (gameParameters.mods + gameParameters.baseRuleset)
             .filterNot { it in ruleSet.mods }
             .joinToString(limit = 120) { it }
-        if (missingMods.isNotEmpty()) {
-            throw MissingModsException(missingMods)
-        }
+        if (missingMods.isNotEmpty()) throw MissingModsException(missingMods)
 
+        // Ruleset.add переносит ссылки из кэша. Привязка к миру не должна менять исходные определения.
+        for (entry in ruleSet.units.entries) entry.setValue(entry.value.copyForRuleset(ruleSet))
         removeMissingModReferences()
-
         convertOldGameSpeed()
-
-        for (baseUnit in ruleSet.units.values)
-            baseUnit.ruleset = ruleSet
-
-
-
-
     }
 
-    /** Проверяет сохранённые города и восстанавливает внешние связи в порядке зависимостей мира, карты и цивилизаций. */
-    fun setTransients() {
-        // Геометрию проверяем до разметки карты; определения — сразу после загрузки выбранных правил.
-        CitySaveValidation.validateTerritory(getCities().toList(), tileMap)
+    /** Сначала резервирует номера всего мира, включая историю посещений, затем восстанавливает старые слоты. */
+    private fun restoreSessionIds() {
+        val armies = mutableListOf<com.unciv.logic.army.ArmyInfo>()
+        for (city in getCities()) if (city.state.garrison != null) armies.add(city.garrisonInfo)
+        val missing = mutableListOf<com.unciv.logic.map.MapUnit>()
+        for (tile in tileMap.values) {
+            tile.visitable?.visitedHeroesIDs?.forEach(sessionIds::reserveUnit)
+            for (unit in tile.getUnits()) {
+                if (unit.id > 0) sessionIds.reserveUnit(unit.id) else missing.add(unit)
+                armies.add(unit.army)
+            }
+        }
+        for (army in armies) for (troop in army.getAllTroops()) {
+            if (troop != null) sessionIds.reserveTroop(troop.id)
+        }
+        for (unit in missing) unit.id = sessionIds.nextUnit()
+        val source = com.unciv.pure.domain.troop.RulesetTroopDefinitionSource(ruleSet)
+        for (army in armies) army.restoreSlots(source, sessionIds)
+    }
 
-        // Загружаем правила тем же путём, который доступен редактору без полной инициализации партии.
+    /** Проверяет сохранённые города и восстанавливает связи мира до расчёта видимости и ресурсов. */
+    fun setTransients() {
+        CitySaveValidation.validateTerritory(getCities().toList(), tileMap)
         loadRulesetForMap()
         CitySaveValidation.validateDefinitions(getCities().toList(), ruleSet)
+        restoreSessionIds()
 
         // Юнитам при восстановлении карты уже нужны нации владельцев и дипломатические свойства.
         for (civInfo in civilizations) civInfo.gameInfo = this
@@ -640,21 +639,21 @@ class GameInfo : IsPartOfGameInfoSerialization, HasGameInfoSerializationVersion,
                 diplomacyManager.updateHasOpenBorders()
             }
         }
-
         tileMap.setTransients(ruleSet)
-
-        if (currentPlayer == "") currentPlayer =
-                civilizations.first { it.isPlayerCivilization() }.civName
+        // Нации уже восстановлены, поэтому можно отделить крупный ИИ от служебных цивилизаций.
+        currentPlayer = com.unciv.pure.application.scenario.SessionParticipants.activePlayer(
+            civilizations.map {
+                com.unciv.pure.application.scenario.SessionParticipant(
+                    it.civName, it.isPlayerCivilization(), it.isMajorCiv()
+                )
+            }, currentPlayer
+        )
         currentPlayerCiv = getCivilization(currentPlayer)
-
         difficultyObject = ruleSet.difficulties[difficulty]!!
-
         speed = ruleSet.speeds[gameParameters.speed]!!
-
         for (religion in religions.values) religion.setTransients(this)
 
-
-        // Нейтральные города восстанавливаются явно: ни одна цивилизация не обойдёт их в своём setTransients.
+        // Нейтральные города не входят в списки цивилизаций.
         for (city in getCities().filter { it.state.ownership == CityOwnership.Neutral })
             city.setTransients()
         for (civInfo in civilizations) civInfo.setTransients()
@@ -662,52 +661,35 @@ class GameInfo : IsPartOfGameInfoSerialization, HasGameInfoSerializationVersion,
             civInfo.thingsToFocusOnForVictory =
                     civInfo.getPreferredVictoryTypeObject()?.getThingsToFocus(civInfo) ?: setOf()
         }
-        // Принадлежность городских клеток уже восстановлена; теперь можно пересчитать дороги вне владений игроков.
         tileMap.setNeutralTransients()
-
         convertFortify()
-
         for (civInfo in sequence {
-            // Ресурсы городов-государств влияют на счастье крупных цивилизаций, поэтому обновляются первыми.
+            // Ресурсы городов-государств влияют на счастье крупных цивилизаций.
             yieldAll(civilizations.filter { it.isCityState() })
             yieldAll(civilizations.filter { !it.isCityState() })
         }) {
-            for (unit in civInfo.getCivUnits())
-                unit.updateVisibleTiles(false) // Все юниты уже назначены владельцам и получили игровые связи.
-            civInfo.updateSightAndResources() // Один общий пересчёт вместо повторения для каждого юнита.
-
-            // Торговые связи зависят от городов всех владельцев; их можно считать только после общего восстановления.
+            for (unit in civInfo.getCivUnits()) unit.updateVisibleTiles(false)
+            civInfo.updateSightAndResources()
             civInfo.initialSetCitiesConnectedToCapitalTransients()
-
             for (cityInfo in civInfo.cities) cityInfo.cityStats.updateCityHappiness(
                 cityInfo.cityConstructions.getStats()
             )
-
             for (cityInfo in civInfo.cities) {
-                // Если очередь пуста, возвращаем обычный выбор производства для города игрока.
-                // Неизвестные определения теперь отклоняются выше, без удаления сохранённого прогресса.
                 if (cityInfo.cityConstructions.constructionQueue.isEmpty())
                     cityInfo.cityConstructions.chooseNextConstruction()
-
-                // Устаревший запрос ресурса можно сбросить, если такого ресурса больше нет в правилах.
                 if (!ruleSet.tileResources.containsKey(cityInfo.demandedResource))
                     cityInfo.demandedResource = ""
-
                 cityInfo.cityStats.update()
             }
-
             if (civInfo.hasEverOwnedOriginalCapital == null) {
                 civInfo.hasEverOwnedOriginalCapital = civInfo.cities.any { it.isOriginalCapital }
             }
         }
-
         spaceResources.clear()
         spaceResources.addAll(ruleSet.buildings.values.filter { it.hasUnique(UniqueType.SpaceshipPart) }
             .flatMap { it.getResourceRequirements().keys })
         spaceResources.addAll(ruleSet.victories.values.flatMap { it.requiredSpaceshipParts })
-
         barbarians.setTransients(this)
-
         guaranteeUnitPromotions()
     }
 

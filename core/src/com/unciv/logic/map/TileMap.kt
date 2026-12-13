@@ -153,20 +153,19 @@ class TileMap : IsPartOfGameInfoSerialization, IBattleField {
     //endregion
     //region Operators and Standards
 
-    /** Копирует сохраняемые данные; изменяемые описания сценария принадлежат только копии. */
+    /** Копирует параметры и описания карты вместе с изменяемыми координатами стартовых меток. */
     fun clone(): TileMap {
         val toReturn = TileMap()
-        toReturn.tileList.addAll(tileList.map { it.clone() })
-        toReturn.mapParameters = mapParameters
-        toReturn.scenarioCities.addAll(scenarioCities.map { it.deepCopy() })
-        toReturn.scenarioPlayerSlots.addAll(scenarioPlayerSlots.map { it.copy() })
-        toReturn.scenarioHeroes.addAll(scenarioHeroes.map { it.copy() })
+        tileList.mapTo(toReturn.tileList) { it.clone() }
+        toReturn.mapParameters = mapParameters.clone()
+        scenarioCities.mapTo(toReturn.scenarioCities) { it.deepCopy() }
+        scenarioPlayerSlots.mapTo(toReturn.scenarioPlayerSlots) { it.copy() }
+        scenarioHeroes.mapTo(toReturn.scenarioHeroes) { it.copy() }
         toReturn.scenarioVictorySettings = scenarioVictorySettings?.deepCopy()
         toReturn.story = story?.deepCopy()
         toReturn.ruleset = ruleset
         toReturn.startingLocations.clear()
-        toReturn.startingLocations.ensureCapacity(startingLocations.size)
-        toReturn.startingLocations.addAll(startingLocations)
+        startingLocations.mapTo(toReturn.startingLocations) { it.copy(position = it.position.cpy()) }
         return toReturn
     }
 

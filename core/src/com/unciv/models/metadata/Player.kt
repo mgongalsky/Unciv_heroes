@@ -10,4 +10,11 @@ class Player(var chosenCiv: String = Constants.random) : IsPartOfGameInfoSeriali
     var playerId = ""
     /** Стабильный ID слота карты, независимый от нации и аккаунта; пустая строка означает отсутствие назначения. */
     var scenarioSlotId = ""
+
+    /** Отделяет настройки игрока, сохраняя назначение слота и сетевую личность. */
+    fun copy() = Player(chosenCiv).also {
+        it.playerType = playerType
+        it.playerId = playerId
+        it.scenarioSlotId = scenarioSlotId
+    }
 }

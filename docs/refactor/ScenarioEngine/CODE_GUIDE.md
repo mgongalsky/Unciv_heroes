@@ -37,16 +37,18 @@
 
 ## Запуск и восстановление мира
 
-1. `logic/GameStarter.kt` принимает `GameSetupInfo`. Для теста используйте перегрузку с `saveSetup`, чтобы не писать настройки. Для файловой карты передайте `mapFile` явно. Простое копирование `GameSetupInfo` не переносит файл и сохраняет ссылки на отдельных игроков.
-2. `GameStarter` готовит правила, загружает или генерирует карту, проверяет сценарий и связывает участников. `logic/GameInfo.kt` восстанавливает связи в `setTransients`. При отсутствии текущего игрока требуется хотя бы один человек. Затем создаются города и герои, выдаются бонусы и запускается вступление.
-3. `GameInfo.clone().apply { setTransients() }` используется для продолжения расчёта. У копии есть общие с оригиналом изменяемые данные, включая армию героя. Нельзя считать такую копию безопасной для независимых экспериментов. При чтении через `UncivFiles.gameInfoFromString` связи восстанавливаются из сериализованных данных без повторной выдачи стартовых бонусов.
-4. `di/GameModule.kt`, `CivilizationInfo.initialize` и `GameInfo.loadRulesetForMap` используют глобальные зависимости. В тестах с `CityTestFixture` требуется свободный контекст Koin. Фикстуру закрывайте через `use`.
+1. Обе перегрузки `GameStarter.startNewGame` в `logic/GameStarter.kt` создают `GameSessionFactory` на один запуск. Фабрика копирует `GameSetupInfo` и явно сохраняет `mapFile`. В тестах передавайте обработчик `saveSetup`, чтобы исключить запись настроек пользователя. Он получает отдельный снимок после вступлений.
+2. `pure/application/scenario/SessionParticipants.kt` связывает слоты с выбранными нациями и определяет активного участника. `GameInfo.setTransients()` восстанавливает нации перед выбором. Сохранённый ход имеет приоритет, затем человек, затем крупный ИИ. Загрузка не запускает выдачу стартовых бонусов.
+3. `GameInfo.loadRulesetForMap()` создаёт для мира определения `BaseUnit.copyForRuleset`. При добавлении новых полей определения проверяйте их перенос. Снабжение регистрируется в `di/GameModule.kt`. Привязанные армии читают определения мира владельца или нейтрального города. В редакторе монстр получает правила клетки. Для автономных объектов остаются зависимости приложения.
+4. `pure/domain/scenario/SessionIds.kt` хранит два последних выданных номера. Сопоставляйте числовой ID с конкретной партией. Временный юнит из `BaseUnit.getMapUnit` получает номер при первой регистрации в `MapUnit.assignOwner`. Сюжетные объекты получают номера при применении эффекта. Разделение и пополнение армий используют счётчик мира.
+5. Для продолжения расчёта используйте `GameInfo.clone().apply { setTransients() }`. `GameInfo.restoreSessionIds()` учитывает сохранённые границы, юнитов, историю посещений и все активные армии. `ArmyInfo.restoreSlots()` дополняет старые записи после загрузки правил. `UncivFiles.gameInfoFromString` восстанавливает связи и для обычного, и для сжатого JSON.
 
-### Повторение проверок M2-A
+### Проверки M2-B
 
-В MaxVibes выполнить BUILD и отдельные TESTS для следующих классов. [Результаты и ручной сценарий](Plan/STEP_02_Startup.md) уточняют, какие ожидания изменятся в M2-B.
+В MaxVibes запустите BUILD и отдельные TESTS по полным именам. `CityTestFixture` требует свободного контекста Koin и закрывается через `use`. [Матрица, ограничения и ручная проверка](Plan/STEP_02_Startup.md) включают известный отказ арены.
 
-- `com.unciv.testing.city.ScenarioGameStarterTest` — запуск реальной карты, смешанный состав, отказ без человека и повторные запуски.
-- `com.unciv.testing.characterization.scenario.GameIsolationTest` — мутации копии, связи армий и загрузка обоих форматов.
+- `com.unciv.testing.pure.application.scenario.SessionParticipantsTest`, `com.unciv.testing.pure.domain.scenario.SessionIdsTest`, `com.unciv.testing.pure.application.army.SessionArmyIdsTest` — участники и выдача номеров.
+- `com.unciv.testing.city.ScenarioGameStarterTest` — реальная карта, смешанный состав, старт без человека, повторное использование запроса и раздельные правила.
+- `com.unciv.testing.characterization.scenario.GameIsolationTest` — копирование, оба формата сохранения, история посещений, разделение отрядов и монстр редактора.
+- `com.unciv.testing.city.CityGameMigrationTest`, `com.unciv.testing.city.CityGamePersistenceTest`, `com.unciv.testing.story.StoryWorldEffectsTest` — старые слоты, связи и выдача наград.
 - `com.unciv.testing.pure.CityTestSuite`, `com.unciv.testing.city.ScenarioPlayerBindingsTest`, `com.unciv.testing.victory.ScenarioVictoryStartupTest` — правила, назначения и сценарные победы.
-- `com.unciv.testing.city.CityGamePersistenceTest`, `com.unciv.testing.city.CityGameMigrationTest`, `com.unciv.testing.story.StoryPersistenceTest`, `com.unciv.testing.characterization.scenario.ResourceMovementTest` — сохранения, миграция, сюжет и движение.

@@ -87,10 +87,9 @@ open class CivilizationInfo : IsPartOfGameInfoSerialization, Json.Serializable {
     init {
         initialize()
     }
-    // Seam: Extracted method
-    open fun initialize() {
-        monsterGameInfo.loadRulesetForMap()
-    }
+
+    /** Создание цивилизации не загружает правила. Мир привязывает их при восстановлении партии. */
+    open fun initialize() = Unit
 
 
     @Transient

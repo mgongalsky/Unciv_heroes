@@ -18,7 +18,6 @@ import com.unciv.pure.application.HeroFoodWarningUseCase
 import com.unciv.logic.civilization.HeroAction
 import com.unciv.logic.civilization.LocationAction
 import com.unciv.logic.civilization.NotificationIcon
-import com.unciv.logic.army.TroopInfo
 import com.unciv.models.UnitActionType
 import com.unciv.models.helpers.UnitMovementMemoryType
 import com.unciv.models.ruleset.Nation
@@ -46,14 +45,14 @@ import com.unciv.ui.utils.extensions.toPercent
 import java.text.DecimalFormat
 import kotlin.math.pow
 import org.koin.core.component.KoinComponent
-import org.koin.core.component.inject
+import com.unciv.pure.domain.army.deepCopy
 
 
 /**
  * The immutable properties and mutable game state of an individual unit present on the map
  */
 // That's gonna be a Hero instead of MapUnit
-open class MapUnit(val isMonster: Boolean = false) : IsPartOfGameInfoSerialization,
+open class MapUnit(val isMonster: Boolean = false, @Transient private val deferArmy: Boolean = false) : IsPartOfGameInfoSerialization,
     MovableUnit(), KoinComponent {
     companion object {
 
@@ -70,12 +69,14 @@ open class MapUnit(val isMonster: Boolean = false) : IsPartOfGameInfoSerializati
 
 
         val armyToPopulationFactor = 30
-        // We need to assign unique ID for each MapUnit
-        var currID: Int = 1
+
     }
 
-    @delegate:Transient
-    private val ruleset: Ruleset by inject()
+    /** Для размещённого юнита используются правила его карты, для автономного объекта остаётся источник приложения. */
+    private val ruleset: Ruleset
+        get() = if (isCurrentTileInitialized()) currentTile.ruleset
+        else if (civInfo.gameInfo !== CivilizationInfo.monsterGameInfo) civInfo.gameInfo.ruleSet
+        else getKoin().get()
 
     // TB removed
     @Transient
@@ -131,15 +132,12 @@ open class MapUnit(val isMonster: Boolean = false) : IsPartOfGameInfoSerializati
         private set
 
 
-    /// TODO: Change into list of troops
-    @Transient
-    var exampleTroop: TroopInfo = TroopInfo(10, "Spearman")
-
     // TODO: troops must be changed from list to a finite array with possible empty slots. And army manager must be written.
     //var troops = mutableListOf<TroopInfo>()
 
-    // Seam: extract method
-    open fun createArmy(): ArmyInfo = ArmyInfo(civInfo, "Peasant", 25)
+    /** Для нового игрового юнита состав определится при регистрации в его мире. */
+    open fun createArmy(): ArmyInfo =
+            if (deferArmy) ArmyInfo() else ArmyInfo(civInfo, "Peasant", 25)
     var army: ArmyInfo = createArmy()
 
     var basicFoodCapacity = 15f
@@ -265,10 +263,16 @@ open class MapUnit(val isMonster: Boolean = false) : IsPartOfGameInfoSerializati
     @Transient
     var protectedTiles = mutableListOf<TileInfo>()
 
-    constructor(amount: Int, name: String, tileInfo: TileInfo) : this(amount, name) {
-
+    /** Монстр редактора получает характеристики карты до запуска партии. */
+    constructor(amount: Int, name: String, tileInfo: TileInfo) : this(isMonster = true, deferArmy = true) {
         currentTile = tileInfo
-
+        this.amount = amount
+        this.name = name
+        baseUnit = tileInfo.ruleset.units.getValue(name)
+        com.unciv.pure.application.army.FillArmyUseCase.execute(
+            army, name, amount,
+            com.unciv.pure.domain.troop.RulesetTroopDefinitionSource(tileInfo.ruleset)
+        )
     }
 
     // Secondary constructor
@@ -284,11 +288,8 @@ open class MapUnit(val isMonster: Boolean = false) : IsPartOfGameInfoSerializati
         army.fillArmy(name, amount)
     }
 
-    constructor() : this(isMonster = true) {
-
-        id = currID
-        currID += 1
-    }
+    /** Образец GDX и объект при чтении JSON не должны получать новый номер. */
+    constructor() : this(isMonster = true)
 
     /*  constructor(isMonster: Boolean = false)
       {
@@ -418,14 +419,15 @@ open class MapUnit(val isMonster: Boolean = false) : IsPartOfGameInfoSerializati
     /** Array list of all the tiles that this unit has attacked since the start of its most recent turn. Used in movement arrow overlay. */
     var attacksSinceTurnStart = ArrayList<Vector2>()
 
-    /** Копирует личность и характеристики; прежний контракт общей ссылки на армию сохраняется. */
+    /** Копирует героя или монстра редактора. Защищённые клетки вычисляются при привязке к новой карте. */
     fun clone(): MapUnit {
-        // Сохраняем существующее определение типа копии по владельцу.
-        val toReturn = MapUnit(civInfo.civName == "Barbarians")
+        val toReturn = MapUnit(isMonster, deferArmy = true)
+        toReturn.amount = amount
         toReturn.baseUnit = baseUnit
         toReturn.name = name
         toReturn.civInfo = civInfo
-        toReturn.owner = owner
+        // Редактор может копировать монстра до назначения владельца.
+        if (this::owner.isInitialized) toReturn.owner = owner
         toReturn.originalOwner = originalOwner
         toReturn.instanceName = instanceName
         toReturn.scenarioHeroId = scenarioHeroId
@@ -434,10 +436,9 @@ open class MapUnit(val isMonster: Boolean = false) : IsPartOfGameInfoSerializati
             hero.baseAttackSkill, hero.baseDefenseSkill, hero.baseFoodCapacity,
             hero.currentFood, hero.morale, hero.luck
         )
-        toReturn.protectedTiles = protectedTiles
         toReturn.basicFoodCapacity = basicFoodCapacity
         toReturn.currentFood = currentFood
-        toReturn.army = army
+        toReturn.army = ArmyInfo(maxSlots = army.maxSlots, army = army.army.deepCopy())
         toReturn.id = id
         toReturn.health = health
         toReturn.action = action
@@ -1285,18 +1286,27 @@ open class MapUnit(val isMonster: Boolean = false) : IsPartOfGameInfoSerializati
         civInfo.ruinsManager.selectNextRuinsReward(this)
     }
 
+    /** Выдаёт номер при первой регистрации. При загрузке и смене владельца сохраняет номера и состав войск. */
     fun assignOwner(civInfo: CivilizationInfo, updateCivInfo: Boolean = true) {
-        // Update the owner and civInfo for this MapUnit
+        if (pendingInitialArmy) {
+            val game = civInfo.gameInfo
+            val ids = game.sessionIds.copy()
+            val unitId = ids.nextUnit()
+            if (army.army.isEmpty()) {
+                com.unciv.pure.application.army.FillArmyUseCase.execute(
+                    army, "Peasant", 25,
+                    com.unciv.pure.domain.troop.RulesetTroopDefinitionSource(game.ruleSet), ids
+                )
+            }
+            game.sessionIds.reserveUnit(unitId)
+            game.sessionIds.reserveTroop(ids.lastTroop)
+            id = unitId
+            pendingInitialArmy = false
+        }
         owner = civInfo.civName
         this.civInfo = civInfo
+        army.setTransients(civInfo, this)
         civInfo.addUnit(this, updateCivInfo)
-
-        // TODO: Exclude this! I hate those lateinits. There is no reason for the troop to change civilization!
-        // If the MapUnit has an army, update civInfo for all troops in the army
-        army.getAllTroops().forEach {
-            //troop ->
-            //troop?.civInfo = civInfo // Update civInfo only for non-null troops
-        }
     }
 
 
@@ -1542,4 +1552,8 @@ open class MapUnit(val isMonster: Boolean = false) : IsPartOfGameInfoSerializati
     //endregion
     /** Стабильная ссылка сценария, независимая от имени, владельца и числового ID юнита; пусто у обычных юнитов. */
     var scenarioHeroId: String = ""
+
+    /** Только новый юнит из определения ждёт первой регистрации. Сохранения и копии уже содержат его армию. */
+    @Transient
+    internal var pendingInitialArmy = false
 }

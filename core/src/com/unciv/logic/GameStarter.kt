@@ -17,12 +17,12 @@ import com.unciv.models.ruleset.RulesetCache
 import com.unciv.models.ruleset.unique.UniqueType
 import com.unciv.models.translations.equalsPlaceholderText
 import com.unciv.models.translations.getPlaceholderParameters
+import com.unciv.pure.application.scenario.SessionParticipant
+import com.unciv.pure.application.scenario.SessionParticipants
 import com.unciv.utils.debug
 import java.util.*
 
 object GameStarter {
-    private const val consoleTimings = false
-    private lateinit var gameSetupInfo: GameSetupInfo
 
     /** Обычный запуск сохраняет настройки только после успешного создания мира. */
     fun startNewGame(gameSetupInfo: GameSetupInfo): GameInfo = startNewGame(gameSetupInfo) { setup ->
@@ -33,8 +33,19 @@ object GameStarter {
     }
 
     /** Callback позволяет изолировать запись настроек, сохраняя настоящий запуск игры. */
-    fun startNewGame(gameSetupInfo: GameSetupInfo, saveSetup: (GameSetupInfo) -> Unit): GameInfo {
-        this.gameSetupInfo = gameSetupInfo
+    fun startNewGame(gameSetupInfo: GameSetupInfo, saveSetup: (GameSetupInfo) -> Unit): GameInfo =
+        GameSessionFactory(gameSetupInfo).create(saveSetup)
+}
+
+private const val consoleTimings = false
+
+/** Один экземпляр на запуск. Нормализация параметров и выбор стартовых мест работают с одним снимком. */
+private class GameSessionFactory(request: GameSetupInfo) {
+    // Ссылка на файл нужна при запуске карты, но не входит в сериализованные настройки.
+    private val gameSetupInfo = GameSetupInfo(request).also { it.mapFile = request.mapFile }
+
+    /** Публикует настройки только после создания участников, стартовых армий и вступлений. */
+    fun create(saveSetup: (GameSetupInfo) -> Unit): GameInfo {
         if (consoleTimings)
             debug("\nGameStarter run with parameters %s, map %s", gameSetupInfo.gameParameters, gameSetupInfo.mapParameters)
         val gameInfo = GameInfo()
@@ -118,7 +129,7 @@ object GameStarter {
         for (tile in tileMap.values)
             for (unit in tile.getUnits()) unit.currentMovement = unit.getMaxMovement().toFloat()
         addPlayerIntros(gameInfo)
-        saveSetup(gameSetupInfo)
+        saveSetup(GameSetupInfo(gameSetupInfo).also { it.mapFile = gameSetupInfo.mapFile })
         return gameInfo
     }
 
@@ -185,11 +196,7 @@ object GameStarter {
         existingMap: Boolean,
         scenarioParticipants: MutableMap<String, CivilizationInfo>? = null
     ) {
-        if (existingMap && gameInfo.tileMap.scenarioPlayerSlots.isNotEmpty()) {
-            com.unciv.pure.application.scenario.ScenarioPlayerBindings.resolve(
-                gameInfo.tileMap.scenarioPlayerSlots, newGameParameters.players.map { it.scenarioSlotId to it }
-            )
-        }
+        val participants = mutableListOf<SessionParticipant>()
         val availableCivNames = Stack<String>()
         availableCivNames.addAll(ruleset.nations.filter { it.value.isMajorCiv() }.keys.shuffled())
         availableCivNames.removeAll(newGameParameters.players.map { it.chosenCiv }.toSet())
@@ -210,8 +217,21 @@ object GameStarter {
             for (tech in startingTechs) playerCiv.tech.techsResearched.add(tech.name)
             playerCiv.playerType = player.playerType
             playerCiv.playerId = player.playerId
-            if (existingMap && player.scenarioSlotId.isNotEmpty()) scenarioParticipants?.put(player.scenarioSlotId, playerCiv)
+            if (scenarioParticipants != null) {
+                participants.add(SessionParticipant(
+                    nationName, playerCiv.isPlayerCivilization(),
+                    ruleset.nations.getValue(nationName).isMajorCiv(), player.scenarioSlotId
+                ))
+            }
             gameInfo.civilizations.add(playerCiv)
+        }
+        if (scenarioParticipants != null) {
+            val slots = gameInfo.tileMap.scenarioPlayerSlots
+            // На обычной карте могут остаться назначения из предыдущего выбора в меню.
+            val bindings = if (slots.isEmpty()) {
+                participants.filter { it.slotId.isNotEmpty() }.associate { it.slotId to it.name }
+            } else SessionParticipants.bindings(slots, participants)
+            for ((slot, name) in bindings) scenarioParticipants[slot] = gameInfo.getCivilization(name)
         }
         val availableCityStatesNames = Stack<String>()
         availableCityStatesNames.addAll(ruleset.nations.filter {

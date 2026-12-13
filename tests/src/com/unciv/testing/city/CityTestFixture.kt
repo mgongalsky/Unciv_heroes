@@ -54,7 +54,6 @@ internal class CityTestFixture : Closeable {
             // Читаем backing fields, не вызывая lazy/default-getter, способный создать глобальный объект.
             rememberField(UncivGame::class.java, "Current", null)
             rememberField(MapUnit::class.java, "_monsterCivInfo", null)
-            rememberField(MapUnit::class.java, "currID", null)
             rememberField(GameConstants::class.java, "_testData", GameConstants)
             rememberField(ArmyInfo::class.java, "_defaultMaxSlots", null)
             rememberField(TroopFactory::class.java, "nextId", TroopFactory)
@@ -63,7 +62,6 @@ internal class CityTestFixture : Closeable {
             GameConstants.setTestingInstance(GameConstantsData(armySize = 4))
             ArmyInfo.setTestingMaxSlots(4)
             TroopFactory.resetIdCounter()
-            MapUnit.currID = 1
             MapUnit.setTestingInstance(FakeCivilizationInfo())
 
             val assets = findAssets()

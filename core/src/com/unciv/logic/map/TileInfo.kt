@@ -1355,11 +1355,19 @@ open class TileInfo : IsPartOfGameInfoSerialization, IBattleTile {
         visitable = place
     }
 
+    /** Редактор восстанавливает характеристики по карте без регистрации юнитов в партии. */
     fun setUnitTransients(unitCivTransients: Boolean) {
         for (unit in getUnits()) {
             unit.currentTile = this
-            if (unitCivTransients)
-                unit.assignOwner(tileMap.gameInfo.getCivilization(unit.owner), false)
+            if (unitCivTransients) unit.assignOwner(
+                tileMap.gameInfo.getCivilization(unit.owner),
+                false
+            )
+            else unit.army.restoreSlots(
+                com.unciv.pure.domain.troop.RulesetTroopDefinitionSource(
+                    ruleset
+                )
+            )
             unit.setTransients(ruleset)
         }
     }

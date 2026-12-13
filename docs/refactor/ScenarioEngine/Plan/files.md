@@ -66,8 +66,51 @@
 | `docs/refactor/ScenarioEngine/Research/RESEARCH.md` | Установленные зависимости и границы проверок |
 | `docs/refactor/ScenarioEngine/CODE_GUIDE.md` | Пути запуска и восстановления, имена тестов |
 
+## M2-B. Запуск и изоляция
+
+Фабрика `GameSessionFactory` находится в `GameStarter.kt`. Список включает новые и изменённые файлы фазы.
+
+- `core/src/com/unciv/di/GameModule.kt`
+- `core/src/com/unciv/logic/GameInfo.kt`
+- `core/src/com/unciv/logic/GameStarter.kt`
+- `core/src/com/unciv/logic/army/ArmyInfo.kt`
+- `core/src/com/unciv/logic/army/ArmyManager.kt`
+- `core/src/com/unciv/logic/city/CityInfo.kt`
+- `core/src/com/unciv/logic/city/InstantiateScenarioCitiesUseCase.kt`
+- `core/src/com/unciv/logic/civilization/CivilizationInfo.kt`
+- `core/src/com/unciv/logic/map/MapUnit.kt`
+- `core/src/com/unciv/logic/map/TileInfo.kt`
+- `core/src/com/unciv/logic/map/TileMap.kt`
+- `core/src/com/unciv/logic/map/Visitable.kt`
+- `core/src/com/unciv/logic/story/StoryWorldEffects.kt`
+- `core/src/com/unciv/models/metadata/GameParameters.kt`
+- `core/src/com/unciv/models/metadata/Player.kt`
+- `core/src/com/unciv/models/ruleset/unit/BaseUnit.kt`
+- `core/src/com/unciv/pure/application/army/AddUnitsUseCase.kt`
+- `core/src/com/unciv/pure/application/army/FillArmyUseCase.kt`
+- `core/src/com/unciv/pure/application/scenario/SessionParticipants.kt`
+- `core/src/com/unciv/pure/domain/army/ArmyCopy.kt`
+- `core/src/com/unciv/pure/domain/scenario/SessionIds.kt`
+- `core/src/com/unciv/pure/domain/troop/TroopFactory.kt`
+- `tests/src/com/unciv/testing/characterization/scenario/GameIsolationTest.kt`
+- `tests/src/com/unciv/testing/city/CityFixtureIsolationTest.kt`
+- `tests/src/com/unciv/testing/city/CityGameMigrationTest.kt`
+- `tests/src/com/unciv/testing/city/CityGamePersistenceTest.kt`
+- `tests/src/com/unciv/testing/city/CityTestFixture.kt`
+- `tests/src/com/unciv/testing/city/ScenarioGameStarterTest.kt`
+- `tests/src/com/unciv/testing/pure/application/army/SessionArmyIdsTest.kt`
+- `tests/src/com/unciv/testing/pure/application/scenario/SessionParticipantsTest.kt`
+- `tests/src/com/unciv/testing/pure/domain/scenario/SessionIdsTest.kt`
+- `tests/src/com/unciv/testing/story/StoryWorldEffectsTest.kt`
+- `tests/src/com/unciv/testing/victory/ScenarioVictoryStartupTest.kt`
+- `docs/refactor/ScenarioEngine/Plan/STEPS.md`
+- `docs/refactor/ScenarioEngine/Plan/STEP_02_Startup.md`
+- `docs/refactor/ScenarioEngine/Plan/files.md`
+- `docs/refactor/ScenarioEngine/Research/RESEARCH.md`
+- `docs/refactor/ScenarioEngine/CODE_GUIDE.md`
+
 ## Предварительные области следующих фаз
 
-- M2-B–M4. В `core/src/com/unciv/` проверить `logic/GameStarter.kt`, `logic/GameInfo.kt`, `logic/civilization/CivilizationInfo.kt`, `di/GameModule.kt` и `logic/story/StoryRuntime.kt`. Подготовить компоненты сценария и их тесты после исследования каждого контракта.
+- M3–M4. В `core/src/com/unciv/` проверить `logic/GameStarter.kt`, `logic/GameInfo.kt`, `logic/civilization/CivilizationInfo.kt`, `di/GameModule.kt` и `logic/story/StoryRuntime.kt`. Подготовить компоненты сценария и их тесты после исследования каждого контракта.
 - M5. Предварительный кандидат на удаление — `core/src/com/unciv/logic/battle/BattleDamage.kt`. Обязательно повторить USAGES и проверить все использующие классы перед удалением.
 - M6–M7. Проверить `core/src/com/unciv/models/simulation/Simulation.kt` и `core/src/com/unciv/logic/multiplayer/OnlineMultiplayer.kt`. Предполагаемые новые модули — `scenario-protocol/` и `scenario-server/`.
