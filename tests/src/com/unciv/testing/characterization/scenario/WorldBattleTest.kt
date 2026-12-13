@@ -360,4 +360,48 @@ class WorldBattleTest {
             assertEquals(attacks, hero.attacksThisTurn)
         }
     }
+
+    /** Переподключение возвращает тактику только сторонам боя. Повтор начала и хода не списывает вторую атаку. */
+    @Test(timeout = 60000)
+    fun networkBattleResumesWithoutRepeatingWorldAttack() = withHeroes { attacker, defender ->
+        attacker.civInfo.playerType = PlayerType.Human
+        defender.civInfo.playerType = PlayerType.Human
+        val game = attacker.civInfo.gameInfo
+        val room = com.unciv.logic.multiplayer.ScenarioGameSession(game)
+        val position = defender.currentTile.position
+        val start = com.unciv.scenario.protocol.ScenarioRequest(
+            1, 1, 0,
+            com.unciv.scenario.protocol.ScenarioAction.Attack(
+                attacker.id,
+                com.unciv.scenario.protocol.ScenarioPoint(position.x.toInt(), position.y.toInt())
+            )
+        )
+        val attacks = attacker.attacksThisTurn
+        val reply = room.submit(attacker.owner, start)
+        assertNull(reply.rejection)
+        assertEquals(reply, room.submit(attacker.owner, start))
+        assertEquals(attacks + 1, attacker.attacksThisTurn)
+        assertNull(room.read(null).battle)
+        assertNotNull(room.read(defender.owner).battle)
+        val active = requireNotNull(room.read(attacker.owner).activePlayer)
+        val waiting = if (active == attacker.owner) defender.owner else attacker.owner
+        assertTrue(requireNotNull(room.read(waiting).battle).options.isEmpty())
+        val before = room.read(active)
+        assertEquals(before, room.read(active))
+        val battle = requireNotNull(before.battle)
+        val next = (before.cursor.lastReply?.sequence ?: 0L) + 1L
+        val skip = battle.options.indexOfFirst { it.kind == "SKIP" }
+        assertTrue(skip >= 0)
+        val request = start.copy(
+            sequence = next, expectedRevision = before.cursor.revision,
+            action = com.unciv.scenario.protocol.ScenarioAction.Tactic(battle.currentTroop, skip)
+        )
+        val accepted = room.submit(active, request)
+        assertNull(accepted.rejection)
+        val after = room.read(active)
+        assertEquals(1L, requireNotNull(after.battle).revision)
+        assertEquals(accepted, room.submit(active, request))
+        assertEquals(after, room.read(active))
+        assertEquals(attacks + 1, attacker.attacksThisTurn)
+    }
 }

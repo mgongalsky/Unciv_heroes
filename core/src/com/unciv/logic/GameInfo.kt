@@ -725,6 +725,11 @@ class GameInfo : IsPartOfGameInfoSerialization, HasGameInfoSerializationVersion,
     /** Проверка воспроизведения действует только на исполняющем мире и не сериализуется. */
     @Transient
     internal var simulationTrace: com.unciv.pure.application.scenario.SimulationTrace? = null
+
+    /** Сервер подставляет обработчик на время команды, включая продолжение атаки после сюжетного ответа. */
+    @Transient
+    internal var scenarioBattleHandler: ((com.unciv.logic.battle.MapUnitCombatant, com.unciv.logic.battle.ICombatant) -> Unit)? =
+            null
 }
 
 /**

@@ -3,6 +3,8 @@ package com.unciv.logic.multiplayer
 import com.unciv.logic.GameInfo
 import com.unciv.logic.GameTurnAdapter
 import com.unciv.logic.WorldCommandAdapter
+import com.unciv.logic.battle.Battle
+import com.unciv.logic.battle.MapUnitCombatant
 import com.unciv.logic.civilization.PlayerType
 import com.unciv.logic.story.StoryRuntime
 import com.unciv.pure.application.scenario.*
@@ -18,9 +20,11 @@ class ScenarioGameEngine(private val game: GameInfo) : ScenarioSessionEngine {
         }
         override fun handOver() = game.onTurnHandOver(playMusic = false)
     }
+    private var battle: ScenarioBattle? = null
+    internal fun battleFor(viewer: String?) = battle?.read(viewer)
 
     override val activePlayer: String?
-        get() = game.currentPlayer.takeIf {
+        get() = battle?.activePlayer ?: game.currentPlayer.takeIf {
             turns.manual && turns.phase == TurnPhase.ACTIVE && !turns.victory &&
                 game.currentPlayerCiv.civName == it
         }
@@ -32,10 +36,44 @@ class ScenarioGameEngine(private val game: GameInfo) : ScenarioSessionEngine {
 
     override fun execute(player: String, action: ScenarioAction): Boolean {
         if (player != activePlayer) return false
+        val current = battle
+        if (current != null) {
+            if (action !is ScenarioAction.Tactic || !current.play(action)) return false
+            if (current.closed) battle = null
+            return true
+        }
+        check(game.scenarioBattleHandler == null)
+        game.scenarioBattleHandler = { attacker, defender ->
+            check(battle == null)
+            battle = ScenarioBattle(attacker, defender).takeUnless { it.closed }
+        }
+        return try {
+            executeWorld(player, action)
+        } finally {
+            game.scenarioBattleHandler = null
+        }
+    }
+
+    private fun executeWorld(player: String, action: ScenarioAction): Boolean {
         val command = when (action) {
+            is ScenarioAction.Tactic -> return false
+            is ScenarioAction.Attack -> {
+                if (turns.blocked || game.storyPendingAttack != null) return false
+                val attacker = MapUnitCombatant(hero(action.actorId) ?: return false)
+                val target = action.target
+                if (!game.tileMap.contains(target.x, target.y)) return false
+                val tile = game.tileMap[target.x, target.y]
+                if (tile !in game.currentPlayerCiv.viewableTiles) return false
+                val defender = Battle.getMapCombatantOfTile(tile) ?: return false
+                if (defender is MapUnitCombatant && defender.unit.isInvisible(game.currentPlayerCiv) &&
+                    tile !in game.currentPlayerCiv.viewableInvisibleUnitsTiles) return false
+                if (!Battle.canStart(attacker, defender)) return false
+                // Сюжет может отложить или отменить уже принятое намерение.
+                Battle.attack(attacker, defender)
+                return true
+            }
             ScenarioAction.EndTurn -> {
                 if (turns.blocked || game.storyPendingAttack != null) return false
-                // Событие после начала следующего хода уже является результатом принятой передачи.
                 val result = TurnSession(turns).execute(game.endTurnCommand())
                 return result != TurnStop.STALE
             }

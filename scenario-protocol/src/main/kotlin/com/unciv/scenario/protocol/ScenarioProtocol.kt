@@ -25,6 +25,12 @@ sealed class ScenarioAction {
         val cityId: String, val construction: String, val queuePosition: Int,
         val currency: String, val cost: Int, val tile: ScenarioPoint? = null
     ) : ScenarioAction()
+
+    /** Атака с текущей клетки героя по видимой соседней цели. */
+    data class Attack(val actorId: Int, val target: ScenarioPoint) : ScenarioAction()
+
+    /** Выбор из предложенных действий привязан к ревизии комнаты и текущему отряду. */
+    data class Tactic(val troopId: Int, val option: Int) : ScenarioAction()
 }
 
 /** Номер запроса относится к одной стороне внутри комнаты. */

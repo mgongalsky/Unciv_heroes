@@ -72,14 +72,22 @@ object Battle {
     /** Сюжет может отменить атаку или изменить её цель до запуска боя. */
     fun attack(attacker: ICombatant, defender: ICombatant) {
         if (attacker !is MapUnitCombatant || !canStart(attacker, defender)) return
-        if (!StoryBattleEvents.beforeAttack(attacker, defender) || !canStart(attacker, defender)) return
-        if (defender is CityCombatant && defender.city.garrisonInfo.getAllTroops().none { it != null && it.currentAmount > 0 }) {
+        if (!StoryBattleEvents.beforeAttack(attacker, defender) || !canStart(
+                attacker,
+                defender
+            )
+        ) return
+        if (defender is CityCombatant && defender.city.garrisonInfo.getAllTroops()
+                .none { it != null && it.currentAmount > 0 }
+        ) {
             spendWorldAttack(attacker, defender.getTile().position)
             BattleWorldOutcomeHandler(attacker, defender).apply(true)
             return
         }
         if (attacker.unit.civInfo.isPlayerCivilization()) {
-            UncivGame.Current.pushScreen(BattleScreen.fromCombatants(attacker, defender))
+            val handler = attacker.unit.civInfo.gameInfo.scenarioBattleHandler
+            if (handler != null) handler(attacker, defender)
+            else UncivGame.Current.pushScreen(BattleScreen.fromCombatants(attacker, defender))
         } else {
             WorldBattleSession.create(attacker, defender).resolveAutomated()
         }

@@ -1,9 +1,10 @@
 package com.unciv.scenario.protocol
 
-/** Персональное представление партии. Номер и квитанция относятся к моменту чтения карты. */
+/** Карта и квитанция сняты одновременно. Тактика доступна только участникам столкновения. */
 data class ScenarioSnapshot(
     val version: Int, val cursor: ScenarioCursor, val round: Int, val activePlayer: String?,
-    val viewer: String?, val gold: Int?, val tiles: List<ScenarioTile>, val scene: ScenarioScene?
+    val viewer: String?, val gold: Int?, val tiles: List<ScenarioTile>, val scene: ScenarioScene?,
+    val battle: ScenarioBattleView? = null
 )
 
 /** Для клетки под туманом передаётся только запомненное улучшение вместе с координатами. */

@@ -22,16 +22,18 @@ class ScenarioGameSession(private val game: GameInfo) {
     fun submit(player: String?, request: ScenarioRequest): ScenarioReply =
         session.submit(participant(player)?.civName, request)
 
-    /** Не отдаём ссылок на объекты игры. Команда не может вклиниться между чтением ревизии и карты. */
+    /** Снимок боя и право следующего тактического действия видны только участникам боя. */
     @Synchronized
     fun read(player: String?): ScenarioSnapshot {
         val viewer = participant(player)
         val tiles = if (viewer == null) emptyList() else game.tileMap.values.mapNotNull { tile ->
             tileFor(viewer, tile)
         }
+        val battle = engine.battleFor(viewer?.civName)
         return ScenarioSnapshot(
-            ScenarioProtocol.VERSION, session.cursor(viewer?.civName), game.turns, engine.activePlayer,
-            viewer?.civName, viewer?.gold, tiles, viewer?.let { sceneFor(it) }
+            ScenarioProtocol.VERSION, session.cursor(viewer?.civName), game.turns,
+            if (battle != null) engine.activePlayer else game.currentPlayer.takeUnless { game.shouldStopForVictory },
+            viewer?.civName, viewer?.gold, tiles, viewer?.let { sceneFor(it) }, battle
         )
     }
 
