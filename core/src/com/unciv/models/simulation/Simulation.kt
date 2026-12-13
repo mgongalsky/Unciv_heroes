@@ -4,137 +4,124 @@ import com.unciv.Constants
 import com.unciv.logic.GameInfo
 import com.unciv.logic.GameStarter
 import com.unciv.models.metadata.GameSetupInfo
-import kotlinx.coroutines.CoroutineName
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
-import kotlin.math.max
-import kotlin.time.Duration
-import kotlin.time.Duration.Companion.milliseconds
-import kotlin.time.ExperimentalTime
 import com.unciv.pure.application.scenario.TurnStop
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.nanoseconds
+import kotlin.time.ExperimentalTime
 
+/** Последовательная серия независимых миров. Число групп и повторов сохраняет размер серии старого API. */
 @ExperimentalTime
 class Simulation(
     private val newGameInfo: GameInfo,
     val simulationsPerThread: Int = 5,
     private val threadsNumber: Int = 1,
-    private val maxTurns: Int = 1000
+    private val maxTurns: Int = 1000,
+    private val maxCommands: Long = Long.MAX_VALUE,
+    private val maxConsecutiveRejections: Int = Int.MAX_VALUE
 ) {
-    private val maxSimulations = threadsNumber * simulationsPerThread
+    private val maxSimulations = threadsNumber.toLong() * simulationsPerThread
     val civilizations = newGameInfo.civilizations.filter { it.civName != Constants.spectator }.map { it.civName }
-    private var startTime: Long = 0
-    private var endTime: Long = 0
     var steps = ArrayList<SimulationStep>()
     var winRate = mutableMapOf<String, MutableInt>()
-    private var winRateByVictory = HashMap<String, MutableMap<String, MutableInt>>()
+    private val winRateByVictory = mutableMapOf<String, MutableMap<String, MutableInt>>()
+    private val losses = mutableMapOf<String?, Long>()
     private var avgSpeed = 0f
     private var avgDuration: Duration = Duration.ZERO
-    private var totalTurns = 0
     private var totalDuration: Duration = Duration.ZERO
-    private var stepCounter: Int = 0
+    private var stepCounter = 0L
 
-
-    init{
-        for (civ in civilizations) {
-            this.winRate[civ] = MutableInt(0)
-            winRateByVictory[civ] = mutableMapOf()
-            for (victory in newGameInfo.ruleSet.victories.keys)
-                winRateByVictory[civ]!![victory] = MutableInt(0)
-        }
+    init {
+        for (civ in civilizations) winRate[civ] = MutableInt(0)
     }
 
-    /** Снимок сценария содержит карту и назначения участников, но не исходный FileHandle. */
+    /** У авторской карты исходные назначения и состояние хранятся в снимке мира. */
     private fun createWorld(): GameInfo {
         val map = newGameInfo.tileMap
         if (map.mapParameters.name.isNotEmpty() || map.scenarioPlayerSlots.isNotEmpty() ||
-            map.scenarioCities.isNotEmpty() || map.story != null || map.scenarioVictorySettings != null
+            map.scenarioCities.isNotEmpty() || map.scenarioHeroes.isNotEmpty() ||
+            map.story != null || map.scenarioVictorySettings != null
         ) return newGameInfo.clone().apply { setTransients() }
         return GameStarter.startNewGame(GameSetupInfo(newGameInfo)) { }
     }
 
-    /** Каждый прогон получает собственный мир и абсолютную границу раунда. */
-    fun start() = runBlocking {
-        require(maxTurns >= 0)
-        startTime = System.currentTimeMillis()
-        val jobs = ArrayList<Job>()
-        for (threadId in 1..threadsNumber) {
-            jobs.add(launch(CoroutineName("simulation-${threadId}")) {
+    /** Каждый повтор получает отдельный бюджет, журнал и поток решений. Время не входит в сравнение журналов. */
+    fun start() {
+        require(maxTurns >= 0 && maxCommands >= 0 && maxConsecutiveRejections > 0)
+        require(threadsNumber >= 0 && simulationsPerThread >= 0)
+        val started = System.nanoTime()
+        try {
+            repeat(threadsNumber) { group ->
                 repeat(simulationsPerThread) {
-                    val gameInfo = createWorld()
-                    val step = SimulationStep(gameInfo, gameInfo.simulateUntil(maxTurns))
-                    when (step.stop) {
-                        TurnStop.VICTORY -> printWinner(step)
-                        TurnStop.LIMIT -> printDraw(step)
-                        else -> println("Simulation stopped at turn ${step.turns} (${step.stop})")
-                    }
-                    updateCounter(threadId)
-                    add(step)
+                    val game = createWorld()
+                    val journal = SimulationRunner.run(game, maxTurns, maxCommands, maxConsecutiveRejections)
+                    val step = SimulationStep(game, journal.outcome.stop, journal)
+                    add(step, group + 1)
+                    updateCounter(group + 1)
+                    println("seed=${journal.start.seed} round=${step.turns} stop=${step.stop} " +
+                        "commands=${journal.commands.size} rng=${journal.outcome.randomPosition} " +
+                        "battles=${journal.battles.size} winner=${step.winner} victory=${step.victoryType}")
                 }
-            })
+            }
+        } finally {
+            totalDuration += (System.nanoTime() - started).nanoseconds
         }
-        for (job in jobs) job.join()
-        endTime = System.currentTimeMillis()
     }
 
-    @Suppress("UNUSED_PARAMETER")   // used when activating debug output
+    @Suppress("UNUSED_PARAMETER")
     @Synchronized fun add(step: SimulationStep, threadId: Int = 1) {
-//        println("Thread $threadId: End simulation ($stepCounter/$maxSimulations)")
         steps.add(step)
     }
 
-    @Suppress("UNUSED_PARAMETER")   // used when activating debug output
+    @Suppress("UNUSED_PARAMETER")
     @Synchronized fun updateCounter(threadId: Int = 1) {
         stepCounter++
-//        println("Thread $threadId: Start simulation ($stepCounter/$maxSimulations)")
         println("Simulation step ($stepCounter/$maxSimulations)")
     }
 
-    private fun printWinner(step: SimulationStep) {
-        println("%s won %s victory on %d turn".format(
-                step.winner,
-                step.victoryType,
-                step.turns
-        ))
-    }
-
-    private fun printDraw(step: SimulationStep) {
-        println("Max simulation %d turns reached : Draw".format(
-                step.turns
-        ))
-    }
-
+    /** Повторный расчёт по тем же журналам сохраняет число побед и потерь. */
+    @Synchronized
     fun getStats() {
-        // win Rate
-        steps.forEach {
-            if (it.winner != null) {
-                winRate[it.winner!!]!!.inc()
-                winRateByVictory[it.winner!!]!![it.victoryType]!!.inc()
-            }
+        winRate.values.forEach { it.set(0) }
+        winRateByVictory.clear()
+        losses.clear()
+        for (step in steps) {
+            for ((owner, count) in step.losses) losses[owner] = (losses[owner] ?: 0L) + count
+            val winner = step.winner ?: continue
+            winRate.getOrPut(winner) { MutableInt() }.inc()
+            val type = step.victoryType ?: continue
+            winRateByVictory.getOrPut(winner) { mutableMapOf() }.getOrPut(type) { MutableInt() }.inc()
         }
-        totalTurns = steps.sumOf { it.turns }
-        totalDuration = (endTime - startTime).milliseconds
-        avgSpeed = totalTurns.toFloat() * 1000f / totalDuration.inWholeMilliseconds.coerceAtLeast(1L)
+        val rounds = steps.sumOf { it.roundsPlayed.toLong() }
+        avgSpeed = rounds.toFloat() * 1000f / totalDuration.inWholeMilliseconds.coerceAtLeast(1L)
         avgDuration = totalDuration / steps.size.coerceAtLeast(1)
     }
 
+    /** Доля побед рассчитывается среди партий с победителем. Потери учитываются при любой причине остановки. */
+    @Synchronized
     override fun toString(): String {
-        var outString = ""
-        for (civ in civilizations) {
-            outString += "\n$civ:\n"
-            val wins = winRate[civ]!!.value * 100 / max(steps.size, 1)
-            outString += "$wins% total win rate \n"
-            for (victory in newGameInfo.ruleSet.victories.keys) {
-                val winsVictory = winRateByVictory[civ]!![victory]!!.value * 100 / max(winRate[civ]!!.value, 1)
-                outString += "$victory: $winsVictory%    "
+        val completed = steps.count { it.winner != null }
+        val stops = steps.groupingBy { it.stop }.eachCount()
+        return buildString {
+            appendLine("Simulations: ${steps.size}, completed: $completed")
+            for (stop in TurnStop.values()) {
+                val count = stops[stop] ?: continue
+                appendLine("$stop: $count")
             }
-             outString += "\n"
+            for (civ in (civilizations + winRate.keys + losses.keys.filterNotNull()).distinct()) {
+                val wins = winRate[civ]?.value ?: 0
+                appendLine("$civ:")
+                appendLine("Wins: $wins")
+                appendLine("Troop losses: ${losses[civ] ?: 0L}")
+                if (completed == 0) appendLine("Win rate: n/a")
+                else appendLine("${wins.toLong() * 100 / completed}% win rate among completed games")
+                for ((type, count) in winRateByVictory[civ].orEmpty().toSortedMap()) {
+                    if (count.value > 0) appendLine("$type: ${count.value}")
+                }
+            }
+            losses[null]?.let { appendLine("Neutral troop losses: $it") }
+            appendLine("Average speed: %.1f turns/s".format(avgSpeed))
+            appendLine("Average game duration: $avgDuration")
+            appendLine("Total time: $totalDuration")
         }
-        outString += "\nAverage speed: %.1f turns/s \n".format(avgSpeed)
-        outString += "Average game duration: $avgDuration\n"
-        outString += "Total time: $totalDuration\n"
-
-        return outString
     }
 }
-
