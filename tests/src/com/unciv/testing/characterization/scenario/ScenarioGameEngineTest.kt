@@ -96,4 +96,79 @@ class ScenarioGameEngineTest {
             assertEquals(before, WorldCommandAdapter(game).stamp)
         }
     }
+
+    /** Исследованная клетка хранит старое улучшение, а скрытые юниты и новое улучшение остаются на сервере. */
+    @Test(timeout = 120000)
+    fun fogUsesRememberedImprovementAndHidesCurrentUnits() {
+        CityTestFixture().use {
+            val game = mixedGame()
+            val viewer = game.currentPlayerCiv
+            val other = game.civilizations.last { it.isMajorCiv() }
+            val unit = other.getCivUnits().first { it.currentTile !in viewer.viewableTiles }
+            val tile = unit.currentTile
+            val point = ScenarioPoint(tile.position.x.toInt(), tile.position.y.toInt())
+            val room = com.unciv.logic.multiplayer.ScenarioGameSession(game)
+            viewer.exploredTiles.remove(tile.position)
+            assertFalse(room.read(viewer.civName).tiles.any { it.position == point })
+            viewer.exploredTiles.add(tile.position.cpy())
+            viewer.lastSeenImprovement[tile.position.cpy()] = "Farm"
+            tile.improvement = "Mine"
+            val old = room.read(viewer.civName)
+            assertEquals(
+                ScenarioTile(point, false, "Farm"),
+                old.tiles.single { it.position == point })
+            val own = room.read(other.civName).tiles.single { it.position == point }
+            assertTrue(own.visible)
+            assertEquals("Mine", own.improvement)
+            assertEquals(unit.currentMovement, own.units.single { it.id == unit.id }.movement)
+            tile.improvement = null
+            assertEquals("Mine", own.improvement)
+            assertEquals(viewer.gold, old.gold)
+        }
+    }
+
+    /** Сцена адресована одному человеку. Другой человек, ИИ и наблюдатель не получают содержимое события. */
+    @Test(timeout = 120000)
+    fun sceneAndReceiptBelongOnlyToTheAssignedParticipant() {
+        CityTestFixture().use {
+            val game = mixedGame()
+            val players = game.civilizations.filter { it.isMajorCiv() }
+            val first = players.first().civName
+            game.tileMap.story = com.unciv.pure.domain.story.StoryScenario()
+            game.storyProgress.pending.add(com.unciv.pure.domain.story.PendingStoryEffect().apply {
+                sequence = 7
+                effect.kind = com.unciv.pure.domain.story.StoryEffectKind.Cinematic
+                effect.reference = "private-intro"
+                event.ownerName = first
+            })
+            val room = com.unciv.logic.multiplayer.ScenarioGameSession(game)
+            assertEquals(
+                ScenarioScene(7, "private-intro", true, null, emptyList()),
+                room.read(first).scene
+            )
+            assertNull(room.read(players.last().civName).scene)
+            val answer = ScenarioRequest(
+                ScenarioProtocol.VERSION,
+                1,
+                0,
+                ScenarioAction.Answer(7, null, true)
+            )
+            for (viewer in listOf(null, "unknown", players[1].civName)) {
+                val snapshot = room.read(viewer)
+                assertNull(snapshot.viewer)
+                assertNull(snapshot.gold)
+                assertNull(snapshot.scene)
+                assertTrue(snapshot.tiles.isEmpty())
+                assertEquals(ScenarioRejection.SPECTATOR, room.submit(viewer, answer).rejection)
+            }
+            val reply = room.submit(first, answer)
+            assertEquals(ScenarioReply(1, 1), reply)
+            assertEquals(reply, room.submit(first, answer))
+            assertNull(room.read(first).scene)
+            assertEquals(ScenarioCursor(1, reply), room.read(first).cursor)
+            assertEquals(ScenarioCursor(1, null), room.read(players.last().civName).cursor)
+            assertEquals(ScenarioCursor(1, null), room.read(null).cursor)
+            assertEquals(1L, game.storyProgress.revision)
+        }
+    }
 }
