@@ -52,7 +52,6 @@ import com.unciv.pure.application.battle.BattleScreenCommandMapper
 import com.unciv.pure.application.battle.ShouldAdvanceTurnUseCase
 import com.unciv.logic.battle.configureEffectProbabilities
 import com.unciv.pure.application.battle.CreateBattleReportUseCase
-import com.unciv.logic.battle.BattleWorldOutcomeHandler
 import com.unciv.pure.application.battle.ApplyMovementFormationPenaltyUseCase
 import com.badlogic.gdx.Input
 import com.unciv.pure.application.battle.BattleMovementPreviewUseCase
@@ -201,14 +200,13 @@ class BattleScreen private constructor(
     // Предположим, что BFwidth, BFheight, attackerTile и defenderTile уже определены
     val mapGenerator = MapGenerator(ruleset)
 
-    /** Общая с AI сессия нейтрального боя: единые армии, поле и однократный расход мировой атаки. */
-    private val neutralSession = if (attacker is MapUnitCombatant && defender is CityCombatant &&
-            defender.city.state.ownership == com.unciv.pure.domain.city.CityOwnership.Neutral
-    ) com.unciv.logic.battle.NeutralCityBattleSession.create(attacker.unit, defender.city)
+    /** В самостоятельной арене нет участников мировой карты и связанных с ними эффектов. */
+    private val worldSession = if (attacker is MapUnitCombatant && defender != null)
+        com.unciv.logic.battle.WorldBattleSession.create(attacker, defender)
     else null
 
-    /** Нейтральный бой использует поле своей сессии; остальные бои сохраняют прежний путь генерации. */
-    val battleField: TileMap = neutralSession?.battleField
+    /** Для мирового боя поле принадлежит сессии, для самостоятельного его создаёт экран. */
+    val battleField: TileMap = worldSession?.battleField
         ?: mapGenerator.generateBattlefield(BFwidth, BFheight, attackerClimate, defenderClimate)
 
     /*private val battleField: TileMap = TileMap(
@@ -218,7 +216,8 @@ class BattleScreen private constructor(
 
      */
 
-    private var manager = neutralSession?.manager ?: BattleManager(attackerArmy, defenderArmy, battleField)
+    private val manager =
+            worldSession?.manager ?: BattleManager(attackerArmy, defenderArmy, battleField)
 
 
     // Holds the mapping of tiles to their groups for visual representation
@@ -258,11 +257,11 @@ class BattleScreen private constructor(
     }
 
     init {
-        manager.initializeBattle()
-        attackerArmy.getAllTroops()?.forEachIndexed { index, troop ->
+        if (worldSession != null) worldSession.start() else manager.initializeBattle()
+        attackerArmy.getAllTroops().forEachIndexed { index, troop ->
             if (troop != null) attackerTroopViewsArray[index] = TroopBattleView(troop, this)
         }
-        defenderArmy.getAllTroops()?.forEachIndexed { index, troop ->
+        defenderArmy.getAllTroops().forEachIndexed { index, troop ->
             if (troop != null) defenderTroopViewsArray[index] = TroopBattleView(troop, this)
         }
 
@@ -328,10 +327,10 @@ class BattleScreen private constructor(
         else defenderIsPlayer
     }
 
+    /** Применяет исход до передачи управления следующему кадру. Отложен только показ отчёта. */
     suspend fun runBattleLoop(initialBattleState: CreateBattleReportUseCase.InitialState) =
             com.unciv.utils.concurrency.withGLContext {
-                // Input, combat mutations and rendering share the GL thread in the interactive adapter.
-                while (manager.isBattleOn()) {
+                while (!screenClosed && manager.isBattleOn()) {
                     val currentTroop = manager.getCurrentTroop()
                     if (currentTroop == null) {
                         shutdownScreen()
@@ -341,8 +340,12 @@ class BattleScreen private constructor(
                         var result: com.unciv.pure.application.battle.BattleCommandResult
                         while (true) {
                             val (command, _) = waitForPlayerAction()
+                            if (screenClosed) return@withGLContext
                             result = manager.execute(command) { event ->
-                                handleApplicationEvent(event, initialBattleState)
+                                handleApplicationEvent(
+                                    event,
+                                    initialBattleState
+                                )
                             }
                             if (result.success) break
                             handleActionError(result.rejection)
@@ -350,16 +353,39 @@ class BattleScreen private constructor(
                         result
                     } else {
                         AIBattle(manager) { event ->
-                            handleApplicationEvent(event, initialBattleState)
+                            handleApplicationEvent(
+                                event,
+                                initialBattleState
+                            )
                         }.performTurn(currentTroop)
                     }
+                    if (!manager.isBattleOn()) break
                     manager.completeAction(actionResult)
                     movePointerToNextTroop()
                     updateTilesShadowing()
-                    // Give rendering, queued visual events and cancellation an opportunity to run.
                     kotlinx.coroutines.yield()
                 }
-                manager.finishBattle()
+                if (screenClosed) return@withGLContext
+                val outcome = requireNotNull(manager.getBattleResult())
+                val report = standaloneResult ?: CreateBattleReportUseCase.execute(
+                    initialState = initialBattleState,
+                    attackerArmy = manager.getAttackerArmy(),
+                    defenderArmy = manager.getDefenderArmy(),
+                    winnerIsAttacker = outcome.winningArmy?.let { it === manager.getAttackerArmy() },
+                    unitPrice = { name -> ruleset.units[name]?.battleCost }
+                ).also { standaloneResult = it }
+                if (worldSession == null) manager.finishBattle()
+                else worldSession.finish(
+                    if (outcome.winningArmy == null) com.unciv.pure.application.battle.BattleTermination.MUTUAL_DEFEAT
+                    else com.unciv.pure.application.battle.BattleTermination.VICTORY
+                )
+                Gdx.app.postRunnable {
+                    if (!screenClosed) BattleResultPopup(
+                        this@BattleScreen,
+                        report,
+                        ::shutdownScreen
+                    ).open(force = true)
+                }
             }
 
     fun refreshTroopViews() {
@@ -836,17 +862,8 @@ class BattleScreen private constructor(
         if (replacement !== this) game.replaceCurrentScreen(replacement)
     }
 
-    /**
-     * Recreates the screen instance.
-     *
-     * @return A new instance of [BattleScreen].
-     */
-    override fun recreate(): BaseScreen {
-        if (neutralSession != null) return this
-        val a = attacker ?: return this
-        val d = defender ?: return this
-        return fromCombatants(a, d)
-    }
+    /** Изменение размеров сохраняет текущую очередь, позиции отрядов и состояние боя. */
+    override fun recreate(): BaseScreen = this
 
     override fun resize(width: Int, height: Int) {
         stage.viewport.update(width, height, true)
@@ -870,7 +887,7 @@ class BattleScreen private constructor(
     private fun shutdownScreen() {
         if (screenClosed) return
         screenClosed = true
-        neutralSession?.consumeWorldAttack()
+        if (manager.isBattleOn()) worldSession?.interrupt()
         Gdx.graphics.setSystemCursor(SystemCursor.Arrow)
         val callback = onStandaloneClosed
         onStandaloneClosed = null
@@ -881,6 +898,7 @@ class BattleScreen private constructor(
     private val battleScope: kotlinx.coroutines.CoroutineScope
         get() = BattleScreenScopeRegistry.scopeFor(this)
 
+    /** Сохраняет отчёт до очистки армий. Изменение мира выполняет игровой цикл после команды. */
     private fun handleApplicationEvent(
         event: com.unciv.pure.application.battle.BattleEvent,
         initialBattleState: CreateBattleReportUseCase.InitialState
@@ -905,6 +923,7 @@ class BattleScreen private constructor(
         }
         when (event) {
             is com.unciv.pure.application.battle.BattleEvent.TroopMoved -> Gdx.app.postRunnable {
+                if (screenClosed) return@postRunnable
                 val troop = manager.getTroopById(event.troopId) ?: return@postRunnable
                 val troopView = getTroopViewFor(troop) ?: return@postRunnable
                 val newTile = daTileGroups.firstOrNull {
@@ -917,6 +936,7 @@ class BattleScreen private constructor(
             }
 
             is com.unciv.pure.application.battle.BattleEvent.TroopAttacked -> Gdx.app.postRunnable {
+                if (screenClosed) return@postRunnable
                 if (event.defenderDied) removeView(event.defenderId)
                 if (manager.getTroopById(event.attackerId) == null) removeView(event.attackerId)
                 refreshTroopViews()
@@ -930,6 +950,7 @@ class BattleScreen private constructor(
             }
 
             is com.unciv.pure.application.battle.BattleEvent.TroopShot -> Gdx.app.postRunnable {
+                if (screenClosed) return@postRunnable
                 if (event.defenderDied) removeView(event.defenderId)
                 val attackingTroop = manager.getTroopById(event.attackerId) ?: return@postRunnable
                 val attackerView = getTroopViewFor(attackingTroop) ?: return@postRunnable
@@ -944,23 +965,15 @@ class BattleScreen private constructor(
                 }
 
             is com.unciv.pure.application.battle.BattleEvent.BattleEnded -> {
-                val report = CreateBattleReportUseCase.execute(
+                standaloneResult = CreateBattleReportUseCase.execute(
                     initialState = initialBattleState,
                     attackerArmy = manager.getAttackerArmy(),
                     defenderArmy = manager.getDefenderArmy(),
                     winnerIsAttacker = event.winnerIsAttacker,
                     unitPrice = { name -> ruleset.units[name]?.battleCost }
                 )
-                standaloneResult = report
-                Gdx.app.postRunnable {
-                    if (screenClosed) return@postRunnable
-                    neutralSession?.consumeWorldAttack()
-                    manager.finishBattle()
-                    BattleWorldOutcomeHandler(attacker, defender).apply(event.winnerIsAttacker)
-                    BattleResultPopup(this, report, ::shutdownScreen).open(force = true)
-                }
             }
-            // Command diagnostics already record Skip, including headless battles.
+
             com.unciv.pure.application.battle.BattleEvent.TurnSkipped -> Unit
         }
     }

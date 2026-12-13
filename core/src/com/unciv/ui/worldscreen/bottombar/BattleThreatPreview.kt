@@ -26,19 +26,14 @@ private data class AggregatedTroop(
     val totalAmount: Int
 )
 
+/** Отображает готовую оценку боя и группирует живых защитников по типу отряда. */
 internal fun buildBattleThreatPreview(
-    attacker: BattleThreatArmyPreview,
-    defender: BattleThreatArmyPreview,
-    availableWidth: Float? = null
+    result: AssessBattleThreatUseCase.Result,
+    defenders: List<Troop>,
+    defenseSkill: Int,
+    rules: com.unciv.models.ruleset.Ruleset,
+    availableWidth: Float?
 ): Table {
-    val result = AssessBattleThreatUseCase.execute(
-        attacker = attacker.troops.map { it.toThreatSnapshot() },
-        defender = defender.troops.map { it.toThreatSnapshot() },
-        attackerAttackSkill = attacker.attackSkill,
-        attackerDefenseSkill = attacker.defenseSkill,
-        defenderAttackSkill = defender.attackSkill,
-        defenderDefenseSkill = defender.defenseSkill
-    )
     val threatColor = when (result.level) {
         ThreatLevel.EASY -> Color(0.25f, 0.85f, 0.35f, 1f)
         ThreatLevel.FAVORABLE -> Color(0.65f, 0.9f, 0.25f, 1f)
@@ -53,66 +48,63 @@ internal fun buildBattleThreatPreview(
         ThreatLevel.DANGEROUS -> "Dangerous fight"
         ThreatLevel.DEADLY -> "Deadly fight"
     }
-    val aggregatedDefenders = defender.troops
-        .filter { it.amount > 0 }
-        .groupBy { it.unitName }
-        .map { (_, troops) -> AggregatedTroop(troops.first(), troops.sumOf { it.amount }) }
-
-    if (availableWidth != null) return Table().apply {
-        // В боковой панели заголовок и оценка занимают отдельные строки, а текст отряда переносится рядом с портретом.
-        left()
-        val spriteWidth = minOf(36f, availableWidth * 0.24f)
-        val textWidth = (availableWidth - spriteWidth - 4f).coerceAtLeast(1f)
-        add("Enemy forces".toLabel(fontSize = 14).apply { wrap = true }).width(availableWidth).colspan(2).left().row()
-        add(threatText.toLabel(threatColor, 15).apply { wrap = true }).width(availableWidth).colspan(2).left().row()
-        add(ImageGetter.getProgressBarHorizontal(availableWidth, 5f, threatBarFraction(result.defenderToAttackerRatio), threatColor, Color.DARK_GRAY)).colspan(2).padTop(2f).padBottom(4f).row()
-        for ((troop, amount) in aggregatedDefenders) {
-            val unit = ImageGetter.ruleset.units[troop.unitName]
-            val defense = unit?.defenceSkill ?: defender.defenseSkill
-            val range = if (troop.rangedStrength > 0) unit?.range ?: 2 else 0
-            val height = spriteWidth * TROOP_SPRITE_HEIGHT / TROOP_SPRITE_WIDTH
-            add(createTroopSprite(troop.unitName, spriteWidth, height)).size(spriteWidth, height).padRight(4f)
-            val details = Table().apply {
-                left()
-                add("${troop.unitName.tr()} ×$amount".toLabel(fontSize = 15).apply { wrap = true }).width(textWidth).left().row()
-                add("ATK ${troop.damage}   DEF $defense   HP ${troop.maxHealth}   SPD ${troop.speed}   RNG $range".toLabel(fontSize = 13).apply { wrap = true }).width(textWidth).left()
+    val aggregated =
+            defenders.filter { it.currentAmount > 0 }.groupBy { it.unitName }.values.map { group ->
+                AggregatedTroop(group.first(), group.sumOf { it.currentAmount })
             }
-            add(details).width(textWidth).left().padBottom(3f).row()
-        }
-    }
-
+    val compact = availableWidth != null
+    val barWidth = availableWidth ?: 260f
+    val spriteWidth = if (compact) minOf(36f, barWidth * 0.24f) else TROOP_SPRITE_WIDTH
+    val spriteHeight = spriteWidth * TROOP_SPRITE_HEIGHT / TROOP_SPRITE_WIDTH
+    val textWidth = (barWidth - spriteWidth - 4f).coerceAtLeast(1f)
     return Table().apply {
-        defaults().pad(4f)
-        add("Enemy forces".tr().toLabel(fontSize = 18)).left()
-        add(threatText.tr().toLabel(threatColor, fontSize = 18)).right().row()
+        if (compact) {
+            left()
+            add("Enemy forces".tr().toLabel(fontSize = 14).apply { wrap = true }).width(barWidth)
+                .colspan(2).left().row()
+            add(threatText.tr().toLabel(threatColor, 15).apply { wrap = true }).width(barWidth)
+                .colspan(2).left().row()
+        } else {
+            defaults().pad(4f)
+            add("Enemy forces".tr().toLabel(fontSize = 18)).left()
+            add(threatText.tr().toLabel(threatColor, 18)).right().row()
+        }
         add(
             ImageGetter.getProgressBarHorizontal(
-                width = 260f,
-                height = 7f,
-                percentComplete = threatBarFraction(result.defenderToAttackerRatio),
-                progressColor = threatColor,
-                backgroundColor = Color(0.08f, 0.1f, 0.16f, 1f)
+                barWidth, if (compact) 5f else 7f,
+                threatBarFraction(result.defenderToAttackerRatio), threatColor, Color.DARK_GRAY
             )
-        ).colspan(2).fillX().row()
-        addSeparator(threatColor).colspan(2).padBottom(5f).row()
-
-        aggregatedDefenders.forEach { aggregated ->
-            val troop = aggregated.representative
-            add(createTroopSprite(troop.unitName)).size(TROOP_SPRITE_WIDTH, TROOP_SPRITE_HEIGHT)
-                .left()
-            val baseUnit = ImageGetter.ruleset.units[troop.unitName]
-            val defense = baseUnit?.defenceSkill ?: defender.defenseSkill
-            val range = if (troop.rangedStrength > 0) baseUnit?.range ?: 2 else 0
-            add(
-                Table().apply {
-                    add("${troop.unitName.tr()}  ×${aggregated.totalAmount}".toLabel(fontSize = 17)).left()
-                        .row()
-                    add(
-                        "ATK ${troop.damage}   DEF $defense   HP ${troop.maxHealth}   SPD ${troop.speed}   RNG $range"
-                            .toLabel(fontSize = 13)
-                    ).left()
+        )
+            .colspan(2).fillX().padTop(2f).padBottom(4f).row()
+        if (!compact) addSeparator(threatColor).colspan(2).padBottom(5f).row()
+        for ((troop, amount) in aggregated) {
+            val unit = rules.units[troop.unitName]
+            val defense = unit?.defenceSkill ?: defenseSkill
+            val range = if (troop.rangedStrength > 0) unit?.range ?: 2 else 0
+            add(createTroopSprite(troop.unitName, spriteWidth, spriteHeight)).size(
+                spriteWidth,
+                spriteHeight
+            ).left().padRight(4f)
+            val details = Table().apply {
+                left()
+                val nameLabel =
+                        "${troop.unitName.tr()} ×$amount".toLabel(fontSize = if (compact) 15 else 17)
+                val statsLabel =
+                        "ATK ${troop.damage}   DEF $defense   HP ${troop.maxHealth}   SPD ${troop.speed}   RNG $range".toLabel(
+                            fontSize = 13
+                        )
+                for (label in listOf(nameLabel, statsLabel)) {
+                    val cell = add(label).left()
+                    if (compact) {
+                        label.wrap = true
+                        cell.width(textWidth)
+                    }
+                    row()
                 }
-            ).left().growX().row()
+            }
+            val cell = add(details).left().padBottom(3f)
+            if (compact) cell.width(textWidth) else cell.growX()
+            row()
         }
     }
 }
@@ -139,12 +131,12 @@ private fun createTroopSprite(unitName: String, spriteWidth: Float = TROOP_SPRIT
     }
 }
 
-private fun Troop.toThreatSnapshot() = TroopSnapshot(
-    amount = amount,
+internal fun Troop.toThreatSnapshot() = TroopSnapshot(
+    amount = currentAmount,
     damage = damage,
     maxHealth = maxHealth,
     speed = speed,
-    range = ImageGetter.ruleset.units[unitName]?.range ?: if (rangedStrength > 0) 2 else 0
+    range = if (rangedStrength > 0) ImageGetter.ruleset.units[unitName]?.range ?: 2 else 0
 )
 
 private fun threatBarFraction(ratio: Double): Float = when {

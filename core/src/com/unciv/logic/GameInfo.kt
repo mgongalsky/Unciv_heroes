@@ -426,36 +426,17 @@ class GameInfo : IsPartOfGameInfoSerialization, HasGameInfoSerializationVersion,
 
     }
 
+    /** Предупреждает о замеченных противниках внутри границ и рядом с территорией игрока. */
     private fun notifyOfCloseEnemyUnits(thisPlayer: CivilizationInfo) {
-        val viewableInvisibleTiles = thisPlayer.viewableInvisibleUnitsTiles.map { it.position }
-        val enemyUnitsCloseToTerritory = thisPlayer.viewableTiles
-            .filter {
-                it.militaryUnit != null && it.militaryUnit!!.civInfo != thisPlayer
-                        && thisPlayer.isAtWarWith(it.militaryUnit!!.civInfo)
-                        && (it.getOwner() == thisPlayer || it.neighbors.any { neighbor -> neighbor.getOwner() == thisPlayer }
-                        && (!it.militaryUnit!!.isInvisible(thisPlayer) || viewableInvisibleTiles.contains(it.position)))
-            }
-
-        // enemy units IN our territory
-        addEnemyUnitNotification(
-            thisPlayer,
-            enemyUnitsCloseToTerritory.filter { it.getOwner() == thisPlayer },
-            "in"
-        )
-        // enemy units NEAR our territory
-        addEnemyUnitNotification(
-            thisPlayer,
-            enemyUnitsCloseToTerritory.filter { it.getOwner() != thisPlayer },
-            "near"
-        )
-
-        addBombardNotification(
-            thisPlayer,
-            thisPlayer.cities.filter { city ->
-                city.canBombard() &&
-                        enemyUnitsCloseToTerritory.any { tile -> tile.aerialDistanceTo(city.getCenterTile()) <= city.range }
-            }
-        )
+        val nearby = thisPlayer.viewableTiles.filter { tile ->
+            val enemy = tile.militaryUnit ?: return@filter false
+            enemy.civInfo != thisPlayer && thisPlayer.isAtWarWith(enemy.civInfo) &&
+                    (!enemy.isInvisible(thisPlayer) || tile in thisPlayer.viewableInvisibleUnitsTiles) &&
+                    (tile.getOwner() == thisPlayer || tile.neighbors.any { it.getOwner() == thisPlayer })
+        }
+        val (inside, outside) = nearby.partition { it.getOwner() == thisPlayer }
+        addEnemyUnitNotification(thisPlayer, inside, "in")
+        addEnemyUnitNotification(thisPlayer, outside, "near")
     }
 
     fun getEnabledVictories() = ruleSet.victories.filter { !it.value.hiddenInVictoryScreen && gameParameters.victoryTypes.contains(it.key) }
@@ -480,16 +461,6 @@ class GameInfo : IsPartOfGameInfoSerialization, HasGameInfoSerializationVersion,
         } else {
             val positions = tiles.asSequence().map { it.position }
             thisPlayer.addNotification("[${tiles.size}] enemy units were spotted $inOrNear our territory", LocationAction(positions), NotificationIcon.War)
-        }
-    }
-
-    private fun addBombardNotification(thisPlayer: CivilizationInfo, cities: List<CityInfo>) {
-        if (cities.size < 3) {
-            for (city in cities)
-                thisPlayer.addNotification("Your city [${city.name}] can bombard the enemy!", city.location, NotificationIcon.City, NotificationIcon.Crosshair)
-        } else {
-            val positions = cities.asSequence().map { it.location }
-            thisPlayer.addNotification("[${cities.size}] of your cities can bombard the enemy!", LocationAction(positions), NotificationIcon.City, NotificationIcon.Crosshair)
         }
     }
 

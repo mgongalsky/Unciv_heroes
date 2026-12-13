@@ -55,9 +55,9 @@ class WorldBattleTest {
         }
     }
 
-    /** Старый путь ИИ уменьшает здоровье обоих героев, сохраняя состав армий. */
+    /** Вход ИИ решает дуэль тактическими отрядами. Здоровье на карте больше не служит шкалой боя. */
     @Test
-    fun automatedDuelDamagesWorldUnitsWithoutTroopLosses() {
+    fun automatedDuelUsesTroopsAndConsumesOneAttack() {
         withHeroes { attacker, defender ->
             val origin = attacker.currentTile
             val target = defender.currentTile
@@ -65,33 +65,56 @@ class WorldBattleTest {
             val memories = attacker.attacksSinceTurnStart.size
             val attackerHealth = attacker.health
             val defenderHealth = defender.health
-            Battle.attack(MapUnitCombatant(attacker), MapUnitCombatant(defender))
-            assertTrue(attacker.health in 1 until attackerHealth)
-            assertTrue(defender.health in 1 until defenderHealth)
-            assertEquals(50, attacker.army.getTroopAt(0)!!.currentAmount)
-            assertEquals(1, defender.army.getTroopAt(0)!!.currentAmount)
+            val first = MapUnitCombatant(attacker)
+            val second = MapUnitCombatant(defender)
+            Battle.attack(first, second)
+            assertEquals(attackerHealth, attacker.health)
+            assertEquals(defenderHealth, defender.health)
+            assertTrue(defender.army.getAllTroops().all { it == null })
+            assertFalse(defender in defender.civInfo.getCivUnits())
+            val survivors = attacker.army.getTroopAt(0)!!.currentAmount
+            assertTrue(survivors in 1..50)
             assertSame(attacker, origin.militaryUnit)
-            assertSame(defender, target.militaryUnit)
+            assertNull(target.militaryUnit)
             assertEquals(attacks + 1, attacker.attacksThisTurn)
             assertEquals(memories + 1, attacker.attacksSinceTurnStart.size)
             assertEquals(target.position, attacker.attacksSinceTurnStart.last())
             assertEquals(0f, attacker.currentMovement, 0f)
+            Battle.attack(first, second)
+            assertEquals(survivors, attacker.army.getTroopAt(0)!!.currentAmount)
+            assertEquals(attacks + 1, attacker.attacksThisTurn)
+            assertEquals(memories + 1, attacker.attacksSinceTurnStart.size)
         }
     }
 
-    /** Взаимное уничтожение убирает обоих героев с карты и из списков владельцев. */
+    /** Взаимное уничтожение завершает жизнь обоих героев и не затрагивает занявшего клетку преемника. */
     @Test
     fun mutualDefeatRemovesBothHeroes() {
         withHeroes { attacker, defender ->
             val origin = attacker.currentTile
             val target = defender.currentTile
-            assertTrue(attacker in attacker.civInfo.getCivUnits())
+            val owner = attacker.civInfo
+            assertTrue(attacker in owner.getCivUnits())
             assertTrue(defender in defender.civInfo.getCivUnits())
-            BattleWorldOutcomeHandler(MapUnitCombatant(attacker), MapUnitCombatant(defender)).apply(null)
+            val outcome = BattleWorldOutcomeHandler(
+                MapUnitCombatant(attacker),
+                MapUnitCombatant(defender)
+            )
+            outcome.apply(null)
+            assertTrue(attacker.isDestroyed)
+            assertTrue(defender.isDestroyed)
+            assertEquals(0f, attacker.currentMovement, 0f)
+            assertEquals(0f, defender.currentMovement, 0f)
             assertNull(origin.militaryUnit)
             assertNull(target.militaryUnit)
-            assertFalse(attacker in attacker.civInfo.getCivUnits())
+            assertFalse(attacker in owner.getCivUnits())
             assertFalse(defender in defender.civInfo.getCivUnits())
+            val replacement = requireNotNull(owner.placeUnitNearTile(origin.position, "Warrior"))
+            assertSame(replacement, origin.militaryUnit)
+            outcome.apply(null)
+            assertSame(replacement, origin.militaryUnit)
+            assertTrue(replacement in owner.getCivUnits())
+            assertFalse(replacement.isDestroyed)
         }
     }
 
@@ -127,6 +150,213 @@ class WorldBattleTest {
             assertTrue(city.garrisonInfo.getTroopAt(0)!!.currentAmount > 0)
             assertTrue(hero.army.getTroopAt(0)!!.currentAmount > 0)
             assertEquals(movement, hero.currentMovement, 0f)
+            assertEquals(attacks, hero.attacksThisTurn)
+        }
+    }
+
+    /** Повторное завершение дуэли и закрытие экрана не списывают вторую атаку. */
+    @Test
+    fun tacticalDuelAppliesVictoryOnlyOnce() {
+        withHeroes { attacker, defender ->
+            val origin = attacker.currentTile
+            val target = defender.currentTile
+            val attacks = attacker.attacksThisTurn
+            val memories = attacker.attacksSinceTurnStart.size
+            val session = com.unciv.logic.battle.WorldBattleSession.create(
+                MapUnitCombatant(attacker), MapUnitCombatant(defender), seed = 42L
+            )
+            assertSame(attacker.army, session.manager.getAttackerArmy())
+            assertSame(defender.army, session.manager.getDefenderArmy())
+            val result = session.resolveAutomated(maxTurns = 200)
+            assertEquals(BattleTermination.VICTORY, result.termination)
+            assertEquals(true, result.winnerIsAttacker)
+            val survivors = attacker.army.getTroopAt(0)!!.currentAmount
+            assertTrue(survivors in 1..50)
+            assertTrue(defender.army.getAllTroops().all { it == null })
+            assertFalse(session.finish(result.termination))
+            session.consumeWorldAttack()
+            assertSame(attacker, origin.militaryUnit)
+            assertNull(target.militaryUnit)
+            assertFalse(defender in defender.civInfo.getCivUnits())
+            assertEquals(survivors, attacker.army.getTroopAt(0)!!.currentAmount)
+            assertEquals(attacks + 1, attacker.attacksThisTurn)
+            assertEquals(memories + 1, attacker.attacksSinceTurnStart.size)
+            assertEquals(target.position, attacker.attacksSinceTurnStart.last())
+            assertEquals(0f, attacker.currentMovement, 0f)
+        }
+    }
+
+    /** ИИ сравнивает живые армии. Слабая сторона сохраняет ход, сильная вступает в бой. */
+    @Test
+    fun automationChoosesDuelByArmyStrength() {
+        withHeroes { strong, weak ->
+            strong.civInfo.updateViewableTiles()
+            weak.civInfo.updateViewableTiles()
+            val movement = weak.currentMovement
+            val attacks = weak.attacksThisTurn
+            assertTrue(strong.currentTile in weak.civInfo.viewableTiles)
+            assertTrue(weak.currentTile in strong.civInfo.viewableTiles)
+            assertFalse(
+                com.unciv.logic.battle.WorldBattleThreat.shouldAttack(
+                    weak,
+                    strong.currentTile
+                )
+            )
+            assertFalse(
+                com.unciv.logic.automation.unit.BattleHelper.tryAttackNearbyEnemy(
+                    weak,
+                    stayOnTile = true
+                )
+            )
+            assertEquals(movement, weak.currentMovement, 0f)
+            assertEquals(attacks, weak.attacksThisTurn)
+            assertEquals(1, weak.army.getTroopAt(0)!!.currentAmount)
+            assertTrue(
+                com.unciv.logic.battle.WorldBattleThreat.shouldAttack(
+                    strong,
+                    weak.currentTile
+                )
+            )
+            assertTrue(
+                com.unciv.logic.automation.unit.BattleHelper.tryAttackNearbyEnemy(
+                    strong,
+                    stayOnTile = true
+                )
+            )
+            assertFalse(weak in weak.civInfo.getCivUnits())
+            assertEquals(0f, strong.currentMovement, 0f)
+        }
+    }
+
+    /** Герой подходит к слабому гарнизону без расхода атаки, а перед сильным сохраняет движение. */
+    @Test
+    fun cityApproachDependsOnGarrisonAndStopsOutsideCenter() {
+        val previousInput = com.badlogic.gdx.Gdx.input
+        com.badlogic.gdx.Gdx.input = com.badlogic.gdx.backends.headless.mock.input.MockInput()
+        try {
+            withHeroes { hero, defender ->
+                val owner = defender.civInfo
+                val founder = MapUnit().apply {
+                    civInfo = owner
+                    this.owner = owner.civName
+                    army.setTransients(owner, this)
+                }
+                val city = CityInfo(owner, Vector2(-2f, 0f), founder)
+                val center = city.getCenterTile()
+                city.garrisonInfo = ArmyInfo(owner, 2).apply { addUnits("Spearman", 100) }
+                hero.civInfo.updateViewableTiles()
+                val origin = hero.currentTile
+                val movement = hero.currentMovement
+                val attacks = hero.attacksThisTurn
+                assertEquals(2, origin.aerialDistanceTo(center))
+                assertTrue(center in hero.civInfo.viewableTiles)
+                assertFalse(com.unciv.logic.battle.CityCombatant(city).canAttack())
+                assertFalse(
+                    com.unciv.logic.automation.unit.UnitAutomation.tryHeadTowardsEnemyCity(
+                        hero
+                    )
+                )
+                assertSame(origin, hero.currentTile)
+                assertEquals(movement, hero.currentMovement, 0f)
+                city.garrisonInfo = ArmyInfo(owner, 2).apply { addUnits("Spearman", 1) }
+                assertTrue(
+                    com.unciv.logic.automation.unit.UnitAutomation.tryHeadTowardsEnemyCity(
+                        hero
+                    )
+                )
+                assertEquals(1, hero.currentTile.aerialDistanceTo(center))
+                assertTrue(hero.currentMovement < movement)
+                assertEquals(attacks, hero.attacksThisTurn)
+                assertSame(owner, city.ownerOrNull)
+                assertEquals(1, city.garrisonInfo.getTroopAt(0)!!.currentAmount)
+            }
+        } finally {
+            com.badlogic.gdx.Gdx.input = previousInput
+        }
+    }
+
+    /** Прямой вызов не позволяет начать тактическую дуэль через одну клетку. */
+    @Test
+    fun distantDuelDoesNotConsumeMovementOrTroops() {
+        withHeroes { hero, defender ->
+            val enemy =
+                    requireNotNull(defender.civInfo.placeUnitNearTile(Vector2(-2f, 0f), "Warrior"))
+            enemy.army = ArmyInfo(defender.civInfo, 2).apply { addUnits("Spearman", 1) }
+            hero.civInfo.updateViewableTiles()
+            val origin = hero.currentTile
+            val target = enemy.currentTile
+            assertEquals(2, origin.aerialDistanceTo(target))
+            assertTrue(target in hero.civInfo.viewableTiles)
+            val movement = hero.currentMovement
+            val attacks = hero.attacksThisTurn
+            Battle.attack(MapUnitCombatant(hero), MapUnitCombatant(enemy))
+            assertSame(hero, origin.militaryUnit)
+            assertSame(enemy, target.militaryUnit)
+            assertEquals(movement, hero.currentMovement, 0f)
+            assertEquals(attacks, hero.attacksThisTurn)
+            assertEquals(50, hero.army.getTroopAt(0)!!.currentAmount)
+            assertEquals(1, enemy.army.getTroopAt(0)!!.currentAmount)
+        }
+    }
+
+    /** Восстановление снимает прежние специальные режимы и сохраняет обычное действие и армию. */
+    @Test
+    fun restoringLegacyActionsPreservesArmyAndMovement() {
+        CityTestFixture().use { fixture ->
+            val hero =
+                    requireNotNull(fixture.civilization.placeUnitNearTile(Vector2.Zero, "Warrior"))
+            hero.army = ArmyInfo(fixture.civilization, 4).apply {
+                addUnits("Archer", 7)
+                addUnits("Spearman", 11)
+            }
+            val troops = hero.army.getAllTroops().filterNotNull()
+                .map { Triple(it.id, it.unitName, it.currentAmount) }
+            assertEquals(2, troops.size)
+            val origin = hero.currentTile
+            val movement = hero.currentMovement
+            val attacks = hero.attacksThisTurn
+            val obsolete = listOf(
+                com.unciv.models.UnitActionType.Paradrop, com.unciv.models.UnitActionType.AirSweep,
+                com.unciv.models.UnitActionType.SetUp
+            )
+            for (mode in obsolete) {
+                hero.action = mode.value
+                hero.setTransients(fixture.ruleset)
+                assertNull(mode.name, hero.action)
+                assertSame(origin, hero.currentTile)
+                assertSame(hero, origin.militaryUnit)
+                assertEquals(movement, hero.currentMovement, 0f)
+                assertEquals(attacks, hero.attacksThisTurn)
+                assertEquals(
+                    troops,
+                    hero.army.getAllTroops().filterNotNull()
+                        .map { Triple(it.id, it.unitName, it.currentAmount) })
+            }
+            hero.action = com.unciv.models.UnitActionType.Explore.value
+            hero.setTransients(fixture.ruleset)
+            assertTrue(hero.isExploring())
+        }
+    }
+
+    /** Старое значение действия не позволяет перескочить за пределы маршрута текущего хода. */
+    @Test
+    fun legacyParadropCannotBypassMovementRange() {
+        CityTestFixture().use { fixture ->
+            val hero =
+                    requireNotNull(fixture.civilization.placeUnitNearTile(Vector2.Zero, "Warrior"))
+            hero.currentMovement = 1f
+            val origin = hero.currentTile
+            val destination = fixture.game.tileMap[4, 0]
+            val attacks = hero.attacksThisTurn
+            val reachable = hero.movement.getReachableTilesInCurrentTurn().toSet()
+            assertFalse(destination in reachable)
+            hero.action = com.unciv.models.UnitActionType.Paradrop.value
+            assertEquals(reachable, hero.movement.getReachableTilesInCurrentTurn().toSet())
+            hero.movement.moveToTile(destination)
+            assertSame(origin, hero.currentTile)
+            assertSame(hero, origin.militaryUnit)
+            assertNull(destination.militaryUnit)
+            assertEquals(1f, hero.currentMovement, 0f)
             assertEquals(attacks, hero.attacksThisTurn)
         }
     }

@@ -2,9 +2,7 @@
 
 import com.unciv.Constants
 import com.unciv.logic.automation.Automation
-import com.unciv.logic.battle.Battle
 import com.unciv.logic.battle.GreatGeneralImplementation
-import com.unciv.logic.battle.MapUnitCombatant
 import com.unciv.logic.city.CityInfo
 import com.unciv.logic.civilization.CivilizationInfo
 import com.unciv.logic.civilization.diplomacy.DiplomacyFlags
@@ -415,133 +413,6 @@ object SpecificUnitAutomation {
             // Don't go if it takes too long
             .filter { it.getCenterTile().aerialDistanceTo(unit.currentTile) <= 20 }
             .maxByOrNull { it.religion.getPressureDeficit(unit.civInfo.religionManager.religion?.name) }
-    }
-
-    fun automateFighter(unit: MapUnit) {
-        val tilesInRange = unit.currentTile.getTilesInDistance(unit.getRange())
-        val enemyAirUnitsInRange = tilesInRange
-                .flatMap { it.airUnits.asSequence() }.filter { it.civInfo.isAtWarWith(unit.civInfo) }
-
-        if (enemyAirUnitsInRange.any()) return // we need to be on standby in case they attack
-
-        if (BattleHelper.tryAttackNearbyEnemy(unit)) return
-
-        if (tryRelocateToCitiesWithEnemyNearBy(unit)) return
-
-        val pathsToCities = unit.movement.getAerialPathsToCities()
-        if (pathsToCities.isEmpty()) return // can't actually move anywhere else
-
-        val citiesByNearbyAirUnits = pathsToCities.keys
-                .groupBy { key ->
-                    key.getTilesInDistance(unit.getMaxMovementForAirUnits())
-                            .count {
-                                val firstAirUnit = it.airUnits.firstOrNull()
-                                firstAirUnit != null && firstAirUnit.civInfo.isAtWarWith(unit.civInfo)
-                            }
-                }
-
-        if (citiesByNearbyAirUnits.keys.any { it != 0 }) {
-            val citiesWithMostNeedOfAirUnits = citiesByNearbyAirUnits.maxByOrNull { it.key }!!.value
-            //todo: maybe group by size and choose highest priority within the same size turns
-            val chosenCity = citiesWithMostNeedOfAirUnits.minByOrNull { pathsToCities.getValue(it).size }!! // city with min path = least turns to get there
-            val firstStepInPath = pathsToCities.getValue(chosenCity).first()
-            unit.movement.moveToChosenTile(firstStepInPath)
-            return
-        }
-
-        // no city needs fighters to defend, so let's attack stuff from the closest possible location
-        tryMoveToCitiesToAerialAttackFrom(pathsToCities, unit)
-
-    }
-
-    fun automateBomber(unit: MapUnit) {
-        if (BattleHelper.tryAttackNearbyEnemy(unit)) return
-
-        if (tryRelocateToCitiesWithEnemyNearBy(unit)) return
-
-        val pathsToCities = unit.movement.getAerialPathsToCities()
-        if (pathsToCities.isEmpty()) return // can't actually move anywhere else
-        tryMoveToCitiesToAerialAttackFrom(pathsToCities, unit)
-    }
-
-    private fun tryMoveToCitiesToAerialAttackFrom(pathsToCities: HashMap<TileInfo, ArrayList<TileInfo>>, airUnit: MapUnit) {
-        val citiesThatCanAttackFrom = pathsToCities.keys
-            .filter { destinationCity ->
-                destinationCity != airUnit.currentTile
-                        && destinationCity.getTilesInDistance(airUnit.getRange())
-                    .any { BattleHelper.containsAttackableEnemy(it, MapUnitCombatant(airUnit)) }
-            }
-        if (citiesThatCanAttackFrom.isEmpty()) return
-
-        //todo: this logic looks similar to some parts of automateFighter, maybe pull out common code
-        //todo: maybe group by size and choose highest priority within the same size turns
-        val closestCityThatCanAttackFrom =
-            citiesThatCanAttackFrom.minByOrNull { pathsToCities[it]!!.size }!!
-        val firstStepInPath = pathsToCities[closestCityThatCanAttackFrom]!!.first()
-        airUnit.movement.moveToChosenTile(firstStepInPath)
-    }
-
-    fun automateNukes(unit: MapUnit) {
-        val tilesInRange = unit.currentTile.getTilesInDistance(unit.getRange())
-        for (tile in tilesInRange) {
-            // For now AI will only use nukes against cities because in all honesty that's the best use for them.
-            if (tile.isCityCenter() && tile.getOwner()!!.isAtWarWith(unit.civInfo) && Battle.mayUseNuke(MapUnitCombatant(unit), tile)) {
-                val blastRadius = unit.getMatchingUniques(UniqueType.BlastRadius)
-                    .firstOrNull()?.params?.get(0)?.toInt() ?: 2
-                val tilesInBlastRadius = tile.getTilesInDistance(blastRadius)
-                val civsInBlastRadius = tilesInBlastRadius.mapNotNull { it.getOwner() } +
-                        tilesInBlastRadius.mapNotNull { it.getFirstUnit()?.civInfo }
-                // Don't nuke if it means we will be declaring war on someone!
-                if (civsInBlastRadius.none { it != unit.civInfo && !it.isAtWarWith(unit.civInfo) }) {
-                    Battle.NUKE(MapUnitCombatant(unit), tile)
-                    return
-                }
-            }
-        }
-        tryRelocateToNearbyAttackableCities(unit)
-    }
-
-    // This really needs to be changed, to have better targeting for missiles
-    fun automateMissile(unit: MapUnit) {
-        if (BattleHelper.tryAttackNearbyEnemy(unit)) return
-        tryRelocateToNearbyAttackableCities(unit)
-    }
-
-    private fun tryRelocateToNearbyAttackableCities(unit: MapUnit) {
-        val tilesInRange = unit.currentTile.getTilesInDistance(unit.getRange())
-        val immediatelyReachableCities = tilesInRange
-            .filter { unit.movement.canMoveTo(it) }
-
-        for (city in immediatelyReachableCities) if (city.getTilesInDistance(unit.getRange())
-                .any { it.isCityCenter() && it.getOwner()!!.isAtWarWith(unit.civInfo) }
-        ) {
-            unit.movement.moveToChosenTile(city)
-            return
-        }
-
-        if (unit.baseUnit.isAirUnit()) {
-            val pathsToCities = unit.movement.getAerialPathsToCities()
-            if (pathsToCities.isEmpty()) return // can't actually move anywhere else
-            tryMoveToCitiesToAerialAttackFrom(pathsToCities, unit)
-        } else UnitAutomation.tryHeadTowardsEnemyCity(unit)
-    }
-
-    private fun tryRelocateToCitiesWithEnemyNearBy(unit: MapUnit): Boolean {
-        val immediatelyReachableCitiesAndCarriers = unit.currentTile
-                .getTilesInDistance(unit.getMaxMovementForAirUnits()).filter { unit.movement.canMoveTo(it) }
-
-        for (city in immediatelyReachableCitiesAndCarriers) {
-            if (city.getTilesInDistance(unit.getRange())
-                            .any {
-                                BattleHelper.containsAttackableEnemy(
-                                    it,
-                                    MapUnitCombatant(unit)
-                                )
-                            }) {
-                return unit.movement.moveToChosenTile(city)
-            }
-        }
-        return false
     }
 
     fun foundReligion(unit: MapUnit) {

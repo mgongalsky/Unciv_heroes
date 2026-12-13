@@ -4,9 +4,6 @@ import com.unciv.Constants
 import com.unciv.logic.automation.Automation
 import com.unciv.logic.automation.ThreatLevel
 import com.unciv.logic.automation.unit.UnitAutomation
-import com.unciv.logic.battle.BattleDamage
-import com.unciv.logic.battle.CityCombatant
-import com.unciv.logic.battle.MapUnitCombatant
 import com.unciv.logic.city.CityInfo
 import com.unciv.logic.city.INonPerpetualConstruction
 import com.unciv.logic.city.PerpetualConstruction
@@ -47,7 +44,7 @@ import kotlin.math.min
 
 object NextTurnAutomation {
 
-    /** Выполняет фазы AI до победы; завершённые игровые операции не прерываются посередине. */
+    /** Выполняет фазы ИИ до победы, завершая начатые игровые операции. */
     fun automateCivMoves(civInfo: CivilizationInfo) {
         if (civInfo.gameInfo.shouldStopForVictory) return
         if (civInfo.isBarbarian()) return BarbarianAutomation(civInfo).automate()
@@ -72,7 +69,6 @@ object NextTurnAutomation {
             civInfo.cityStateFunctions.updateDiplomaticRelationshipForCityState()
         }
         chooseTechToResearch(civInfo)
-        automateCityBombardment(civInfo)
         if (civInfo.gameInfo.shouldStopForVictory) return
         useGold(civInfo)
         if (!civInfo.isCityState()) {
@@ -723,96 +719,73 @@ object NextTurnAutomation {
             civInfo.getDiplomacyManager(civWithBestMotivationToAttack.first).declareWar()
     }
 
+    /** Учитывает возможность победить видимый гарнизон, достижимость цели и отношения сторон. */
     private fun motivationToAttack(civInfo: CivilizationInfo, otherCiv: CivilizationInfo): Int {
         val closestCities = getClosestCities(civInfo, otherCiv) ?: return 0
-        val baseForce = 30f
-
-        val ourCombatStrength = civInfo.getStatForRanking(RankingType.Force).toFloat() + baseForce
-        var theirCombatStrength = otherCiv.getStatForRanking(RankingType.Force).toFloat() + baseForce
-
-        //for city-states, also consider their protectors
-        if (otherCiv.isCityState() and otherCiv.getProtectorCivs().isNotEmpty()) {
-            theirCombatStrength += otherCiv.getProtectorCivs().filterNot { it == civInfo }.sumOf{it.getStatForRanking(RankingType.Force)}
-        }
-
-        if (theirCombatStrength > ourCombatStrength) return 0
-
         val ourCity = closestCities.city1
         val theirCity = closestCities.city2
-
-        if (civInfo.getCivUnits().filter { it.isMilitary() }.none {
-                val damageRecievedWhenAttacking =
-                    BattleDamage.calculateDamageToAttacker(
-                        MapUnitCombatant(it),
-                        CityCombatant(theirCity)
-                    )
-                damageRecievedWhenAttacking < 100
-            })
-                return 0 // You don't have any units that can attack this city without dying, don't declare war.
-
+        val target = theirCity.getCenterTile()
+        if (target !in civInfo.viewableTiles) return 0
+        val baseForce = 30f
+        val ourCombatStrength = civInfo.getStatForRanking(RankingType.Force).toFloat() + baseForce
+        var theirCombatStrength =
+                otherCiv.getStatForRanking(RankingType.Force).toFloat() + baseForce
+        if (otherCiv.isCityState()) {
+            theirCombatStrength += otherCiv.getProtectorCivs().filterNot { it == civInfo }
+                .sumOf { it.getStatForRanking(RankingType.Force) }
+        }
+        if (theirCombatStrength > ourCombatStrength) return 0
+        val hasArmy = civInfo.getCivUnits().any { unit ->
+            unit.isMilitary() && !unit.isDestroyed && !unit.baseUnit.movesLikeAirUnits() &&
+                    !unit.hasUnique(com.unciv.models.ruleset.unique.UniqueType.CannotAttack) &&
+                    com.unciv.logic.battle.WorldBattleThreat.shouldAttack(unit, target)
+        }
+        if (!hasArmy) return 0
         fun isTileCanMoveThrough(tileInfo: TileInfo): Boolean {
             val owner = tileInfo.getOwner()
-            return !tileInfo.isImpassible()
-                    && (owner == otherCiv || owner == null || civInfo.canPassThroughTiles(owner))
+            return !tileInfo.isImpassible() &&
+                    (owner == otherCiv || owner == null || civInfo.canPassThroughTiles(owner))
         }
 
-        val reachableEnemyCitiesBfs = BFS(civInfo.getCapital()!!.getCenterTile()) { isTileCanMoveThrough(it) }
-        reachableEnemyCitiesBfs.stepToEnd()
-        val reachableEnemyCities = otherCiv.cities.filter { reachableEnemyCitiesBfs.hasReachedTile(it.getCenterTile()) }
-        if (reachableEnemyCities.isEmpty()) return 0 // Can't even reach the enemy city, no point in war.
-
-
+        val capital = civInfo.getCapital() ?: return 0
+        val reachableEnemyCitiesBfs = BFS(capital.getCenterTile()) { isTileCanMoveThrough(it) }
+        reachableEnemyCitiesBfs.stepUntilDestination(target)
+        if (!reachableEnemyCitiesBfs.hasReachedTile(target)) return 0
         val modifierMap = HashMap<String, Int>()
         val combatStrengthRatio = ourCombatStrength / theirCombatStrength
-        val combatStrengthModifier = when {
+        modifierMap["Relative combat strength"] = when {
             combatStrengthRatio > 3f -> 30
             combatStrengthRatio > 2.5f -> 25
             combatStrengthRatio > 2f -> 20
             combatStrengthRatio > 1.5f -> 10
             else -> 0
         }
-        modifierMap["Relative combat strength"] = combatStrengthModifier
-
-
-        if (closestCities.aerialDistance > 7)
-            modifierMap["Far away cities"] = -10
-
-        val landPathBFS = BFS(ourCity.getCenterTile()) {
-            it.isLand && isTileCanMoveThrough(it)
-        }
-
-        landPathBFS.stepUntilDestination(theirCity.getCenterTile())
-        if (!landPathBFS.hasReachedTile(theirCity.getCenterTile()))
-            modifierMap["No land path"] = -10
-
+        if (closestCities.aerialDistance > 7) modifierMap["Far away cities"] = -10
+        val landPathBFS = BFS(ourCity.getCenterTile()) { it.isLand && isTileCanMoveThrough(it) }
+        landPathBFS.stepUntilDestination(target)
+        if (!landPathBFS.hasReachedTile(target)) modifierMap["No land path"] = -10
         val diplomacyManager = civInfo.getDiplomacyManager(otherCiv)
-        if (diplomacyManager.hasFlag(DiplomacyFlags.ResearchAgreement))
-            modifierMap["Research Agreement"] = -5
-
-        if (diplomacyManager.hasFlag(DiplomacyFlags.DeclarationOfFriendship))
-            modifierMap["Declaration of Friendship"] = -10
-
-        val relationshipModifier = when (diplomacyManager.relationshipLevel()) {
+        if (diplomacyManager.hasFlag(DiplomacyFlags.ResearchAgreement)) modifierMap["Research Agreement"] =
+                -5
+        if (diplomacyManager.hasFlag(DiplomacyFlags.DeclarationOfFriendship)) modifierMap["Declaration of Friendship"] =
+                -10
+        modifierMap["Relationship"] = when (diplomacyManager.relationshipLevel()) {
             RelationshipLevel.Unforgivable -> 10
             RelationshipLevel.Enemy -> 5
-            RelationshipLevel.Ally -> -5 // this is so that ally + DoF is not too unbalanced -
-            // still possible for AI to declare war for isolated city
+            RelationshipLevel.Ally -> -5
             else -> 0
         }
-        modifierMap["Relationship"] = relationshipModifier
-
-        if (diplomacyManager.resourcesFromTrade().any { it.amount > 0 })
-            modifierMap["Receiving trade resources"] = -5
-
-        if (theirCity.getTiles().none { tile -> tile.neighbors.any { it.getOwner() == theirCity.civInfo && it.getCity() != theirCity } })
+        if (diplomacyManager.resourcesFromTrade()
+                    .any { it.amount > 0 }
+        ) modifierMap["Receiving trade resources"] = -5
+        if (theirCity.getTiles()
+                    .none { tile -> tile.neighbors.any { it.getOwner() == theirCity.civInfo && it.getCity() != theirCity } }
+        )
             modifierMap["Isolated city"] = 15
-
         if (otherCiv.isCityState()) {
             modifierMap["City-state"] = -20
-            if (otherCiv.getAllyCiv() == civInfo.civName)
-                modifierMap["Allied City-state"] = -20 // There had better be a DAMN good reason
+            if (otherCiv.getAllyCiv() == civInfo.civName) modifierMap["Allied City-state"] = -20
         }
-
         return modifierMap.values.sum()
     }
 
@@ -869,10 +842,6 @@ object NextTurnAutomation {
             if (civInfo.gameInfo.shouldStopForVictory) break
             UnitAutomation.automateUnitMoves(unit)
         }
-    }
-
-    private fun automateCityBombardment(civInfo: CivilizationInfo) {
-        for (city in civInfo.cities) UnitAutomation.tryBombardEnemy(city)
     }
 
     private fun reassignWorkedTiles(civInfo: CivilizationInfo) {

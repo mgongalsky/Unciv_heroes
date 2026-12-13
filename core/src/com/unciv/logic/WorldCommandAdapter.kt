@@ -81,10 +81,11 @@ class WorldCommandAdapter(private val game: GameInfo) {
         }
     }
 
-    /** Тяжёлый поиск пути допускается в фоне. Исполнение повторно проверяет снимок на игровом потоке. */
+    /** Фоновый расчёт подготавливает шаг для повторной проверки на игровом потоке. */
     fun prepareMove(command: WorldCommand): PreparedMove? {
         val move = command.action as? WorldAction.Move ?: return null
         val hero = findHero(move.actor.id) ?: return null
+        if (hero.baseUnit.movesLikeAirUnits()) return null
         val destination = target(move) ?: return null
         return PreparedMove(command, hero, hero.movement.getTileToMoveToThisTurn(destination))
     }
@@ -118,10 +119,8 @@ class WorldCommandAdapter(private val game: GameInfo) {
                 is WorldAction.Move -> {
                     val hero = findHero(action.actor.id) ?: return false
                     val destination = target(action) ?: return false
-                    if (calculatedHero != null && calculatedHero !== hero) return false
+                    if (hero.baseUnit.movesLikeAirUnits() || calculatedHero != null && calculatedHero !== hero) return false
                     val movement = hero.movement
-                    val special = hero.baseUnit.movesLikeAirUnits() || hero.isPreparingParadrop()
-                    if (special && !movement.canReach(destination)) return false
                     val next = when {
                         action.intent == MoveIntent.STEP -> destination
                         calculatedStep != null -> calculatedStep
@@ -130,10 +129,9 @@ class WorldCommandAdapter(private val game: GameInfo) {
                     }
                     if (next.tileMap !== game.tileMap || next === hero.currentTile || !movement.canMoveTo(
                                 next
-                            )
+                            ) ||
+                            !movement.getDistanceToTiles().containsKey(next)
                     ) return false
-                    if (special && next !== destination) return false
-                    if (!special && !movement.getDistanceToTiles().containsKey(next)) return false
                     step = next
                     true
                 }

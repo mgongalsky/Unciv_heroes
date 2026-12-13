@@ -96,3 +96,11 @@
 ### M5-A. Исходные проверки столкновений
 
 В MaxVibes запустить TESTS для `com.unciv.testing.characterization.scenario.WorldBattleTest`. Проверки дуэли ИИ, взаимного уничтожения и лимита выполняются без графики. `com.unciv.testing.WorldBattleScreenTest` открывает настоящий экран Desktop. `com.unciv.testing.ArenaRealBattleTest` сравнивает самостоятельный бой и игровой адаптер. [Результаты и известные сбои](Plan/STEP_05_Battles.md) · [Границы исполнения](Research/RESEARCH.md).
+
+### M5-B. Бой на мировой карте
+
+Для выбора подхода используйте `BattleHelper.getAttackableEnemies`. Явный перечень клеток ограничивает текущий обзор. `WorldBattleThreat.assess` получает численность живых отрядов, навыки героев и дальность по правилам партии. `BattleTable` показывает этот результат и повторно проверяет выбор перед нажатием. Для пустого нейтрального города действует `NeutralCityEntry.enterThisTurn`.
+
+ИИ вызывает `Battle.moveAndAttack`. Экран разделяет `movePreparingAttack` и `attackPrepared` для звукового сопровождения. В `Battle.attack` допуск проверяется до и после `StoryBattleEvents.beforeAttack`. Атакующий ИИ вызывает `WorldBattleSession.resolveAutomated`, атакующий игрок открывает `BattleScreen`. Обе ветки используют настоящие армии. `runAutomated` выполняет только тактику, для применения исхода нужен `finish`. При обычном автоматическом запуске оба шага уже выполняет `resolveAutomated`.
+
+Экран формирует отчёт до очистки армий и применяет исход до показа окна результата. При досрочном выходе `interrupt` фиксирует потери и расход атаки. Повторно вызывать `manager.finishBattle` или обработчик карты из окна результата нельзя. Самостоятельная арена не применяет последствия к карте. [Результаты проверок](Plan/STEP_05_Battles.md).

@@ -441,7 +441,6 @@ open class CityInfo : IsPartOfGameInfoSerialization, Json.Serializable {
         return toReturn
     }
 
-    fun canBombard() = !attackedThisTurn && !isInResistance()
     fun getCenterTile(): TileInfo = centerTileInfo
     fun getTiles(): Sequence<TileInfo> = tiles.asSequence().map { tileMap[it] }
     fun getWorkableTiles() = tilesInRange.asSequence().filter { it.getOwner() == civInfo }

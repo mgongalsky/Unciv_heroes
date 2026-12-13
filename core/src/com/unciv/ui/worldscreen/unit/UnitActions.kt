@@ -45,26 +45,21 @@ object UnitActions {
         val tile = unit.getTile()
         val unitTable = worldScreen.bottomUnitTable
         val actionList = ArrayList<UnitAction>()
-
-        // Add View Hero action first so it's always visible
         addHeroViewActions(actionList, unit, false)
-
-        if (unit.isMoving())
-            actionList += UnitAction(UnitActionType.StopMovement) { unit.action = null }
-        if (unit.isExploring())
-            actionList += UnitAction(UnitActionType.StopExploration) { unit.action = null }
-        if (unit.isAutomated())
-            actionList += UnitAction(UnitActionType.StopAutomation) { unit.action = null }
-
+        if (unit.isMoving()) actionList += UnitAction(UnitActionType.StopMovement) {
+            unit.action = null
+        }
+        if (unit.isExploring()) actionList += UnitAction(UnitActionType.StopExploration) {
+            unit.action = null
+        }
+        if (unit.isAutomated()) actionList += UnitAction(UnitActionType.StopAutomation) {
+            unit.action = null
+        }
         addSleepActions(actionList, unit, false)
         addFortifyActions(actionList, unit, false)
-
         addPromoteAction(unit, actionList)
         addUnitUpgradeAction(unit, actionList)
         addPillageAction(unit, actionList, worldScreen)
-        addParadropAction(unit, actionList)
-        addAirSweepAction(unit, actionList)
-        addSetupAction(unit, actionList)
         addFoundCityAction(unit, actionList, tile)
         addBuildingImprovementsAction(unit, actionList, tile, worldScreen, unitTable)
         addRepairAction(unit, actionList)
@@ -74,11 +69,8 @@ object UnitActions {
         addEnhanceReligionAction(unit, actionList)
         actionList += getImprovementConstructionActions(unit, tile)
         addExplorationActions(unit, actionList)
-
         addWaitAction(unit, actionList, worldScreen)
-
         addToggleActionsAction(unit, actionList, unitTable)
-
         return actionList
     }
 
@@ -260,49 +252,6 @@ object UnitActions {
             action = {
                 UncivGame.Current.pushScreen(PromotionPickerScreen(unit))
             }.takeIf { unit.currentMovement > 0 && unit.attacksThisTurn == 0 })
-    }
-
-    private fun addSetupAction(unit: MapUnit, actionList: ArrayList<UnitAction>) {
-        if (!unit.hasUnique(UniqueType.MustSetUp) || unit.isEmbarked()) return
-        val isSetUp = unit.isSetUpForSiege()
-        actionList += UnitAction(UnitActionType.SetUp,
-                isCurrentAction = isSetUp,
-                action = {
-                    unit.action = UnitActionType.SetUp.value
-                    unit.useMovementPoints(1f)
-                }.takeIf { unit.currentMovement > 0 && !isSetUp })
-    }
-
-    private fun addParadropAction(unit: MapUnit, actionList: ArrayList<UnitAction>) {
-        val paradropUniques =
-            unit.getMatchingUniques(UniqueType.MayParadrop)
-        if (!paradropUniques.any() || unit.isEmbarked()) return
-        unit.paradropRange = paradropUniques.maxOfOrNull { it.params[0] }!!.toInt()
-        actionList += UnitAction(UnitActionType.Paradrop,
-            isCurrentAction = unit.isPreparingParadrop(),
-            action = {
-                if (unit.isPreparingParadrop()) unit.action = null
-                else unit.action = UnitActionType.Paradrop.value
-            }.takeIf {
-                unit.currentMovement == unit.getMaxMovement().toFloat() &&
-                        unit.currentTile.isFriendlyTerritory(unit.civInfo) &&
-                        !unit.isEmbarked()
-            })
-    }
-
-    private fun addAirSweepAction(unit: MapUnit, actionList: ArrayList<UnitAction>) {
-        val airsweepUniques =
-            unit.getMatchingUniques(UniqueType.CanAirsweep)
-        if (!airsweepUniques.any()) return
-        actionList += UnitAction(UnitActionType.AirSweep,
-            isCurrentAction = unit.isPreparingAirSweep(),
-            action = {
-                if (unit.isPreparingAirSweep()) unit.action = null
-                else unit.action = UnitActionType.AirSweep.value
-            }.takeIf {
-                unit.canAttack()
-            }
-        )
     }
 
     private fun addPillageAction(unit: MapUnit, actionList: ArrayList<UnitAction>, worldScreen: WorldScreen) {

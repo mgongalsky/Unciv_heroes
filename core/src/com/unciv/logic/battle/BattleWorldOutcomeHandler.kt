@@ -59,11 +59,9 @@ class BattleWorldOutcomeHandler(
         if (defeated is MapUnitCombatant) removeUnit(defeated)
     }
 
-    /** Убирает юнит и с клетки, и из списка владельца, затем обновляет видимость. */
+    /** Завершает жизненный цикл проигравшего юнита один раз, включая снятие защиты соседних клеток. */
     private fun removeUnit(combatant: MapUnitCombatant) {
         val unit = combatant.unit
-        unit.removeFromTile()
-        unit.civInfo.removeUnit(unit)
-        unit.civInfo.updateViewableTiles()
+        if (!unit.isDestroyed) unit.destroy()
     }
 }

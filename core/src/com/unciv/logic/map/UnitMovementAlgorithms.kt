@@ -277,36 +277,21 @@ class UnitMovementAlgorithms(val unit: MovableUnit) {
         }
     }
 
+    /** Выбирает достижимую в текущем ходу часть маршрута или ближайший свободный подход. */
     fun getTileToMoveToThisTurn(finalDestination: TileInfo): TileInfo {
-
         val currentTile = unit.getTile()
-        if (currentTile == finalDestination) return currentTile
-
-        // If we can fly, head there directly
-        if ((unit.baseUnit.movesLikeAirUnits() || (unit is MapUnit && unit.isPreparingParadrop())) && canMoveTo(finalDestination)) return finalDestination
-
+        if (currentTile == finalDestination || unit.baseUnit.movesLikeAirUnits()) return currentTile
         val distanceToTiles = getDistanceToTiles()
 
         class UnreachableDestinationException(msg: String) : Exception(msg)
-
-        // If the tile is far away, we need to build a path how to get there, and then take the first step
         if (!distanceToTiles.containsKey(finalDestination))
             return getShortestPath(finalDestination).firstOrNull()
                 ?: throw UnreachableDestinationException("$unit ${unit.currentTile} cannot reach $finalDestination")
-
-        // we should be able to get there this turn
-        if (canMoveTo(finalDestination))
-            return finalDestination
-
-        // Someone is blocking to the path to the final tile...
-        val destinationNeighbors = finalDestination.neighbors
-        return when (currentTile) {
-            in destinationNeighbors -> currentTile // We're right nearby anyway, no need to move
-            else -> destinationNeighbors.asSequence()
-                .filter { distanceToTiles.containsKey(it) && canMoveTo(it) }
-                .minByOrNull { distanceToTiles.getValue(it).totalDistance } // we can get a little closer
-                    ?: currentTile // We can't get closer...
-        }
+        if (canMoveTo(finalDestination)) return finalDestination
+        val neighbors = finalDestination.neighbors
+        if (currentTile in neighbors) return currentTile
+        return neighbors.asSequence().filter { distanceToTiles.containsKey(it) && canMoveTo(it) }
+            .minByOrNull { distanceToTiles.getValue(it).totalDistance } ?: currentTile
     }
 
     /** Приближение к цели не переназначает действие автоматизации на следующий ход. */
@@ -332,32 +317,22 @@ class UnitMovementAlgorithms(val unit: MovableUnit) {
         return unit.currentTile
     }
 
-    /** This is performance-heavy - use as last resort, only after checking everything else!
-     * Also note that REACHABLE tiles are not necessarily tiles that the unit CAN ENTER */
-    fun canReach(destination: TileInfo): Boolean {
-        if (unit.baseUnit.movesLikeAirUnits() || (unit is MapUnit && unit.isPreparingParadrop()))
-            return canReachInCurrentTurn(destination)
-        return getShortestPath(destination).any()
-    }
+    /** Проверяет наличие маршрута до цели. Возможность остановки проверяется отдельно. */
+    fun canReach(destination: TileInfo): Boolean =
+            !unit.baseUnit.movesLikeAirUnits() && getShortestPath(destination).any()
 
-    private fun canReachInCurrentTurn(destination: TileInfo): Boolean {
-        if (unit.baseUnit.movesLikeAirUnits() && unit is MapUnit)
-            return unit.currentTile.aerialDistanceTo(destination) <= unit.getMaxMovementForAirUnits()
-        if (unit is MapUnit && unit.isPreparingParadrop())
-            return getDistance(unit.currentTile.position, destination.position) <= unit.paradropRange && canParadropOn(destination)
-        return getDistanceToTiles().containsKey(destination)
-    }
+    private fun canReachInCurrentTurn(destination: TileInfo): Boolean =
+            !unit.baseUnit.movesLikeAirUnits() && getDistanceToTiles().containsKey(destination)
 
-    fun getReachableTilesInCurrentTurn(targetTile: TileInfo? = null, context: IMovementContext = HeroMovementContext(unit)): Sequence<TileInfo> {
-        return when {
-            unit is MapUnit && unit.baseUnit.movesLikeAirUnits() ->
-                unit.getTile().getTilesInDistanceRange(IntRange(1, unit.getMaxMovementForAirUnits()))
-            unit is MapUnit && unit.isPreparingParadrop() ->
-                unit.getTile().getTilesInDistance(unit.paradropRange)
-                    .filter { unit.movement.canParadropOn(it) }
-            else ->
-                unit.movement.getDistanceToTiles(targetTile = targetTile, context = context).keys.asSequence()
-        }
+    fun getReachableTilesInCurrentTurn(
+        targetTile: TileInfo? = null,
+        context: IMovementContext = HeroMovementContext(unit)
+    ): Sequence<TileInfo> {
+        if (unit.baseUnit.movesLikeAirUnits()) return emptySequence()
+        return unit.movement.getDistanceToTiles(
+            targetTile = targetTile,
+            context = context
+        ).keys.asSequence()
     }
 
     /** Returns whether we can perform a swap move to the specified tile */
@@ -455,54 +430,28 @@ class UnitMovementAlgorithms(val unit: MovableUnit) {
         else if (unit is MapUnit) unit.destroy()
     }
 
-    /** Выполняет движение и обрабатывает посещение после размещения героя. */
+    /** Проходит рассчитанный маршрут по клеткам и обрабатывает посещение после размещения героя. */
     fun moveToTile(destination: TileInfo, considerZoneOfControl: Boolean = true) {
         if (destination == unit.getTile() || (unit is MapUnit && unit.isDestroyed)) return
+        if (unit.baseUnit.movesLikeAirUnits() || destination.tileMap !== unit.getTile().tileMap) return
+        if (unit is MapUnit && com.unciv.logic.story.StoryRuntime.isMapActionBlocked(unit.civInfo.gameInfo)) return
         val storyUnit = (unit as? MapUnit)?.takeIf {
             it.civInfo.gameInfo.tileMap.story != null && com.unciv.logic.story.StoryMapEvents.isEligible(
                 it
             )
         }
-        if (unit is MapUnit && com.unciv.logic.story.StoryRuntime.isMapActionBlocked(unit.civInfo.gameInfo)) return
-        if (unit is MapUnit && unit.baseUnit.movesLikeAirUnits()) {
-            unit.action = null
-            unit.removeFromTile()
-            unit.isTransported = false
-            unit.putInTile(destination)
-            unit.currentMovement = 0f
-            unit.mostRecentMoveType = UnitMovementMemoryType.UnitTeleported
-            return
-        } else if (unit is MapUnit && unit.isPreparingParadrop()) {
-            val from = unit.getTile()
-            val visible = storyUnit?.viewableTiles?.toSet().orEmpty()
-            unit.action = null
-            unit.removeFromTile()
-            unit.putInTile(destination)
-            unit.mostRecentMoveType = UnitMovementMemoryType.UnitTeleported
-            unit.useMovementPoints(1f)
-            unit.attacksThisTurn += 1
-            if (unit.canGarrison()
-                && (unit.getTile().isCityCenter() || destination.isCityCenter())
-                && unit.civInfo.hasUnique(UniqueType.UnitsInCitiesNoMaintenance)
-            ) unit.civInfo.updateStatsForNextTurn()
-            if (storyUnit != null) {
-                com.unciv.logic.story.StoryMapEvents.queueStep(storyUnit, from, visible)
-                com.unciv.logic.story.StoryRuntime.drain(storyUnit.civInfo.gameInfo)
-            }
-            return
-        }
         val distanceToTiles = getDistanceToTiles(considerZoneOfControl)
+        if (!distanceToTiles.containsKey(destination)) return
         val pathToDestination = distanceToTiles.getPathToTile(destination)
         val movableTiles = pathToDestination.takeWhile { canPassThrough(it) }
         val lastReachableTile = movableTiles.lastOrNull { canMoveTo(it) } ?: return
         if (unit is MapUnit) unit.mostRecentMoveType = UnitMovementMemoryType.UnitMoved
         val pathToLastReachableTile = distanceToTiles.getPathToTile(lastReachableTile)
-        if (unit is MapUnit && (unit.isFortified() || unit.isSetUpForSiege() || unit.isSleeping())) unit.action =
-            null
+        if (unit is MapUnit && (unit.isFortified() || unit.isSleeping())) unit.action = null
         val origin = unit.getTile()
         var needToFindNewRoute = false
-        var lastReachedEnterableTile = unit.getTile()
-        var previousTile = unit.getTile()
+        var lastReachedEnterableTile = origin
+        var previousTile = origin
         var passingMovementSpent = 0f
         var storyInterrupted = false
         unit.removeFromTile()
@@ -532,10 +481,10 @@ class UnitMovementAlgorithms(val unit: MovableUnit) {
                     previousVisible
                 )
             previousTile = tile
-            // На проходной занятой клетке останавливаться нельзя; завершаем размещение на следующей доступной.
+            // Сюжет может остановить движение только на клетке, где разрешено размещение.
             if (storyUnit != null && canStop && com.unciv.logic.story.StoryRuntime.isMapActionBlocked(
-                    storyUnit.civInfo.gameInfo
-                )
+                        storyUnit.civInfo.gameInfo
+                    )
             ) {
                 storyInterrupted = true
                 storyUnit.action = null
@@ -558,14 +507,12 @@ class UnitMovementAlgorithms(val unit: MovableUnit) {
             payload.isTransported = true
             payload.mostRecentMoveType = UnitMovementMemoryType.UnitMoved
         }
-        if (unit is MapUnit && unit.canGarrison()
-            && (origin.isCityCenter() || finalTileReached.isCityCenter())
-            && unit.civInfo.hasUnique(UniqueType.UnitsInCitiesNoMaintenance)
+        if (unit is MapUnit && unit.canGarrison() && (origin.isCityCenter() || finalTileReached.isCityCenter()) &&
+                unit.civInfo.hasUnique(UniqueType.UnitsInCitiesNoMaintenance)
         ) unit.civInfo.updateStatsForNextTurn()
         if (!storyInterrupted && needToFindNewRoute && unit.currentTile != origin) {
             val beforeRetry = unit.currentTile
             moveToTile(destination, considerZoneOfControl)
-            // При успешном пересчёте вложенный вызов уже обработал фактическую клетку прибытия.
             if (unit.currentTile !== beforeRetry || (unit is MapUnit && unit.isDestroyed)) return
         }
         if (unit is MapUnit && !unit.isDestroyed && (storyUnit != null || unit.currentTile === destination))
@@ -665,15 +612,6 @@ class UnitMovementAlgorithms(val unit: MovableUnit) {
         return false
     }
 
-    // Can a paratrooper land at this tile?
-    fun canParadropOn(destination: TileInfo): Boolean {
-        if (unit is MapUnit && unit.hasUnique(UniqueType.CannotMove)) return false
-        // Can only move to land tiles within range that are visible and not impassible
-        // Based on some testing done in the base game
-        if (!destination.isLand || destination.isImpassible() || !unit.civInfo.viewableTiles.contains(destination)) return false
-        return true
-    }
-
     /** Проверяет проход по рельефу, границам и юнитам; нейтральный центр дополнительно требует права получить пустой город. */
     fun canPassThrough(tile: TileInfo): Boolean {
         if (unit is MapUnit && unit.hasUnique(UniqueType.CannotMove)) return false
@@ -757,47 +695,6 @@ class UnitMovementAlgorithms(val unit: MovableUnit) {
             context = context)
         pathfindingCache.setDistanceToTiles(considerZoneOfControl, distanceToTiles)
         return distanceToTiles
-    }
-
-    fun getAerialPathsToCities(): HashMap<TileInfo, ArrayList<TileInfo>> {
-        var tilesToCheck = ArrayList<TileInfo>()
-        /** each tile reached points to its parent tile, where we got to it from */
-        val tilesReached = HashMap<TileInfo, TileInfo>()
-
-        val startingTile = unit.currentTile
-        tilesToCheck.add(startingTile)
-        tilesReached[startingTile] = startingTile
-
-
-        while (tilesToCheck.isNotEmpty()) {
-            val newTilesToCheck = ArrayList<TileInfo>()
-            for (currentTileToCheck in tilesToCheck) {
-                val reachableTiles = currentTileToCheck.getTilesInDistance(unit.getRange())
-                        .filter { unit.movement.canMoveTo(it) }
-                for (reachableTile in reachableTiles) {
-                    if (tilesReached.containsKey(reachableTile)) continue
-                    tilesReached[reachableTile] = currentTileToCheck
-                    newTilesToCheck.add(reachableTile)
-                }
-            }
-            tilesToCheck = newTilesToCheck
-        }
-
-        val pathsToCities = HashMap<TileInfo, ArrayList<TileInfo>>()
-
-        for (city in tilesReached.keys) {
-            val path = ArrayList<TileInfo>()
-            var currentCity = city
-            while (currentCity != startingTile) { // we don't add the "starting tile" to the arraylist
-                path.add(currentCity)
-                currentCity = tilesReached[currentCity]!! // go to parent
-            }
-            path.reverse()
-            pathsToCities[city] = path
-        }
-
-        pathsToCities.remove(startingTile)
-        return pathsToCities
     }
 
     /**

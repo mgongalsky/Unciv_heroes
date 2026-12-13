@@ -872,20 +872,21 @@ open class MapUnit(val isMonster: Boolean = false, @Transient private val deferA
 
     //endregion
 
-    //region state-changing functions
+    /** Восстанавливает связи юнита и снимает устаревшие режимы действий из прежних сохранений. */
     fun setTransients(ruleset: Ruleset) {
         promotions.setTransients(this)
-        baseUnit = ruleset.units[name]
-            ?: throw java.lang.Exception("Unit $name is not found!")
-
+        baseUnit = ruleset.units[name] ?: throw java.lang.Exception("Unit $name is not found!")
+        when (action) {
+            UnitActionType.Paradrop.value, UnitActionType.AirSweep.value, UnitActionType.SetUp.value -> action =
+                    null
+        }
         hero = HeroFactory.create(
             source = RulesetHeroDefinitionSource(ruleset),
             unitName = name,
-            currentFood = hero.currentFood, // сохраняем состояние если уже было
+            currentFood = hero.currentFood,
             morale = hero.morale,
             luck = hero.luck
         )
-
         updateUniques(ruleset)
         army.setTransients(civInfo, this)
         refreshProtectedTiles()

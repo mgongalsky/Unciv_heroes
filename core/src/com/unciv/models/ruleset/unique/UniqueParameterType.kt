@@ -474,7 +474,7 @@ enum class UniqueParameterType(
         }
     },
 
-    /** Used by [UniqueType.KillUnitPlunder] and [UniqueType.KillUnitPlunderNearCity], implementation in [Battle.tryEarnFromKilling][com.unciv.logic.battle.Battle.tryEarnFromKilling] */
+    /** Допустимые параметры прежних правил [UniqueType.KillUnitPlunder] и [UniqueType.KillUnitPlunderNearCity]. */
     CostOrStrength("costOrStrength", "Cost", "`Cost` or `Strength`") {
         private val knownValues = setOf("Cost", "Strength")
         override fun getErrorSeverity(

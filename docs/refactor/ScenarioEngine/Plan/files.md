@@ -240,8 +240,52 @@
 - `docs/refactor/ScenarioEngine/Research/RESEARCH.md` — точки входа, расчёт исхода и совместимость.
 - `docs/refactor/ScenarioEngine/CODE_GUIDE.md` — путь запуска проверок.
 
+## M5-B. Общий тактический бой
+
+Пути относительно корня проекта.
+
+- `core/src/com/unciv/ai/AIBattlePolicy.kt` — выбор разрешённой команды ИИ.
+- `tests/src/com/unciv/testing/characterization/scenario/BattleApproachTest.kt` — свободный обход, пропуск и согласованность позиции.
+- `core/src/com/unciv/pure/application/scenario/WorldBattleLifecycle.kt` — однократная оплата и применение завершённого боя.
+- `tests/src/com/unciv/testing/pure/application/scenario/WorldBattleLifecycleTest.kt` — повторные вызовы, порядок, победа, взаимное уничтожение и техническая остановка.
+- `core/src/com/unciv/logic/battle/WorldBattleSession.kt` — подготовка поля и связь с армиями партии.
+- `core/src/com/unciv/logic/battle/NeutralCityBattleSession.kt` — сохранение контракта нейтрального гарнизона.
+- `core/src/com/unciv/logic/battle/Battle.kt` — запуск боя на карте.
+- `core/src/com/unciv/logic/battle/BattleWorldOutcomeHandler.kt` — применение результата к участникам.
+- `core/src/com/unciv/ui/battlescreen/BattleScreen.kt` — общая сессия для игрока и ИИ.
+- `tests/src/com/unciv/testing/characterization/scenario/WorldBattleTest.kt` — проверка нового контракта дуэли на карте.
+- `core/src/com/unciv/logic/battle/WorldBattleThreat.kt` — снимки живых армий для ИИ и предварительной оценки.
+- `core/src/com/unciv/logic/automation/unit/BattleHelper.kt` — выбор доступной цели и клетки подхода.
+- `core/src/com/unciv/logic/automation/unit/UnitAutomation.kt` — подход к противнику и исключение обстрелов городом.
+- `core/src/com/unciv/logic/automation/civilization/NextTurnAutomation.kt` — стратегическая оценка и исключение обстрелов.
+- `core/src/com/unciv/ui/worldscreen/bottombar/BattleTable.kt` — единая оценка армий и проверка перед нажатием.
+- `core/src/com/unciv/ui/worldscreen/WorldMapHolder.kt` — выбор клетки и подсветка доступных подходов.
+- `core/src/com/unciv/logic/battle/CityCombatant.kt` — город как защищаемая цель.
+- `core/src/com/unciv/logic/city/CityInfo.kt` — исключение команды обстрела.
+- `core/src/com/unciv/logic/GameInfo.kt` — уведомления о видимых противниках без предложения обстрела.
+- `core/src/com/unciv/logic/WorldCommandAdapter.kt` — проверка доступности каждого шага.
+- `core/src/com/unciv/logic/automation/unit/SpecificUnitAutomation.kt` — удаление специальных боевых действий ИИ.
+- `core/src/com/unciv/logic/battle/BattleDamage.kt` — удалён прежний расчёт урона на карте.
+- `core/src/com/unciv/logic/battle/CombatAction.kt` — сохранён контекст условий правил.
+- `core/src/com/unciv/logic/battle/GreatGeneralImplementation.kt` — удалён расчёт бонуса старой формулы.
+- `core/src/com/unciv/logic/map/MapUnit.kt` — сброс устаревших режимов при восстановлении.
+- `core/src/com/unciv/logic/map/UnitMovementAlgorithms.kt` — движение по доступному маршруту и события на пройденных клетках.
+- `core/src/com/unciv/logic/story/StoryBattleEvents.kt` — повторный допуск отложенной атаки.
+- `core/src/com/unciv/models/ruleset/unique/UniqueParameterType.kt` — уточнение назначения прежних параметров.
+- `core/src/com/unciv/ui/worldscreen/bottombar/BattleThreatPreview.kt` — вывод оценки и численности живых отрядов.
+- `core/src/com/unciv/ui/worldscreen/bottombar/StandaloneBattleThreatPreview.kt` — оценка демонстрационных армий.
+- `core/src/com/unciv/ui/worldscreen/unit/UnitActions.kt` — удаление специальных действий из меню.
+- `core/src/com/unciv/ui/worldscreen/unit/UnitTable.kt` — выбор юнита без блокировки прежним режимом.
+- `tests/src/com/unciv/testing/city/NeutralCityTargetTest.kt` — проверка видимости при явном списке целей.
+- `tests/src/com/unciv/uniques/TriggeredUniquesTests.kt` — проверка временной политики без графического запуска.
+- `docs/refactor/ScenarioEngine/Plan/PLAN.md` — порядок переноса.
+- `docs/refactor/ScenarioEngine/Plan/STEPS.md` — статус M5-B.
+- `docs/refactor/ScenarioEngine/Plan/STEP_05_Battles.md` — решения и проверки.
+- `docs/refactor/ScenarioEngine/Plan/files.md` — перечень изменений.
+- `docs/refactor/ScenarioEngine/Research/RESEARCH.md` — условия выбора и исполнения команды.
+- `docs/refactor/ScenarioEngine/CODE_GUIDE.md` — запуск и завершение боя.
+
 ## Предварительные области следующих фаз
 
 - M3–M4. В `core/src/com/unciv/` проверить `logic/GameStarter.kt`, `logic/GameInfo.kt`, `logic/civilization/CivilizationInfo.kt`, `di/GameModule.kt` и `logic/story/StoryRuntime.kt`. Подготовить компоненты сценария и их тесты после исследования каждого контракта.
-- M5. Предварительный кандидат на удаление — `core/src/com/unciv/logic/battle/BattleDamage.kt`. Обязательно повторить USAGES и проверить все использующие классы перед удалением.
 - M6–M7. Проверить `core/src/com/unciv/models/simulation/Simulation.kt` и `core/src/com/unciv/logic/multiplayer/OnlineMultiplayer.kt`. Предполагаемые новые модули — `scenario-protocol/` и `scenario-server/`.
