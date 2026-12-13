@@ -391,3 +391,8 @@
 - `scenario-server/src/main/kotlin/com/unciv/scenario/server/ScenarioServerMain.kt` — загрузка сохранения, назначение сторон, запуск комнаты и консольный клиент.
 - `tests/src/com/unciv/testing/characterization/scenario/ScenarioCodecTest.kt` — формат сообщений и отклонение некорректных полей.
 - `tests/src/com/unciv/testing/characterization/scenario/ScenarioServerProcessTest.kt` — загрузка партии дочерней JVM и сравнение с локальной сессией.
+
+## Обзор M1–M7
+
+- `docs/refactor/ScenarioEngine/M1_M7_OVERVIEW.md` — [самостоятельный рассказ о семи этапах](../M1_M7_OVERVIEW.md) с примерами и вопросами для обсуждения.
+- `docs/refactor/ScenarioEngine/CODE_GUIDE.md` и `docs/refactor/ScenarioEngine/Plan/files.md` — ссылки на обзор и запись в перечне.
