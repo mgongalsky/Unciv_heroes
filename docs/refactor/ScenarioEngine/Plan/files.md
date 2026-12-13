@@ -353,3 +353,13 @@
 
 - M3–M4. В `core/src/com/unciv/` проверить `logic/GameStarter.kt`, `logic/GameInfo.kt`, `logic/civilization/CivilizationInfo.kt`, `di/GameModule.kt` и `logic/story/StoryRuntime.kt`. Подготовить компоненты сценария и их тесты после исследования каждого контракта.
 - M6–M7. Проверить `core/src/com/unciv/models/simulation/Simulation.kt` и `core/src/com/unciv/logic/multiplayer/OnlineMultiplayer.kt`. Предполагаемые новые модули — `scenario-protocol/` и `scenario-server/`.
+
+## M7-A. Характеристические проверки сети
+
+- `tests/src/com/unciv/testing/characterization/scenario/NetworkFlowTest.kt` — предварительный путь тестов файловой передачи, восстановления и видимости.
+- `docs/refactor/ScenarioEngine/Plan/PLAN.md` — границы проверки старого транспорта.
+- `docs/refactor/ScenarioEngine/Plan/STEPS.md` — состояние M7-A.
+- `docs/refactor/ScenarioEngine/Plan/STEP_07_Network.md` — сценарии и результаты.
+- `docs/refactor/ScenarioEngine/Plan/files.md` — состав изменений.
+- `docs/refactor/ScenarioEngine/Research/RESEARCH.md` — сопоставление файлового режима и тактической сессии.
+- `docs/refactor/ScenarioEngine/CODE_GUIDE.md` — запуск сетевых проверок и ограничения.
