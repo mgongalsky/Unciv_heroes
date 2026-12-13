@@ -349,11 +349,6 @@
 
 - `core/src/com/unciv/logic/automation/city/ConstructionAutomation.kt` — передача выбора в общий обработчик до уведомления и смены задания.
 
-## Предварительные области следующих фаз
-
-- M3–M4. В `core/src/com/unciv/` проверить `logic/GameStarter.kt`, `logic/GameInfo.kt`, `logic/civilization/CivilizationInfo.kt`, `di/GameModule.kt` и `logic/story/StoryRuntime.kt`. Подготовить компоненты сценария и их тесты после исследования каждого контракта.
-- M6–M7. Проверить `core/src/com/unciv/models/simulation/Simulation.kt` и `core/src/com/unciv/logic/multiplayer/OnlineMultiplayer.kt`. Предполагаемые новые модули — `scenario-protocol/` и `scenario-server/`.
-
 ## M7-A. Характеристические проверки сети
 
 - `tests/src/com/unciv/testing/characterization/scenario/NetworkFlowTest.kt` — шесть проверок файловой передачи, актуальности копии, восстановления и видимости.
@@ -364,7 +359,7 @@
 - `docs/refactor/ScenarioEngine/Research/RESEARCH.md` — сопоставление файлового режима и тактической сессии.
 - `docs/refactor/ScenarioEngine/CODE_GUIDE.md` — запуск сетевых проверок и ограничения.
 
-## M7-B. Предварительный состав серверной сессии
+## M7-B. Состав серверной сессии
 
 - `settings.gradle.kts` — регистрация модулей сценария.
 - `scenario-protocol/build.gradle.kts` — независимый модуль значений протокола.
@@ -372,8 +367,6 @@
 - `core/build.gradle.kts` и `tests/build.gradle.kts` — зависимости игрового адаптера и тестов.
 - `core/src/com/unciv/pure/application/scenario/OrderedScenarioSession.kt` — порядок запросов и восстановление ответа участника.
 - `tests/src/com/unciv/testing/pure/application/scenario/OrderedScenarioSessionTest.kt` — повторы, конфликт, права и ревизия.
-- `core/src/com/unciv/logic/multiplayer/` — адаптер мира, клиент и доступные снимки. Уточнить файлы при подключении.
-- `scenario-server/` — комнаты, транспорт и проверки восстановления. Уточнить файлы после проверки границ зависимостей.
 - `docs/refactor/ScenarioEngine/Plan/PLAN.md`, `docs/refactor/ScenarioEngine/Plan/STEPS.md`, `docs/refactor/ScenarioEngine/Plan/STEP_07_Network.md`, `docs/refactor/ScenarioEngine/Plan/files.md`, `docs/refactor/ScenarioEngine/Research/RESEARCH.md` и `docs/refactor/ScenarioEngine/CODE_GUIDE.md` — контракты, реализация и проверки.
 
 ### M7-B. Игровой мир, снимки и вложенная тактика
@@ -388,9 +381,13 @@
 - `tests/src/com/unciv/testing/characterization/scenario/ScenarioGameEngineTest.kt` — смешанная партия и изоляция сведений.
 - `tests/src/com/unciv/testing/characterization/scenario/WorldBattleTest.kt` — повтор действий и однократный исход сетевой дуэли.
 
-### M7-B. Предварительные пути транспорта
+### M7-B. Транспорт и самостоятельный запуск
 
 - `scenario-protocol/src/main/kotlin/com/unciv/scenario/protocol/ScenarioCodec.kt` — однозначная запись и чтение сообщений.
 - `scenario-server/build.gradle.kts` и `scenario-server/src/main/kotlin/com/unciv/scenario/server/ScenarioHttpServer.kt` — серверная граница и разрешение доступа.
 - `core/src/com/unciv/infrastructure/scenario/RemoteScenarioClient.kt` — чтение снимка, отправка запроса и восстановление ответа.
 - `tests/src/com/unciv/testing/characterization/scenario/ScenarioHttpTest.kt` — проверка транспорта на локальном сервере.
+
+- `scenario-server/src/main/kotlin/com/unciv/scenario/server/ScenarioServerMain.kt` — загрузка сохранения, назначение сторон, запуск комнаты и консольный клиент.
+- `tests/src/com/unciv/testing/characterization/scenario/ScenarioCodecTest.kt` — формат сообщений и отклонение некорректных полей.
+- `tests/src/com/unciv/testing/characterization/scenario/ScenarioServerProcessTest.kt` — загрузка партии дочерней JVM и сравнение с локальной сессией.
