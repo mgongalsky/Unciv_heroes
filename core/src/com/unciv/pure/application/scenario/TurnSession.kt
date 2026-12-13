@@ -3,8 +3,8 @@ package com.unciv.pure.application.scenario
 /** Сохраняемая точка продолжения между операциями одного участника. */
 enum class TurnPhase { READY, ACTIVE, AFTER_ACTIONS }
 
-/** Причина возврата управления вызывающему коду. */
-enum class TurnStop { HUMAN, VICTORY, STORY, LIMIT, NO_HUMAN, STALE }
+/** Причина возврата управления. Технические пределы симуляции учитываются отдельно. */
+enum class TurnStop { HUMAN, VICTORY, STORY, LIMIT, NO_HUMAN, STALE, COMMAND_LIMIT, NO_PROGRESS }
 
 /** Ожидаемое состояние защищает от передачи хода за другого участника или раунд. */
 data class EndTurn(val index: Int, val round: Int, val phase: TurnPhase)
@@ -34,56 +34,59 @@ class TurnSession(private val world: TurnWorld) {
         return advance(null, debugUntil)
     }
 
-    /** Абсолютный предел раундов проверяется и для партии, где нет ни одного человека. */
-    fun runUntil(roundLimit: Int): TurnStop {
+    /** Предел раундов абсолютный. Бюджет команд можно разделить между последовательными вызовами. */
+    fun runUntil(roundLimit: Int, budget: SimulationBudget? = null): TurnStop {
         require(roundLimit >= 0)
-        return advance(roundLimit, 0)
+        return advance(roundLimit, 0, budget)
     }
 
-    private fun advance(limit: Int?, debugUntil: Int): TurnStop = with(world) {
-        require(index in 0 until size)
-        var remaining = size
-        // Текущий человек уже отдал команду. На следующей остановке передаём управление ему или соседу.
-        var endingHuman = limit == null && manual && phase == TurnPhase.ACTIVE
-        while (true) {
-            if (blocked) return TurnStop.STORY
-            if (victory) return TurnStop.VICTORY
-            if (limit != null && round >= limit) return TurnStop.LIMIT
-            val automatic = limit != null || round < debugUntil || !manual
-            if (limit == null && round >= debugUntil && remaining == 0 && automatic)
-                return TurnStop.NO_HUMAN
-            if (phase == TurnPhase.READY) {
-                // Начало хода уже может продолжить маршрут, назначенный в прошлом раунде.
-                phase = TurnPhase.ACTIVE
-                begin()
-                if (blocked) return TurnStop.STORY
-                if (victory) return TurnStop.VICTORY
-            }
-            if (phase == TurnPhase.ACTIVE && !endingHuman) {
-                if (!automatic) {
-                    handOver()
-                    return when {
-                        blocked -> TurnStop.STORY
-                        victory -> TurnStop.VICTORY
-                        else -> TurnStop.HUMAN
+    private fun advance(limit: Int?, debugUntil: Int, budget: SimulationBudget? = null): TurnStop =
+            with(world) {
+                require(index in 0 until size)
+                var remaining = size
+                var endingHuman = limit == null && manual && phase == TurnPhase.ACTIVE
+                while (true) {
+                    if (blocked) return TurnStop.STORY
+                    if (victory) return TurnStop.VICTORY
+                    budget?.stop?.let { return it }
+                    if (limit != null && round >= limit) return TurnStop.LIMIT
+                    val automatic = limit != null || round < debugUntil || !manual
+                    if (limit == null && round >= debugUntil && remaining == 0 && automatic)
+                        return TurnStop.NO_HUMAN
+                    if (phase == TurnPhase.READY) {
+                        // Начало хода может продолжить маршрут из прошлого раунда.
+                        phase = TurnPhase.ACTIVE
+                        begin()
+                        if (blocked) return TurnStop.STORY
+                        if (victory) return TurnStop.VICTORY
+                        budget?.stop?.let { return it }
                     }
+                    if (phase == TurnPhase.ACTIVE && !endingHuman) {
+                        if (!automatic) {
+                            handOver()
+                            return when {
+                                blocked -> TurnStop.STORY
+                                victory -> TurnStop.VICTORY
+                                else -> TurnStop.HUMAN
+                            }
+                        }
+                        automate()
+                        phase = TurnPhase.AFTER_ACTIONS
+                        if (blocked) return TurnStop.STORY
+                        if (victory) return TurnStop.VICTORY
+                        budget?.stop?.let { return it }
+                    }
+                    endingHuman = false
+                    finish()
+                    index = (index + 1) % size
+                    phase = TurnPhase.READY
+                    if (index == 0) {
+                        round++
+                        completeRound()
+                    }
+                    if (round < debugUntil) remaining = size else remaining--
                 }
-                automate()
-                phase = TurnPhase.AFTER_ACTIONS
-                if (blocked) return TurnStop.STORY
-                if (victory) return TurnStop.VICTORY
+                @Suppress("UNREACHABLE_CODE")
+                error("Недостижимая фаза хода")
             }
-            endingHuman = false
-            finish()
-            index = (index + 1) % size
-            phase = TurnPhase.READY
-            if (index == 0) {
-                round++
-                completeRound()
-            }
-            if (round < debugUntil) remaining = size else remaining--
-        }
-        @Suppress("UNREACHABLE_CODE")
-        error("Недостижимая фаза хода")
-    }
 }

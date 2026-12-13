@@ -154,4 +154,113 @@ class WorldCommandsTest {
         commands.resumePending("Rome")
         assertEquals(listOf("resume"), world.effects)
     }
+
+    /** Смена позиции, чужой основатель и отсутствие движения исключают исполнение. Повтор сохраняет исход. */
+    @Test
+    fun foundingChecksActorAndReplaysWithoutConsumingAnotherUnit() {
+        val world = World()
+        val commands = WorldCommands(world)
+        val founder = world.hero
+        val request = world.request(WorldAction.FoundCity(founder, "Small village"))
+        world.hero = founder.copy(x = 2f)
+        assertEquals(WorldResult.STALE, commands.execute("Rome", request))
+        world.hero = founder.copy(movement = 0f)
+        assertEquals(
+            WorldResult.INVALID,
+            commands.execute("Rome", world.request(WorldAction.FoundCity(world.hero)))
+        )
+        world.hero = founder.copy(owner = "Greece")
+        assertEquals(
+            WorldResult.FORBIDDEN,
+            commands.execute("Rome", world.request(WorldAction.FoundCity(world.hero)))
+        )
+        world.hero = founder
+        world.allowed = false
+        assertEquals(WorldResult.INVALID, commands.execute("Rome", request))
+        assertTrue(world.effects.isEmpty())
+        assertTrue(world.history.isEmpty())
+        world.allowed = true
+        assertEquals(WorldResult.APPLIED, commands.execute("Rome", request))
+        world.hero = founder.copy(id = 8)
+        assertEquals(WorldResult.APPLIED, commands.execute("Rome", request.copy()))
+        assertEquals(
+            WorldResult.STALE,
+            commands.execute("Rome", request.copy(action = WorldAction.FoundCity(world.hero)))
+        )
+        assertEquals(listOf("apply"), world.effects)
+        assertEquals(1L, world.stamp.revision)
+    }
+
+    /** Повтор не расходует квоту, новая команда после остановки не меняет мир, продолжение завершает ход один раз. */
+    @Test
+    fun commandBudgetStopsAtPhaseBoundaryAndResumesOnce() {
+        val world = World()
+        val budget = SimulationBudget(maxCommands = 1)
+        val first = world.request()
+        val events = mutableListOf<String>()
+        val turns = object : TurnWorld {
+            override val size = 1
+            override var index = 0
+            override var round = 2
+            override var phase = TurnPhase.READY
+            override val manual = false
+            override val blocked = false
+            override val victory = false
+            override fun begin() {
+                events.add("begin")
+            }
+
+            override fun automate() {
+                events.add("ai")
+                assertEquals(WorldResult.APPLIED, budget.execute(world, "Rome", first))
+                assertEquals(WorldResult.APPLIED, budget.execute(world, "Rome", first.copy()))
+                assertEquals(WorldResult.FORBIDDEN, budget.execute(world, "Greece", first))
+                assertEquals(WorldResult.BLOCKED, budget.execute(world, "Rome", world.request()))
+            }
+
+            override fun finish() {
+                events.add("end")
+            }
+
+            override fun completeRound() {
+                events.add("round")
+            }
+
+            override fun handOver() = error("Нет человека")
+        }
+        val session = TurnSession(turns)
+        assertEquals(TurnStop.COMMAND_LIMIT, session.runUntil(3, SimulationBudget(0)))
+        assertTrue(events.isEmpty())
+        assertEquals(TurnStop.COMMAND_LIMIT, session.runUntil(3, budget))
+        assertEquals(TurnPhase.AFTER_ACTIONS, turns.phase)
+        assertEquals(1L, budget.accepted)
+        assertEquals(1, world.history.size)
+        assertEquals(listOf("apply"), world.effects)
+        assertEquals(TurnStop.LIMIT, session.runUntil(3, SimulationBudget()))
+        assertEquals(listOf("begin", "ai", "end", "round"), events)
+    }
+
+    /** Новая запись сбрасывает серию отказов, повтор принятой команды оставляет её без изменений. */
+    @Test
+    fun consecutiveRejectionsStopOnlyAfterUninterruptedFailures() {
+        val world = World()
+        val budget = SimulationBudget(maxConsecutiveRejections = 2)
+        val first = world.request()
+        world.allowed = false
+        assertEquals(WorldResult.INVALID, budget.execute(world, "Rome", first))
+        world.allowed = true
+        assertEquals(WorldResult.APPLIED, budget.execute(world, "Rome", first))
+        assertEquals(0, budget.consecutiveRejections)
+        world.allowed = false
+        assertEquals(WorldResult.INVALID, budget.execute(world, "Rome", world.request()))
+        assertEquals(WorldResult.APPLIED, budget.execute(world, "Rome", first))
+        assertEquals(1, budget.consecutiveRejections)
+        assertNull(budget.stop)
+        assertEquals(WorldResult.INVALID, budget.execute(world, "Rome", world.request()))
+        assertEquals(TurnStop.NO_PROGRESS, budget.stop)
+        world.allowed = true
+        assertEquals(WorldResult.BLOCKED, budget.execute(world, "Rome", world.request()))
+        assertEquals(1L, budget.accepted)
+        assertEquals(listOf("apply"), world.effects)
+    }
 }

@@ -29,6 +29,24 @@ sealed class WorldAction {
 
     /** Номер эффекта отличает последовательные сцены одного участника. */
     data class Answer(val sequence: Long = 0, val choice: String? = null, val cinematic: Boolean = false) : WorldAction()
+
+    /** Основание на текущей клетке героя с проверкой улучшения, видимого при выдаче команды. */
+    data class FoundCity(val actor: WorldActor = WorldActor(), val improvement: String? = null) :
+        WorldAction()
+
+    /** Покупка по согласованной цене. Координаты улучшения задаются только парой. */
+    data class Purchase(
+        val cityId: String = "",
+        val x: Int = 0,
+        val y: Int = 0,
+        val acquired: Int = 0,
+        val construction: String = "",
+        val queuePosition: Int = -1,
+        val currency: String = "",
+        val cost: Int = 0,
+        val tileX: Int? = null,
+        val tileY: Int? = null
+    ) : WorldAction()
 }
 
 /** Идентичность запроса включает все исходные данные, в том числе цель. */
@@ -54,6 +72,9 @@ interface WorldCommandPort {
     fun applyAction(action: WorldAction)
     fun resumeAttack(owner: String)
     fun record(command: WorldCommand)
+
+    /** Отказ размещения не создаёт принятую команду. */
+    fun purchase(action: WorldAction.Purchase): Boolean = false
 }
 
 /** Последовательно исполняет команды. Участника устанавливает вызывающий адаптер до проверки запроса. */
@@ -70,21 +91,36 @@ class WorldCommands(private val world: WorldCommandPort) {
             return WorldResult.STALE
         if (current.phase != TurnPhase.ACTIVE) return WorldResult.BLOCKED
         val action = command.action
-        when (action) {
+        if (action !is WorldAction.Answer && (world.mapBlocked || world.pendingAttackOwner != null)) return WorldResult.BLOCKED
+        val expected = when (action) {
+            is WorldAction.Move -> action.actor
+            is WorldAction.Visit -> action.actor
+            is WorldAction.FoundCity -> action.actor
+            is WorldAction.Purchase -> {
+                if (action.cityId.isBlank() || action.construction.isBlank() || action.currency.isBlank() ||
+                        action.cost < 0 || action.queuePosition < -1 || (action.tileX == null) != (action.tileY == null)
+                )
+                    return WorldResult.INVALID
+                if (!world.purchase(action)) return WorldResult.INVALID
+                world.record(command)
+                return WorldResult.APPLIED
+            }
+
             is WorldAction.Answer -> {
                 if (world.decisionSequence != action.sequence) return WorldResult.STALE
                 if (world.decisionOwner != player) return WorldResult.FORBIDDEN
                 if (action.cinematic && action.choice != null) return WorldResult.INVALID
+                null
             }
-            is WorldAction.Move, is WorldAction.Visit -> {
-                if (world.mapBlocked || world.pendingAttackOwner != null) return WorldResult.BLOCKED
-                val expected = if (action is WorldAction.Move) action.actor else (action as WorldAction.Visit).actor
-                if (expected.owner != player) return WorldResult.FORBIDDEN
-                if (world.actor(expected.id) != expected) return WorldResult.STALE
-                if (action is WorldAction.Move && (expected.movement <= 0f || !expected.movement.isFinite() ||
-                        !action.x.isFinite() || !action.y.isFinite())) return WorldResult.INVALID
-                if (action is WorldAction.Visit && action.improvement.isBlank()) return WorldResult.INVALID
-            }
+        }
+        if (expected != null) {
+            if (expected.owner != player) return WorldResult.FORBIDDEN
+            if (world.actor(expected.id) != expected) return WorldResult.STALE
+            if ((action is WorldAction.Move || action is WorldAction.FoundCity) &&
+                    (expected.movement <= 0f || !expected.movement.isFinite())
+            ) return WorldResult.INVALID
+            if (action is WorldAction.Move && (!action.x.isFinite() || !action.y.isFinite())) return WorldResult.INVALID
+            if (action is WorldAction.Visit && action.improvement.isBlank()) return WorldResult.INVALID
         }
         if (!world.canApply(action)) return WorldResult.INVALID
         world.applyAction(action)
