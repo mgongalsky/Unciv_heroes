@@ -34,3 +34,19 @@
 - `com.unciv.testing.city.NeutralCityMovementTest` — вход в нейтральный город.
 
 Проверки модели используют тестовый мир. Анимацию в игровом окне и ввод проверяем по [сценарию M1](Plan/STEP_01_Collection.md).
+
+## Запуск и восстановление мира
+
+1. `logic/GameStarter.kt` принимает `GameSetupInfo`. Для теста используйте перегрузку с `saveSetup`, чтобы не писать настройки. Для файловой карты передайте `mapFile` явно. Простое копирование `GameSetupInfo` не переносит файл и сохраняет ссылки на отдельных игроков.
+2. `GameStarter` готовит правила, загружает или генерирует карту, проверяет сценарий и связывает участников. `logic/GameInfo.kt` восстанавливает связи в `setTransients`. При отсутствии текущего игрока требуется хотя бы один человек. Затем создаются города и герои, выдаются бонусы и запускается вступление.
+3. `GameInfo.clone().apply { setTransients() }` используется для продолжения расчёта. У копии есть общие с оригиналом изменяемые данные, включая армию героя. Нельзя считать такую копию безопасной для независимых экспериментов. При чтении через `UncivFiles.gameInfoFromString` связи восстанавливаются из сериализованных данных без повторной выдачи стартовых бонусов.
+4. `di/GameModule.kt`, `CivilizationInfo.initialize` и `GameInfo.loadRulesetForMap` используют глобальные зависимости. В тестах с `CityTestFixture` требуется свободный контекст Koin. Фикстуру закрывайте через `use`.
+
+### Повторение проверок M2-A
+
+В MaxVibes выполнить BUILD и отдельные TESTS для следующих классов. [Результаты и ручной сценарий](Plan/STEP_02_Startup.md) уточняют, какие ожидания изменятся в M2-B.
+
+- `com.unciv.testing.city.ScenarioGameStarterTest` — запуск реальной карты, смешанный состав, отказ без человека и повторные запуски.
+- `com.unciv.testing.characterization.scenario.GameIsolationTest` — мутации копии, связи армий и загрузка обоих форматов.
+- `com.unciv.testing.pure.CityTestSuite`, `com.unciv.testing.city.ScenarioPlayerBindingsTest`, `com.unciv.testing.victory.ScenarioVictoryStartupTest` — правила, назначения и сценарные победы.
+- `com.unciv.testing.city.CityGamePersistenceTest`, `com.unciv.testing.city.CityGameMigrationTest`, `com.unciv.testing.story.StoryPersistenceTest`, `com.unciv.testing.characterization.scenario.ResourceMovementTest` — сохранения, миграция, сюжет и движение.

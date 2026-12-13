@@ -53,8 +53,21 @@
 | `tests/src/com/unciv/testing/worldscreen/PickupPresentationQueueTest.kt` | Создан. Видимость, порядок и отмена |
 | `tests/src/com/unciv/testing/worldscreen/MovementRequestsTest.kt` | Создан. Однократность и устаревшие ответы |
 
+## M2-A. Запуск и изоляция
+
+| Путь | Изменение |
+|---|---|
+| `tests/src/com/unciv/testing/city/ScenarioGameStarterTest.kt` | Добавлены четыре теста запуска, контроллеров, общих настроек, Koin и ID |
+| `tests/src/com/unciv/testing/characterization/scenario/GameIsolationTest.kt` | Создан. Четыре теста копии мира, армии, истории посещений и сохранений |
+| `docs/refactor/ScenarioEngine/Plan/STEP_01_Collection.md` | Подтверждение ручной приёмки M1-B |
+| `docs/refactor/ScenarioEngine/Plan/STEP_02_Startup.md` | Матрица, результаты, дефекты и сценарий приёмки |
+| `docs/refactor/ScenarioEngine/Plan/STEPS.md` | Статусы M1-B и M2-A |
+| `docs/refactor/ScenarioEngine/Plan/files.md` | Состав изменений M2-A |
+| `docs/refactor/ScenarioEngine/Research/RESEARCH.md` | Установленные зависимости и границы проверок |
+| `docs/refactor/ScenarioEngine/CODE_GUIDE.md` | Пути запуска и восстановления, имена тестов |
+
 ## Предварительные области следующих фаз
 
-- M2–M4. В `core/src/com/unciv/` проверить `logic/GameStarter.kt`, `logic/GameInfo.kt`, `logic/civilization/CivilizationInfo.kt`, `di/GameModule.kt` и `logic/story/StoryRuntime.kt`. Подготовить компоненты сценария и их тесты после исследования каждого контракта.
+- M2-B–M4. В `core/src/com/unciv/` проверить `logic/GameStarter.kt`, `logic/GameInfo.kt`, `logic/civilization/CivilizationInfo.kt`, `di/GameModule.kt` и `logic/story/StoryRuntime.kt`. Подготовить компоненты сценария и их тесты после исследования каждого контракта.
 - M5. Предварительный кандидат на удаление — `core/src/com/unciv/logic/battle/BattleDamage.kt`. Обязательно повторить USAGES и проверить все использующие классы перед удалением.
 - M6–M7. Проверить `core/src/com/unciv/models/simulation/Simulation.kt` и `core/src/com/unciv/logic/multiplayer/OnlineMultiplayer.kt`. Предполагаемые новые модули — `scenario-protocol/` и `scenario-server/`.

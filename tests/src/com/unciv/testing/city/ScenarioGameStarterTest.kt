@@ -505,4 +505,114 @@ class ScenarioGameStarterTest {
             assertEquals(after, game.storyProgress)
         }
     }
+
+    /** Без человека выбор первого игрока в setTransients прерывает запуск до сохранения настроек. */
+    @Test
+    fun aiOnlyStartupFailsBeforeSavingSetup() {
+        withMap(true) { file, _ ->
+            val request = setup(file, true)
+            request.gameParameters.players.single().playerType = PlayerType.AI
+            var saves = 0
+            try {
+                GameStarter.startNewGame(request) { saves++ }
+                fail("Ожидался отказ при выборе первого игрока")
+            } catch (failure: NoSuchElementException) {
+                assertTrue(failure.stackTrace.any {
+                    it.className == GameInfo::class.java.name && it.methodName == "setTransients"
+                })
+            }
+            assertEquals(0, saves)
+        }
+    }
+
+    /** Первый ИИ получает бонусы сложности, первый ход достаётся человеку со сценарием. */
+    @Test
+    fun humanStartsAfterAiInPlayerListAndAiReceivesFreeTechs() {
+        withMap(true) { file, fixture ->
+            val map = fixture.game.tileMap
+            map.addStartingLocation("Sweden", map[com.badlogic.gdx.math.Vector2(-5f, 0f)])
+            file.writeText(MapSaver.mapToSavedString(map))
+            val request = setup(file, true)
+            request.gameParameters.difficulty = "Deity"
+            request.gameParameters.players.add(
+                0,
+                Player("Sweden").apply { playerType = PlayerType.AI })
+            val game = GameStarter.startNewGame(request) { }
+            val ai = game.getCivilization("Sweden")
+            val human = game.getCivilization("Rome")
+            assertSame(ai, game.civilizations.first())
+            assertSame(human, game.currentPlayerCiv)
+            assertEquals("Rome", game.scenarioVictoryParticipants["first"])
+            assertSame(human, game.cityRegistry.byId(CityId("home"))!!.ownerOrNull)
+            val freeTechs = game.getDifficulty().aiFreeTechs
+            assertTrue(freeTechs.any { !human.tech.isResearched(it) })
+            assertTrue(freeTechs.all { ai.tech.isResearched(it) })
+            assertTrue(ai.getCivUnits().any())
+        }
+    }
+
+    /** Повторное использование настроек связывает партии. Копирование настроек отделяет список, но сохраняет объекты игроков. */
+    @Test
+    fun reusedSetupSharesParametersAndCopiedSetupSharesPlayers() {
+        withMap(true) { file, _ ->
+            val request = setup(file, true)
+            val saved = mutableListOf<GameSetupInfo>()
+            val first = GameStarter.startNewGame(request) { saved.add(it) }
+            val second = GameStarter.startNewGame(request) { saved.add(it) }
+            assertEquals(2, saved.size)
+            assertTrue(saved.all { it === request })
+            assertSame(request.gameParameters, first.gameParameters)
+            second.gameParameters.noBarbarians = false
+            assertFalse(first.gameParameters.noBarbarians)
+            for (copy in listOf(GameSetupInfo(request), GameSetupInfo(first))) {
+                assertNotSame(request.gameParameters, copy.gameParameters)
+                assertNotSame(request.gameParameters.players, copy.gameParameters.players)
+                assertSame(
+                    request.gameParameters.players.single(),
+                    copy.gameParameters.players.single()
+                )
+            }
+            GameSetupInfo(first).gameParameters.players.single().playerType = PlayerType.AI
+            assertEquals(PlayerType.AI, second.gameParameters.players.single().playerType)
+            assertEquals(PlayerType.Human, first.currentPlayerCiv.playerType)
+            assertEquals(PlayerType.Human, second.currentPlayerCiv.playerType)
+        }
+    }
+
+    /** Два мира из одного файла разделяют счётчики и регистрацию Koin, но имеют собственные армии, казну и описания карты. */
+    @Test
+    fun separateStartsKeepLocalStateButShareCountersAndKoin() {
+        withMap(true) { file, _ ->
+            fun activeRules() = org.koin.core.context.GlobalContext.get()
+                .get<com.unciv.models.ruleset.Ruleset>()
+
+            val first = GameStarter.startNewGame(setup(file, true)) { }
+            assertSame(first.ruleSet, activeRules())
+            val firstUnit = first.currentPlayerCiv.getCivUnits().first { it.isMilitary() }
+            val firstArmy = first.cityRegistry.byId(CityId("neutral"))!!.garrisonInfo
+            val firstTroop = requireNotNull(firstArmy.getTroopAt(0))
+            val second = GameStarter.startNewGame(setup(file, true)) { }
+            val secondUnit = second.currentPlayerCiv.getCivUnits().first { it.isMilitary() }
+            val secondArmy = second.cityRegistry.byId(CityId("neutral"))!!.garrisonInfo
+            val secondTroop = requireNotNull(secondArmy.getTroopAt(0))
+            assertNotEquals(first.gameId, second.gameId)
+            assertNotSame(first.ruleSet, second.ruleSet)
+            assertSame(second.ruleSet, activeRules())
+            assertTrue(secondUnit.id > firstUnit.id)
+            assertTrue(secondTroop.id > firstTroop.id)
+            assertSame(first, firstUnit.currentTile.tileMap.gameInfo)
+            assertSame(second, secondUnit.currentTile.tileMap.gameInfo)
+            assertNotSame(firstUnit.army, secondUnit.army)
+            val gold = second.currentPlayerCiv.gold
+            first.currentPlayerCiv.addGold(17)
+            firstArmy.setTroopAt(0, null)
+            first.tileMap.scenarioCities.first().name = "Изменённый город"
+            second.gameParameters.noBarbarians = false
+            assertTrue(first.gameParameters.noBarbarians)
+            assertEquals(gold, second.currentPlayerCiv.gold)
+            assertEquals(5, secondArmy.getTroopAt(0)!!.currentAmount)
+            assertEquals("Home", second.tileMap.scenarioCities.first().name)
+            assertEquals("Home", MapSaver.loadMap(FileHandle(file)).scenarioCities.first().name)
+        }
+    }
 }
