@@ -141,4 +141,67 @@ class ResourceMovementTest {
         targetPosition = CityPosition(x, 0f),
         effects = arrayListOf(StoryEffect(StoryEffectKind.SetFlag, "visited-gold"))
     )
+
+    /** Получатель видит завершённый подбор только в своей партии и только пока подписка активна. */
+    @Test
+    fun pickupPublishesOnceAfterApplyingRewardAndClearingTile() {
+        withResourceMap { fixture, hero ->
+            val game = fixture.game
+            val origin = hero.currentTile.position.cpy()
+            val target = game.tileMap[Vector2(1f, 0f)]
+            val pickup = target.placeResource("Gold")
+            val before = fixture.civilization.gold
+            val events = mutableListOf<com.unciv.pure.application.visitable.PickupCollected>()
+            val oldScreen = game.observePickups { error("Событие ушло на старый экран") }
+            val subscription = game.observePickups { event ->
+                assertSame(target, hero.currentTile)
+                assertNull(target.improvement)
+                assertNull(target.visitable)
+                assertEquals(before + 5, fixture.civilization.gold)
+                events.add(event)
+            }
+            oldScreen.close()
+            subscription.use {
+                val copy = game.clone().apply { setTransients() }
+                val otherHero = requireNotNull(copy.tileMap[origin].militaryUnit)
+                val copyGold = otherHero.civInfo.gold
+                otherHero.movement.moveToTile(copy.tileMap[target.position])
+                assertEquals(copyGold + 5, otherHero.civInfo.gold)
+                assertEquals(before, fixture.civilization.gold)
+                assertSame(pickup, target.visitable)
+                assertFalse(pickup.visit(hero))
+                assertTrue(events.isEmpty())
+                hero.movement.moveToTile(target)
+                assertFalse(pickup.visit(hero))
+                assertEquals(
+                    com.unciv.pure.application.visitable.PickupCollected(
+                        com.unciv.pure.domain.visitable.PickupKind.Gold, 1f, 0f
+                    ), events.single()
+                )
+            }
+            val next = game.tileMap[Vector2(2f, 0f)]
+            next.placeResource("Gold")
+            hero.movement.moveToTile(next)
+            assertEquals(before + 10, fixture.civilization.gold)
+            assertEquals(1, events.size)
+        }
+    }
+
+    /** Событие добычи заменяет старое обращение к глобальному экрану даже при отсутствии подписки. */
+    @Test
+    fun pickupDoesNotRequestTheGlobalWorldScreen() {
+        withResourceMap { fixture, hero ->
+            val tile = hero.currentTile
+            tile.placeResource("Gold")
+            val visitor = object : com.unciv.logic.map.MapUnit() {
+                override fun onVisitPlace() = error("Подбор обратился к глобальному экрану")
+            }
+            visitor.civInfo = fixture.civilization
+            visitor.currentTile = tile
+            val before = fixture.civilization.gold
+            visitor.visitPlace(tile)
+            assertEquals(before + 5, fixture.civilization.gold)
+            assertNull(tile.improvement)
+        }
+    }
 }

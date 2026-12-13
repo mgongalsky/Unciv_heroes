@@ -1168,12 +1168,12 @@ open class MapUnit(val isMonster: Boolean = false) : IsPartOfGameInfoSerializati
         currentTile.removeUnit(this)
     }
 
-    /** Применяет посещение и запрашивает обновление карты после изменения игрового состояния. */
+    /** Для добычи обновление получает подписчик своей партии. Прочие посещения сохраняют старый путь. */
     fun visitPlace(tile: TileInfo) {
         if (!civInfo.isMajorCiv() || tile.improvement == null) return
         val visitable = tile.visitable ?: return
         visitable.visit(this)
-        onVisitPlace()
+        if (visitable.visitability != Visitability.takeable) onVisitPlace()
     }
 
     override fun moveThroughTile(tile: TileInfo) {

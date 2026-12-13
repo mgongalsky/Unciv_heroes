@@ -104,10 +104,16 @@ class WorldScreen(
     var fogOfWar = true
         private set
 
-    /** Изменение мира доступно в свой ход после завершения обязательной сюжетной сцены. */
-    val canChangeState
-        get() = isPlayersTurn && !viewingCiv.isSpectator() &&
+    private val pickupPresentation = PickupPresentation(this)
+    internal val movementRequests = MovementRequests()
+
+    /** Уже принятое групповое перемещение продолжает проверять право хода и сюжет на каждом шаге. */
+    internal val canContinueMovement: Boolean
+        get() = isPlayersTurn && !viewingCiv.isSpectator() && gameInfo.currentPlayerCiv === viewingCiv &&
                 !com.unciv.logic.story.StoryRuntime.isMapActionBlocked(gameInfo) && gameInfo.storyPendingAttack == null
+
+    /** Новые команды ждут завершения локального расчёта и показа добычи. */
+    val canChangeState get() = canContinueMovement && !pickupPresentation.busy && !movementRequests.pending
 
     val mapHolder = WorldMapHolder(this, gameInfo.tileMap)
 
@@ -217,7 +223,20 @@ class WorldScreen(
         shouldUpdate = true
     }
 
+    override fun show() {
+        super.show()
+        pickupPresentation.attach()
+    }
+
+    override fun hide() {
+        movementRequests.cancel()
+        pickupPresentation.detach()
+        super.hide()
+    }
+
     override fun dispose() {
+        movementRequests.cancel()
+        pickupPresentation.detach()
         events.stopReceiving()
         statusButtons.dispose()
         super.dispose()
@@ -606,8 +625,11 @@ class WorldScreen(
     }
 
     fun nextTurn() {
-        // Не запускаем клонирование и передачу хода, пока игрок отвечает на сюжетную сцену.
-        if (com.unciv.logic.story.StoryRuntime.isBlocked(gameInfo)) return
+        // Проверяем и прямые вызовы, которые обходят кнопку передачи хода.
+        if (pickupPresentation.busy || movementRequests.pending || com.unciv.logic.story.StoryRuntime.isBlocked(
+                    gameInfo
+                )
+        ) return
         isPlayersTurn = false
         shouldUpdate = true
 
@@ -617,8 +639,7 @@ class WorldScreen(
             val startTime = System.currentTimeMillis()
             val originalGameInfo = gameInfo
             val gameInfoClone = originalGameInfo.clone()
-            gameInfoClone.setTransients()  // this can get expensive on large games, not the clone itself
-
+            gameInfoClone.setTransients()
             gameInfoClone.nextTurn()
 
             if (originalGameInfo.gameParameters.isOnlineMultiplayer) {
@@ -640,9 +661,7 @@ class WorldScreen(
                     return@runOnNonDaemonThreadPool
                 }
             }
-
             if (game.gameInfo != originalGameInfo) return@runOnNonDaemonThreadPool
-
             debug("Next turn took %sms", System.currentTimeMillis() - startTime)
             startNewScreenJob(gameInfoClone)
         }
@@ -671,7 +690,7 @@ class WorldScreen(
 
     private fun updateGameplayButtons() {
         nextTurnButton.update(
-            hasOpenPopups(),
+            hasOpenPopups() || pickupPresentation.busy || movementRequests.pending,
             isPlayersTurn,
             waitingForAutosave,
             isNextTurnUpdateRunning(),
@@ -685,7 +704,7 @@ class WorldScreen(
         statusButtons.pack()
         if (game.settings.skin != "Minimal") statusButtons.setPosition(
             stage.width - statusButtons.width - 10f,
-            topBar.y - statusButtons.height - 10f
+            stage.height - topBar.height - 10f - statusButtons.height
         )
     }
 
@@ -852,6 +871,8 @@ class WorldScreen(
             showTutorialsOnNextTurn()
             if (Gdx.input.inputProcessor == null) Gdx.input.inputProcessor = stage
         }
+        if (game.screen !== this) return
+        pickupPresentation.advance(delta)
         dock?.showContext(storyPresentation.currentChatter ?: bottomTileInfoTable, battleTable)
         dock?.isVisible = uiEnabled
         if (dock != null) {

@@ -1,27 +1,36 @@
 # ScenarioEngine — путеводитель по текущему коду
 
-[План](Plan/PLAN.md) · [Этапы](Plan/STEPS.md) · [Исследование исходной версии](Research/RESEARCH.md) · [Файлы](Plan/files.md)
+[План](Plan/PLAN.md) · [Этапы](Plan/STEPS.md) · [Исследование](Research/RESEARCH.md) · [Файлы](Plan/files.md)
 
-## Исполнение после исправления подбора
+## Подбор ресурса
 
-Пути ниже относительно `core/src/com/unciv/`. Миром владеет `logic/GameInfo.kt`. Отдельная сессия сценария пока в плане.
+Пути ниже относительно `core/src/com/unciv/`. Владельцем мира остаётся `logic/GameInfo.kt`.
 
-- `logic/map/TileInfo.kt` в `setTerrainTransients` связывает `Visitable` с клеткой, назначает название и вычисляет тип. При загрузке используется имеющийся объект с историей посещений. Для добычи используется `improvement`, постоянный `resource` клетки не затрагивается.
-- `ui/worldscreen/WorldMapHolder.kt` рассчитывает цель и вызывает перемещение. `logic/map/UnitMovementAlgorithms.kt` размещает героя. В обычной ветке учитывается фактическое достижение цели. Сюжетная ветка публикует `ObjectVisited` на достигнутой клетке до удаления объекта.
-- `logic/map/MapUnit.kt` в `visitPlace` проверяет цивилизацию и наличие объекта. `logic/map/Visitable.kt` проверяет актуальность ссылки, название и положение живого героя. `collectTakeableItem` выдаёт награду. Сразу очищаются улучшение, `visitable` и запись в памяти владельца. Повторный вход безопасен.
-- `ui/tilegroups/TileGroup.kt` показывает текущее состояние. `TileGroupIcons.kt` запоминает имя видимой добычи. При её исчезновении под военным юнитом проигрывает секундное затухание при наличии изображения. Пропуск кадра, скрытые улучшения и закрытие экрана не задерживают выдачу.
+1. `logic/map/TileInfo.kt` в `setTerrainTransients` связывает `Visitable` с клеткой и восстанавливает тип. Добыча хранится в `improvement`. Постоянный `resource` клетки не затрагивается.
+2. `logic/map/UnitMovementAlgorithms.kt` размещает героя. Сюжет публикует `ObjectVisited` до удаления объекта. `MapUnit.visitPlace` проверяет цивилизацию и наличие объекта. Ветка `Visitability.takeable` в `Visitable.visit` вызывает `PickupAdapter.collect`.
+3. `pure/domain/visitable/PickupRules.kt` содержит `PickupKind`, значения награды и правила. `pure/application/visitable/CollectPickupUseCase.kt` получает снимок фактов и функцию выбора индекса города. Отказ возвращает `null`. Пустая награда при успешном решении всё равно означает удаление объекта.
+4. `logic/map/PickupAdapter.kt` передаёт индекс из `Random(position.toString().hashCode())` с прежним порядком городов. Результат применяется в текущем вызове без ожидания UI. Адаптер отвечает за уведомления, включая старое расхождение Science, очистку объекта и публикацию `PickupCollected` после изменений.
+5. `GameInfo.observePickups` подключает один экран и возвращает закрываемую подписку. Подписчик не сериализуется и не копируется. Без него игрок, автоматические действия и тесты исполняют тот же путь.
 
-Формат сохранений не менялся. Удалены только временные флаги и обработчик. При загрузке старой партии сам факт присутствия героя на клетке не выдаёт награду. Для подбора требуется вход.
+## Ввод и показ
+
+`ui/worldscreen/WorldScreen.kt` подключает `PickupPresentation` при показе, отключает при скрытии и освобождении. Каждая подписка имеет собственную `PickupPresentationQueue`. События ставятся в потокобезопасную очередь. Создание и удаление изображений выполняется в потоке интерфейса. Копии клетки на зацикленной карте используют один интервал затухания в одну секунду. При скрытой клетке, отсутствии текстуры или отмене игровой результат сохраняется. `TileGroupIcons` рисует обычный значок.
+
+`WorldMapHolder` передаёт фоновому расчёту одноразовый запрос `MovementRequests`. Его завершение сверяет право движения, идентичность мира, активный экран и снимок героя. `canChangeState` блокирует новые команды на время расчёта и очереди. `canContinueMovement` позволяет уже принятой группе продолжать последовательные расчёты при сохранении права хода. Фоновый расчёт всё ещё читает существующую карту. Полная версионность состояния относится к последующим этапам.
 
 ## Проверки через MaxVibes
 
-Запустить BUILD и отдельные TESTS по каждому классу. Общий счётчик группового запуска IDE ранее расходился с числом методов.
+Запустить BUILD и отдельные TESTS по полным именам классов. Групповой счётчик IDE ранее расходился с числом методов.
 
-- `com.unciv.testing.characterization.scenario.ResourcePickupRegressionTest` — распознавание пяти видов добычи, подбор без экрана и возврат.
-- `com.unciv.testing.characterization.scenario.ResourceCollectionTest` — семь проверок наград. `withResourceMap` восстанавливает ввод и закрывает `CityTestFixture`. `placeResource` вызывает реальную подготовку клетки.
-- `com.unciv.testing.characterization.scenario.ResourceMovementTest` — обычная карта, сюжет, остановка на диалоге и сохранение до и после подбора.
-- `com.unciv.testing.pure.logic.mapunit.MapUnitVisitPlaceTest` — запросы обновления UI с Koin.
-- `com.unciv.testing.story.StoryMovementTest` — восемь проверок сюжетных перемещений.
-- `com.unciv.testing.city.NeutralCityMovementTest` — две проверки входа в нейтральный город.
+- `com.unciv.testing.pure.domain.visitable.PickupRulesTest` — классификация, величины и доступность получателей.
+- `com.unciv.testing.pure.application.visitable.CollectPickupUseCaseTest` — отказы, выбор города и результат.
+- `com.unciv.testing.worldscreen.PickupPresentationQueueTest` — очередь, отмена и видимость без GL.
+- `com.unciv.testing.worldscreen.MovementRequestsTest` — устаревшие ответы и повторный ввод.
+- `com.unciv.testing.characterization.scenario.ResourcePickupRegressionTest` — подготовка клеток и повторный вход.
+- `com.unciv.testing.characterization.scenario.ResourceCollectionTest` — размеры наград и сообщения, общая фикстура `withResourceMap`.
+- `com.unciv.testing.characterization.scenario.ResourceMovementTest` — движение, сюжет, сохранения, события, копия партии и отсутствие глобального запроса UI для добычи.
+- `com.unciv.testing.pure.logic.mapunit.MapUnitVisitPlaceTest` — обычные посещения с Koin.
+- `com.unciv.testing.story.StoryMovementTest` — сюжетное движение.
+- `com.unciv.testing.city.NeutralCityMovementTest` — вход в нейтральный город.
 
-Проверки подбора используют реальные игровые данные и выполняются без GL. Правила наград пока находятся в legacy. Ограничения и маршрут визуальной приёмки приведены в [M1](Plan/STEP_01_Collection.md).
+Проверки модели используют тестовый мир. Анимацию в игровом окне и ввод проверяем по [сценарию M1](Plan/STEP_01_Collection.md).

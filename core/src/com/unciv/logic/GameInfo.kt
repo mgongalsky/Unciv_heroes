@@ -746,6 +746,23 @@ class GameInfo : IsPartOfGameInfoSerialization, HasGameInfoSerializationVersion,
 
     /** Решение отменить текущую отложенную атаку сохраняется до обработки её продолжения. */
     var storyAttackCancelled = false
+
+    /** Наблюдатель текущей партии доступен фоновым действиям и не переносится в сохранения и копии. */
+    @Transient
+    @Volatile
+    internal var onPickupCollected: ((com.unciv.pure.application.visitable.PickupCollected) -> Unit)? =
+            null
+        private set
+
+    /** Подключает наблюдателя текущего экрана. Закрытие старой подписки не затрагивает новый экран. */
+    fun observePickups(observer: (com.unciv.pure.application.visitable.PickupCollected) -> Unit): java.io.Closeable {
+        val subscription: (com.unciv.pure.application.visitable.PickupCollected) -> Unit =
+                { observer(it) }
+        onPickupCollected = subscription
+        return java.io.Closeable {
+            if (onPickupCollected === subscription) onPickupCollected = null
+        }
+    }
 }
 
 /**

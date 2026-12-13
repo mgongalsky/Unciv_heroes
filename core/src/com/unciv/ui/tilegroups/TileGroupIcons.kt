@@ -2,7 +2,6 @@ package com.unciv.ui.tilegroups
 
 import com.badlogic.gdx.graphics.Color
 import com.badlogic.gdx.scenes.scene2d.Actor
-import com.badlogic.gdx.scenes.scene2d.actions.Actions
 import com.badlogic.gdx.scenes.scene2d.ui.Image
 import com.badlogic.gdx.scenes.scene2d.ui.Table
 import com.badlogic.gdx.utils.Align
@@ -23,11 +22,6 @@ import kotlin.math.min
 class TileGroupIcons(val tileGroup: TileGroup) {
 
     var improvementIcon: Actor? = null
-    // Full-hex improvement overlay used for fade-out animation
-    var improvementFadeActor: Image? = null
-
-    /** Название добычи в предыдущем видимом кадре принадлежит только этому представлению клетки. */
-    private var visiblePickup: String? = null
     var populationIcon: Image? = null //reuse for acquire icon
     val startingLocationIcons = mutableListOf<Actor>()
 
@@ -129,39 +123,15 @@ class TileGroupIcons(val tileGroup: TileGroup) {
     }
 
 
-    /** Показывает исчезновение ранее видимой добычи. К этому моменту команда движения уже завершена. */
+    /** Обновляет обычный значок клетки. Эффект подбора принадлежит мировому экрану. */
     private fun updateImprovementIcon(
         showResourcesAndImprovements: Boolean,
         viewingCiv: CivilizationInfo?
     ) {
-        val tile = tileGroup.tileInfo
-        val shown = tileGroup.getShownImprovement(viewingCiv)
-        val visible =
-            viewingCiv != null && showResourcesAndImprovements && tileGroup.isViewable(viewingCiv)
-        val previous = visiblePickup
-        visiblePickup = shown?.takeIf {
-            visible && it == tile.improvement && tile.visitable?.visitability == com.unciv.logic.map.Visitability.takeable
-        }
-        if (!visible || shown != null) {
-            improvementFadeActor?.remove()
-            improvementFadeActor = null
-        } else if (previous != null && tile.militaryUnit != null) {
-            val path = tileGroup.tileSetStrings.getTile(previous)
-            if (ImageGetter.imageExists(path)) {
-                val overlay = ImageGetter.getImage(path)
-                tileGroup.sizeAndPlaceOverHex(overlay)
-                tileGroup.baseLayerGroup.addActor(overlay)
-                improvementFadeActor = overlay
-                overlay.addAction(Actions.sequence(Actions.fadeOut(1f), Actions.run {
-                    overlay.remove()
-                    if (improvementFadeActor === overlay) improvementFadeActor = null
-                }))
-            }
-        }
-
         improvementIcon?.remove()
         improvementIcon = null
-        if (shown == null || !showResourcesAndImprovements) return
+        if (!showResourcesAndImprovements) return
+        val shown = tileGroup.getShownImprovement(viewingCiv) ?: return
         val icon = ImageGetter.getImprovementIcon(shown)
         tileGroup.miscLayerGroup.addActor(icon)
         icon.run {

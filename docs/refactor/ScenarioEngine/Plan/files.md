@@ -2,44 +2,59 @@
 
 [План](PLAN.md) · [Этапы](STEPS.md) · [Путеводитель](../CODE_GUIDE.md)
 
-Пути указаны относительно корня проекта. В M1-A добавлены 12 документов и два тестовых класса. Исправление после ручного запуска перечислено отдельно.
+Пути указаны относительно корня проекта. В M1-A добавлены 12 документов и два тестовых класса. В M1-B переносов и удалений файлов нет.
 
-## Документы M1-A
+## Документы
 
 | Путь | Назначение |
 |---|---|
-| `docs/refactor/ScenarioEngine/Research/RESEARCH.md` | Исследование исходной версии `0004eb374` |
+| `docs/refactor/ScenarioEngine/Research/RESEARCH.md` | Исходные вызовы, воспроизведение и выводы M1-B |
 | `docs/refactor/ScenarioEngine/Plan/PLAN.md` | Архитектура, совместимость и критерии |
-| `docs/refactor/ScenarioEngine/Plan/STEPS.md` | Статус двух фаз каждого этапа |
-| `docs/refactor/ScenarioEngine/Plan/files.md` | Перечень изменений |
-| `docs/refactor/ScenarioEngine/Plan/STEP_01_Collection.md` | Подбор, события и результаты проверок |
+| `docs/refactor/ScenarioEngine/Plan/STEPS.md` | Статус обеих фаз, обновлён в B |
+| `docs/refactor/ScenarioEngine/Plan/files.md` | Перечень фактических изменений M1 |
+| `docs/refactor/ScenarioEngine/Plan/STEP_01_Collection.md` | Обе фазы, результаты и повторная приёмка |
 | `docs/refactor/ScenarioEngine/Plan/STEP_02_Startup.md` | Создание партии |
 | `docs/refactor/ScenarioEngine/Plan/STEP_03_Turns.md` | Ходы и ограниченный запуск |
 | `docs/refactor/ScenarioEngine/Plan/STEP_04_WorldCommands.md` | Действия мировой карты |
 | `docs/refactor/ScenarioEngine/Plan/STEP_05_Battles.md` | Тактическая миграция |
 | `docs/refactor/ScenarioEngine/Plan/STEP_06_Simulation.md` | Полные прогоны |
 | `docs/refactor/ScenarioEngine/Plan/STEP_07_Network.md` | Серверное исполнение |
-| `docs/refactor/ScenarioEngine/CODE_GUIDE.md` | Текущий путь исполнения и проверки |
+| `docs/refactor/ScenarioEngine/CODE_GUIDE.md` | Текущий путь исполнения и проверки M1-B |
 
-## Исправление после M1-A
-
-Обновлены перечисленные выше `STEPS.md`, `STEP_01_Collection.md`, `files.md` и `CODE_GUIDE.md`. В исследовании сохранено описание исходной версии. Текущие результаты приведены в [M1](STEP_01_Collection.md).
+## Исправление после M1-A и подключение M1-B
 
 | Путь | Изменение |
 |---|---|
-| `core/src/com/unciv/logic/map/TileInfo.kt` | Восстановление типа и связи с клеткой, удаление временных флагов и обработчика |
-| `core/src/com/unciv/logic/map/UnitMovementAlgorithms.kt` | Посещение после размещения без повторного движения из UI |
-| `core/src/com/unciv/logic/map/MapUnit.kt` | Пояснение роли обновления экрана |
-| `core/src/com/unciv/logic/map/Visitable.kt` | Проверка актуальности объекта и немедленное начисление |
-| `core/src/com/unciv/ui/tilegroups/TileGroup.kt` | Отображение улучшения по состоянию карты |
-| `core/src/com/unciv/ui/tilegroups/TileGroupIcons.kt` | Локальный эффект исчезновения добычи |
-| `tests/src/com/unciv/testing/characterization/scenario/ResourceCollectionTest.kt` | Создан в A, обновлены подготовка карты и момент проверки наград |
-| `tests/src/com/unciv/testing/characterization/scenario/ResourceMovementTest.kt` | Создан в A, обновлены маршруты, добавлена проверка сохранений |
-| `tests/src/com/unciv/testing/characterization/scenario/ResourcePickupRegressionTest.kt` | Новый тест двух воспроизведённых ошибок |
+| `core/src/com/unciv/logic/map/TileInfo.kt` | Исправление после A. Восстановление типа и связи с клеткой, удаление временных флагов |
+| `core/src/com/unciv/logic/map/UnitMovementAlgorithms.kt` | Исправление после A. Посещение после размещения без повторного движения из UI |
+| `core/src/com/unciv/ui/tilegroups/TileGroup.kt` | Исправление после A. Отображение улучшения по состоянию карты |
+| `core/src/com/unciv/logic/map/MapUnit.kt` | В B убрано глобальное обновление экрана при подборе |
+| `core/src/com/unciv/logic/map/Visitable.kt` | В B подключены доменная классификация и адаптер, удалён старый расчёт |
+| `core/src/com/unciv/ui/tilegroups/TileGroupIcons.kt` | В B удалено определение подбора по разнице кадров |
+| `tests/src/com/unciv/testing/characterization/scenario/ResourceCollectionTest.kt` | Создан в A, при исправлении обновлены подготовка карты и момент проверки наград |
+| `tests/src/com/unciv/testing/characterization/scenario/ResourceMovementTest.kt` | Создан в A, добавлены сохранения, в B проверены подписка, изоляция и отсутствие вызова глобального UI |
+| `tests/src/com/unciv/testing/characterization/scenario/ResourcePickupRegressionTest.kt` | Создан после A для двух воспроизведённых ошибок |
+
+## Остальные файлы M1-B
+
+| Путь | Изменение |
+|---|---|
+| `core/src/com/unciv/pure/domain/visitable/PickupRules.kt` | Создан. Типы и правила наград |
+| `core/src/com/unciv/pure/application/visitable/CollectPickupUseCase.kt` | Создан. Проверки, выбор города, результат и событие |
+| `core/src/com/unciv/logic/map/PickupAdapter.kt` | Создан. Снимок входа и применение к миру |
+| `core/src/com/unciv/logic/GameInfo.kt` | Изменён. Временная подписка партии |
+| `core/src/com/unciv/ui/worldscreen/PickupPresentation.kt` | Создан. Подписка и изображения клеток |
+| `core/src/com/unciv/ui/worldscreen/PickupPresentationQueue.kt` | Создан. Очередь эффектов и отмена |
+| `core/src/com/unciv/ui/worldscreen/MovementRequests.kt` | Создан. Проверка актуальности фонового расчёта |
+| `core/src/com/unciv/ui/worldscreen/WorldMapHolder.kt` | Изменён. Проверка перед движением и последовательное исполнение группы |
+| `core/src/com/unciv/ui/worldscreen/WorldScreen.kt` | Изменён. Жизненный цикл подписки и локальный допуск команд |
+| `tests/src/com/unciv/testing/pure/domain/visitable/PickupRulesTest.kt` | Создан. Правила пяти видов добычи |
+| `tests/src/com/unciv/testing/pure/application/visitable/CollectPickupUseCaseTest.kt` | Создан. Отказы, выбор города и результат |
+| `tests/src/com/unciv/testing/worldscreen/PickupPresentationQueueTest.kt` | Создан. Видимость, порядок и отмена |
+| `tests/src/com/unciv/testing/worldscreen/MovementRequestsTest.kt` | Создан. Однократность и устаревшие ответы |
 
 ## Предварительные области следующих фаз
 
-- M1-B. В `core/src/com/unciv/` проверить `ui/worldscreen/WorldScreen.kt`, `ui/worldscreen/WorldMapHolder.kt`. Новые операции и тесты планируются в `pure/application/visitable`, `pure/domain/visitable` и соответствующих пакетах `tests/src/com/unciv/testing/pure/`.
 - M2–M4. В `core/src/com/unciv/` проверить `logic/GameStarter.kt`, `logic/GameInfo.kt`, `logic/civilization/CivilizationInfo.kt`, `di/GameModule.kt` и `logic/story/StoryRuntime.kt`. Подготовить компоненты сценария и их тесты после исследования каждого контракта.
 - M5. Предварительный кандидат на удаление — `core/src/com/unciv/logic/battle/BattleDamage.kt`. Обязательно повторить USAGES и проверить все использующие классы перед удалением.
 - M6–M7. Проверить `core/src/com/unciv/models/simulation/Simulation.kt` и `core/src/com/unciv/logic/multiplayer/OnlineMultiplayer.kt`. Предполагаемые новые модули — `scenario-protocol/` и `scenario-server/`.

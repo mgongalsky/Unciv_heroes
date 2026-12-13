@@ -292,53 +292,44 @@ class WorldMapHolder(
         }
     }
 
+    /** Фиксирует состав группы до первого фонового расчёта. Повторный ввод не меняет принятую команду. */
     private fun moveUnitToTargetTile(selectedUnits: List<MapUnit>, targetTile: TileInfo) {
-        // this can take a long time, because of the unit-to-tile calculation needed, so we put it in a different thread
-        // THIS PART IS REALLY ANNOYING
-        // So lets say you have 2 units you want to move in the same direction, right
-        // But if the first one gets there, and the second one was PLANNING on going there, then now it can't and has to rethink
-        // So basically, THE UNIT MOVES HAVE TO BE SEQUENTIAL and not concurrent which is a BITCH
-        // So we do this one at a time by getting the list of units to move, MOVING ONE OF THEM with all the yukky threading,
-        // and then calling the function again but without the unit that moved.
+        if (!worldScreen.canChangeState || selectedUnits.isEmpty()) return
+        moveGroup(selectedUnits.toList(), targetTile)
+    }
 
-        val selectedUnit = selectedUnits.first()
-
+    /** Следующий герой рассчитывает путь по карте, уже изменённой предыдущим перемещением. */
+    private fun moveGroup(units: List<MapUnit>, target: TileInfo) {
+        val unit = units.first()
+        val requests = worldScreen.movementRequests
+        val request = requests.begin(movementState(unit) ?: return) ?: return
+        worldScreen.shouldUpdate = true
         Concurrency.run("TileToMoveTo") {
-            // these are the heavy parts, finding where we want to go
-            // Since this runs in a different thread, even if we check movement.canReach()
-            // then it might change until we get to the getTileToMoveTo, so we just try/catch it
-            val tileToMoveTo: TileInfo
-            try {
-                tileToMoveTo = selectedUnit.movement.getTileToMoveToThisTurn(targetTile)
+            val step = try {
+                unit.movement.getTileToMoveToThisTurn(target)
             } catch (ex: Exception) {
                 Log.error("Exception in getTileToMoveToThisTurn", ex)
-                return@run
-            } // can't move here
-
+                null
+            }
             launchOnGLThread {
+                val current = if (step == null) null else movementState(unit)
+                val accepted = requests.finish(request, current)
+                worldScreen.shouldUpdate = true
+                if (!accepted || step == null) return@launchOnGLThread
                 try {
-                    // Because this is darned concurrent (as it MUST be to avoid ANRs),
-                    // there are edge cases where the canReach is true,
-                    // but until it reaches the headTowards the board has changed and so the headTowards fails.
-                    // I can't think of any way to avoid this,
-                    // but it's so rare and edge-case-y that ignoring its failure is actually acceptable, hence the empty catch
-                    selectedUnit.movement.moveToTile(tileToMoveTo)
-                    if (selectedUnit.isExploring() || selectedUnit.isMoving())
-                        selectedUnit.action = null // remove explore on manual move
+                    unit.movement.moveToTile(step)
+                    if (unit.isDestroyed) return@launchOnGLThread
+                    if (unit.isExploring() || unit.isMoving()) unit.action = null
                     SoundPlayer.play(UncivSound.Whoosh)
-                    if (selectedUnit.currentTile != targetTile)
-                        selectedUnit.action = "moveTo " + targetTile.position.x.toInt() + "," + targetTile.position.y.toInt()
-                    if (selectedUnit.currentMovement > 0) worldScreen.bottomUnitTable.selectUnit(selectedUnit)
-
-                    worldScreen.shouldUpdate = true
-                    if (selectedUnits.size > 1) { // We have more tiles to move
-                        moveUnitToTargetTile(selectedUnits.subList(1, selectedUnits.size), targetTile)
-                    } else removeUnitActionOverlay() //we're done here
-
-                    if (UncivGame.Current.settings.autoUnitCycle &&
-                            selectedUnit.currentMovement == 0f)
+                    if (unit.currentTile != target && worldScreen.canContinueMovement)
+                        unit.action =
+                                "moveTo " + target.position.x.toInt() + "," + target.position.y.toInt()
+                    if (unit.currentMovement > 0) worldScreen.bottomUnitTable.selectUnit(unit)
+                    if (units.size > 1 && worldScreen.canContinueMovement)
+                        moveGroup(units.subList(1, units.size), target)
+                    else removeUnitActionOverlay()
+                    if (UncivGame.Current.settings.autoUnitCycle && unit.currentMovement == 0f)
                         worldScreen.switchToNextUnit()
-
                 } catch (ex: Exception) {
                     Log.error("Exception in moveUnitToTargetTile", ex)
                 }
@@ -346,17 +337,26 @@ class WorldMapHolder(
         }
     }
 
+    /** Снимает состояние в GL-потоке до расчёта и перед применением. Сменившийся мир отклоняет результат. */
+    private fun movementState(unit: MapUnit): MovementRequests.State? {
+        val game = worldScreen.gameInfo
+        if (UncivGame.Current.screen !== worldScreen || UncivGame.Current.gameInfo !== game ||
+                game.tileMap !== tileMap || !worldScreen.canContinueMovement || unit.isDestroyed ||
+                unit.civInfo !== worldScreen.viewingCiv || unit.currentMovement <= 0f
+        ) return null
+        val position = unit.currentTile.position
+        return MovementRequests.State(
+            game.turns, game.currentPlayer, unit.id, position.x, position.y,
+            unit.currentMovement, unit.action
+        )
+    }
+
     private fun swapMoveUnitToTargetTile(selectedUnit: MapUnit, targetTile: TileInfo) {
+        if (!worldScreen.canChangeState || movementState(selectedUnit) == null) return
         selectedUnit.movement.swapMoveToTile(targetTile)
-
-        if (selectedUnit.isExploring() || selectedUnit.isMoving())
-            selectedUnit.action = null // remove explore on manual swap-move
-
-        // Play something like a swish-swoosh
+        if (selectedUnit.isExploring() || selectedUnit.isMoving()) selectedUnit.action = null
         SoundPlayer.play(UncivSound.Swap)
-
         if (selectedUnit.currentMovement > 0) worldScreen.bottomUnitTable.selectUnit(selectedUnit)
-
         worldScreen.shouldUpdate = true
         removeUnitActionOverlay()
     }

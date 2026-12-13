@@ -4,12 +4,10 @@ import com.badlogic.gdx.graphics.Color
 import com.badlogic.gdx.scenes.scene2d.ui.TextButton
 import com.unciv.UncivGame
 import com.unciv.logic.IsPartOfGameInfoSerialization
-import com.unciv.logic.civilization.NotificationIcon
-import com.unciv.models.stats.Stat
 import com.unciv.ui.popup.Popup
 import com.unciv.ui.utils.BaseScreen
 import com.unciv.ui.utils.KeyCharAndCode
-import kotlin.random.Random
+import com.unciv.pure.domain.visitable.PickupKind
 
 enum class Visitability { none, once_per_hero, once_per_civ, regular, once, next_battle, takeable }
 
@@ -52,19 +50,13 @@ class Visitable() :
 
     }
 
-    /** Sets proper visitability. Make sure [improvement] string is correctly set. */
+    /** Определяет тип после восстановления названия улучшения из клетки. */
     fun setVisitability() {
-        when (improvement) {
-            "Citadel", "Manufactory" ->
-                visitability = Visitability.once_per_hero
-            "Trading post", "Holy site" ->
-                visitability = Visitability.regular
-            "Gold", "Production", "Science", "Happiness", "Food" ->
-                visitability = Visitability.takeable
-            else ->
-                visitability = Visitability.none
+        visitability = when (improvement) {
+            "Citadel", "Manufactory" -> Visitability.once_per_hero
+            "Trading post", "Holy site" -> Visitability.regular
+            else -> if (PickupKind.fromImprovement(improvement) != null) Visitability.takeable else Visitability.none
         }
-
     }
 
     fun clone(): Visitable {
@@ -84,17 +76,7 @@ class Visitable() :
     /** Применяет эффект посещения. Возвращает false при отклонённом повторном посещении. */
     fun visit(unit: MapUnit): Boolean {
         when (visitability) {
-            Visitability.takeable -> {
-                // Старую ссылку нельзя использовать после подбора или замены объекта на клетке.
-                if (parentTile.visitable !== this || parentTile.improvement != improvement ||
-                        unit.isDestroyed || unit.currentTile !== parentTile
-                ) return false
-                collectTakeableItem(unit)
-                parentTile.removeImprovement()
-                unit.civInfo.lastSeenImprovement.remove(parentTile.position)
-                return true
-            }
-
+            Visitability.takeable -> return PickupAdapter.collect(this, unit)
             Visitability.once_per_hero -> {
                 if (!visitedHeroesIDs.contains(unit.id)) { // This hero visits for the first time
                     when (improvement) {
@@ -152,43 +134,6 @@ class Visitable() :
             }
 
             else -> return true
-        }
-    }
-}
-
-private fun Visitable.collectTakeableItem(unit: MapUnit) {
-    when (improvement) {
-        "Gold" -> {
-            val goldGained = 5
-            unit.civInfo.addGold(goldGained)
-            unit.civInfo.addNotification("We have received [$goldGained] Gold", NotificationIcon.Gold)
-        }
-        "Food" -> {
-            val tileBasedRandom = Random(parentTile.position.toString().hashCode())
-            if (unit.civInfo.cities.isNotEmpty()) {
-                val randomCity = unit.civInfo.cities.random(tileBasedRandom)
-                val foodGained = 20
-                randomCity.population.addFoodPoints(foodGained)
-                // Optional: also give some gold as before
-                unit.civInfo.addGold(foodGained)
-                unit.civInfo.addNotification("[Your city ${randomCity.name}] has extra food!", randomCity.location, NotificationIcon.Food)
-            }
-        }
-        "Production" -> {
-            val tileBasedRandom = Random(parentTile.position.toString().hashCode())
-            if (unit.civInfo.cities.isNotEmpty()) {
-                val randomCity = unit.civInfo.cities.random(tileBasedRandom)
-                randomCity.cityConstructions.addProductionPoints(40)
-                unit.civInfo.addNotification("[Your city ${randomCity.name}] has extra production!", randomCity.location, NotificationIcon.Production)
-            }
-        }
-        "Science" -> {
-            val scienceGained = 20
-            unit.civInfo.addStat(Stat.Science, 30)
-            unit.civInfo.addNotification("We have received [$scienceGained] science points", NotificationIcon.Science)
-        }
-        "Happiness" -> {
-            // Reserved for future use or alternative happiness handling
         }
     }
 }
