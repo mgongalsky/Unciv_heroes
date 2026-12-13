@@ -52,3 +52,9 @@
 - `com.unciv.testing.characterization.scenario.GameIsolationTest` — копирование, оба формата сохранения, история посещений, разделение отрядов и монстр редактора.
 - `com.unciv.testing.city.CityGameMigrationTest`, `com.unciv.testing.city.CityGamePersistenceTest`, `com.unciv.testing.story.StoryWorldEffectsTest` — старые слоты, связи и выдача наград.
 - `com.unciv.testing.pure.CityTestSuite`, `com.unciv.testing.city.ScenarioPlayerBindingsTest`, `com.unciv.testing.victory.ScenarioVictoryStartupTest` — правила, назначения и сценарные победы.
+
+### Правила поля боя
+
+`logic/battle/Battle.kt` открывает `ui/battlescreen/BattleScreen.kt` через `fromCombatants`. Экран использует `attacker.getCivInfo().gameInfo.ruleSet` для генератора поля и стоимости отрядов. У нейтрального города владелец может отсутствовать. Его поле создаёт `NeutralCityBattleSession` по правилам города. `forArena` и `forTesting` используют `ArenaBattleSetup.ruleset()`.
+
+В MaxVibes запустите отдельно `com.unciv.testing.WorldBattleScreenTest` для боя из партии и `com.unciv.testing.BattleScreenThreadingTest` для автономного боя. Обе проверки требуют Desktop с графическим контекстом. [Повторная приёмка M2-B](Plan/STEP_02_Startup.md) охватывает кнопку атаки и возврат на карту.

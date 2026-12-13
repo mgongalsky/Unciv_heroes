@@ -44,7 +44,6 @@ import com.unciv.ui.utils.RecreateOnResize
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import org.koin.core.component.KoinComponent
-import org.koin.core.component.inject
 import kotlin.coroutines.resume
 import com.unciv.logic.battle.execute
 import com.unciv.pure.application.battle.BattleCommand
@@ -86,9 +85,10 @@ class BattleScreen private constructor(
     private var standaloneResult: com.unciv.pure.domain.battle.BattleReport? = null
     private val tileHighlightRenderer = BattleTileHighlightRenderer()
 
-    private val ruleset: Ruleset = if (attacker == null && defender == null)
-        com.unciv.logic.arena.ArenaBattleSetup.ruleset()
-    else getKoin().get()
+    /** Бой на карте использует правила партии атакующего, даже если у гарнизона нет владельца. */
+    private val ruleset: Ruleset = if (attacker != null)
+        attacker.getCivInfo().gameInfo.ruleSet
+    else com.unciv.logic.arena.ArenaBattleSetup.ruleset()
 
     companion object {
         fun fromCombatants(attacker: ICombatant, defender: ICombatant): BattleScreen {

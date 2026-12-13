@@ -109,6 +109,16 @@
 - `docs/refactor/ScenarioEngine/Research/RESEARCH.md`
 - `docs/refactor/ScenarioEngine/CODE_GUIDE.md`
 
+## Исправление M2-B после проверки боя с карты
+
+- `core/src/com/unciv/ui/battlescreen/BattleScreen.kt` — выбор правил партии атакующего.
+- `tests/src/com/unciv/testing/WorldBattleScreenTest.kt` — новый графический тест открытия боя с карты.
+- `docs/refactor/ScenarioEngine/Plan/STEPS.md` — статус повторной приёмки.
+- `docs/refactor/ScenarioEngine/Plan/STEP_02_Startup.md` — результаты проверок и повторная атака.
+- `docs/refactor/ScenarioEngine/Plan/files.md` — состав исправления.
+- `docs/refactor/ScenarioEngine/Research/RESEARCH.md` — путь сбоя и границы воспроизведения.
+- `docs/refactor/ScenarioEngine/CODE_GUIDE.md` — источники правил и запуск проверок.
+
 ## Предварительные области следующих фаз
 
 - M3–M4. В `core/src/com/unciv/` проверить `logic/GameStarter.kt`, `logic/GameInfo.kt`, `logic/civilization/CivilizationInfo.kt`, `di/GameModule.kt` и `logic/story/StoryRuntime.kt`. Подготовить компоненты сценария и их тесты после исследования каждого контракта.
