@@ -1,36 +1,32 @@
 package com.unciv.testing.characterization.scenario
 
 import com.badlogic.gdx.math.Vector2
+import com.unciv.logic.UncivFiles
 import com.unciv.logic.story.StoryRuntime
 import com.unciv.pure.domain.city.CityPosition
 import com.unciv.pure.domain.story.*
 import org.junit.Assert.*
 import org.junit.Test
 
-/** Фиксирует порядок размещения героя и выдачи добычи на двух путях настоящего движения. */
+/** Проверяет размещение героя и выдачу добычи на обычной и сюжетной картах. */
 class ResourceMovementTest {
-    /** На обычной карте до завершения подбора герой остаётся на исходной клетке с полным запасом движения. */
+    /** До входа на клетку добыча недоступна. Движение и подбор завершаются одной командой. */
     @Test
-    fun ordinaryMoveWaitsForCollectionBeforeLeavingOrigin() {
+    fun ordinaryMoveCollectsOnlyOnArrival() {
         withResourceMap { fixture, hero ->
             val origin = hero.currentTile
             val target = fixture.game.tileMap[Vector2(1f, 0f)]
             val resource = target.placeResource("Gold")
             val gold = fixture.civilization.gold
             val movement = hero.currentMovement
-
-            hero.movement.moveToTile(target)
-
+            assertFalse(resource.visit(hero))
             assertSame(origin, hero.currentTile)
             assertSame(hero, origin.militaryUnit)
             assertNull(target.militaryUnit)
             assertEquals(movement, hero.currentMovement, 0f)
             assertEquals(gold, fixture.civilization.gold)
             assertSame(resource, target.visitable)
-            assertTrue(target.isItemBeingCollected)
-
-            requireNotNull(target.collectionCallback).invoke()
-
+            hero.movement.moveToTile(target)
             assertSame(target, hero.currentTile)
             assertSame(hero, target.militaryUnit)
             assertNull(origin.militaryUnit)
@@ -38,14 +34,12 @@ class ResourceMovementTest {
             assertEquals(gold + 5, fixture.civilization.gold)
             assertNull(target.improvement)
             assertNull(target.visitable)
-            assertNull(target.collectionCallback)
-            assertFalse(target.isItemBeingCollected)
         }
     }
 
-    /** На сюжетной карте посещение уже зарегистрировано до выдачи золота, а завершение не расходует движение повторно. */
+    /** Сюжет видит объект до очистки. Повтор команды не изменяет прогресс, движение и золото. */
     @Test
-    fun storyMoveRegistersVisitAndPlacesHeroBeforeGoldIsGranted() {
+    fun storyMoveRegistersVisitAndGrantsGoldOnce() {
         withResourceMap { fixture, hero ->
             val game = fixture.game
             val origin = hero.currentTile
@@ -54,29 +48,22 @@ class ResourceMovementTest {
             game.tileMap.story = StoryScenario(triggers = arrayListOf(goldVisit(1f)))
             val gold = fixture.civilization.gold
             val movement = hero.currentMovement
-
             hero.movement.moveToTile(target)
-
             assertSame(target, hero.currentTile)
             assertSame(hero, target.militaryUnit)
             assertNull(origin.militaryUnit)
             assertTrue(hero.currentMovement < movement)
             val remaining = hero.currentMovement
             assertTrue("visited-gold" in game.storyProgress.flags)
-            assertTrue(target.isItemBeingCollected)
-            assertEquals("Gold", target.improvement)
-            assertEquals(gold, fixture.civilization.gold)
+            assertEquals(gold + 5, fixture.civilization.gold)
+            assertNull(target.improvement)
+            assertNull(target.visitable)
             val progress = game.storyProgress.deepCopy()
-
-            requireNotNull(target.collectionCallback).invoke()
-
+            hero.movement.moveToTile(target)
             assertEquals(gold + 5, fixture.civilization.gold)
             assertSame(target, hero.currentTile)
             assertEquals(remaining, hero.currentMovement, 0f)
             assertEquals(progress, game.storyProgress)
-            assertNull(target.improvement)
-            assertNull(target.collectionCallback)
-            assertFalse(target.isItemBeingCollected)
         }
     }
 
@@ -101,37 +88,54 @@ class ResourceMovementTest {
                         choices = arrayListOf(StoryChoice("go", "Да")))),
                     aiChoices = linkedMapOf("question" to "go")))
             )
-
             hero.movement.moveToTile(target)
-
             assertSame(stop, hero.currentTile)
             assertSame(hero, stop.militaryUnit)
             assertTrue(StoryRuntime.isMapActionBlocked(game))
             assertFalse("gold-visit" in game.storyProgress.firedTriggers)
-            assertFalse(target.isItemBeingCollected)
-            assertNull(target.collectionCallback)
+            assertEquals(gold, fixture.civilization.gold)
+            assertEquals("Gold", target.improvement)
             assertSame(resource, target.visitable)
             val progress = game.storyProgress
             StoryRuntime.respond(game, fixture.civilization.civName, progress.pending.single().sequence,
                 progress.revision, "go")
             assertSame(stop, hero.currentTile)
-            assertNull(target.collectionCallback)
+            assertSame(resource, target.visitable)
             assertFalse("visited-gold" in game.storyProgress.flags)
             assertEquals(gold, fixture.civilization.gold)
-
             hero.movement.moveToTile(target)
-
             assertSame(target, hero.currentTile)
             assertTrue("visited-gold" in game.storyProgress.flags)
-            assertEquals(gold, fixture.civilization.gold)
-            requireNotNull(target.collectionCallback).invoke()
             assertEquals(gold + 5, fixture.civilization.gold)
             assertNull(target.improvement)
-            assertNull(target.collectionCallback)
+            assertNull(target.visitable)
         }
     }
 
-    /** Флаг позволяет отличить сюжетное посещение клетки от последующего начисления золота. */
+    /** Первая загрузка восстанавливает добычу, вторая сохраняет баланс, героя и пустую клетку. */
+    @Test
+    fun saveBeforeAndAfterPickupPreservesExactlyOneReward() {
+        withResourceMap { fixture, hero ->
+            val position = Vector2(1f, 0f)
+            fixture.game.tileMap[position].placeResource("Gold")
+            val origin = hero.currentTile.position.cpy()
+            val loaded = UncivFiles.gameInfoFromString(UncivFiles.gameInfoToString(fixture.game.clone(), true))
+            val restoredHero = requireNotNull(loaded.tileMap[origin].militaryUnit)
+            val before = restoredHero.civInfo.gold
+            val target = loaded.tileMap[position]
+            assertEquals("Gold", target.improvement)
+            restoredHero.movement.moveToTile(target)
+            assertSame(target, restoredHero.currentTile)
+            assertEquals(before + 5, restoredHero.civInfo.gold)
+            val saved = UncivFiles.gameInfoFromString(UncivFiles.gameInfoToString(loaded.clone(), true))
+            val cleared = saved.tileMap[position]
+            assertNull(cleared.improvement)
+            assertNull(cleared.visitable)
+            assertEquals(before + 5, requireNotNull(cleared.militaryUnit).civInfo.gold)
+        }
+    }
+
+    /** Флаг позволяет отличить сюжетное посещение клетки от начисления золота. */
     private fun goldVisit(x: Float) = StoryTrigger(
         id = "gold-visit", event = StoryEventKind.ObjectVisited,
         targetPosition = CityPosition(x, 0f),

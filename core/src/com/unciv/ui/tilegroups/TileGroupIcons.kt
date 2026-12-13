@@ -12,7 +12,6 @@ import com.unciv.logic.map.MapUnit
 import com.unciv.ui.images.ImageGetter
 import com.unciv.ui.utils.BaseScreen
 import com.unciv.ui.utils.UnitGroup
-import com.unciv.utils.Log
 import com.unciv.ui.utils.extensions.center
 import com.unciv.ui.utils.extensions.centerX
 import com.unciv.ui.utils.extensions.darken
@@ -26,6 +25,9 @@ class TileGroupIcons(val tileGroup: TileGroup) {
     var improvementIcon: Actor? = null
     // Full-hex improvement overlay used for fade-out animation
     var improvementFadeActor: Image? = null
+
+    /** Название добычи в предыдущем видимом кадре принадлежит только этому представлению клетки. */
+    private var visiblePickup: String? = null
     var populationIcon: Image? = null //reuse for acquire icon
     val startingLocationIcons = mutableListOf<Actor>()
 
@@ -127,83 +129,49 @@ class TileGroupIcons(val tileGroup: TileGroup) {
     }
 
 
-    /** Обновляет значок или анимацию улучшения, используя тот же выбор изображения города, что и основной слой клетки. */
+    /** Показывает исчезновение ранее видимой добычи. К этому моменту команда движения уже завершена. */
     private fun updateImprovementIcon(
         showResourcesAndImprovements: Boolean,
         viewingCiv: CivilizationInfo?
     ) {
-        val tileInfo = tileGroup.tileInfo
-
-        // If loot collection is in progress, animate the full-tile improvement overlay (not the small icon)
-        if (tileInfo.isItemBeingCollected) {
-            // Ensure we have an overlay image for the improvement to fade out
-            if (improvementFadeActor == null) {
-                // Общая функция учитывает превью редактора и игровой центр даже без записанного улучшения.
-                val currentImprovement = tileGroup.getShownImprovement(viewingCiv)
-                if (currentImprovement != null && showResourcesAndImprovements) {
-                    // Get the full-hex improvement texture path and image
-                    val improvementPath = tileGroup.tileSetStrings.getTile(currentImprovement)
-                    val fadeImg = ImageGetter.getImage(improvementPath)
-                    // Size and place exactly like a hex layer (preserves offsets and origin)
-                    tileGroup.sizeAndPlaceOverHex(fadeImg)
-
-                    // Add above the base layer to ensure visibility but below UI icons
-                    tileGroup.baseLayerGroup.addActor(fadeImg)
-                    improvementFadeActor = fadeImg
-                    Log.debug(
-                        "Improvement fade overlay created for %s (%s)",
-                        tileInfo.position,
-                        currentImprovement
-                    )
-                }
+        val tile = tileGroup.tileInfo
+        val shown = tileGroup.getShownImprovement(viewingCiv)
+        val visible =
+            viewingCiv != null && showResourcesAndImprovements && tileGroup.isViewable(viewingCiv)
+        val previous = visiblePickup
+        visiblePickup = shown?.takeIf {
+            visible && it == tile.improvement && tile.visitable?.visitability == com.unciv.logic.map.Visitability.takeable
+        }
+        if (!visible || shown != null) {
+            improvementFadeActor?.remove()
+            improvementFadeActor = null
+        } else if (previous != null && tile.militaryUnit != null) {
+            val path = tileGroup.tileSetStrings.getTile(previous)
+            if (ImageGetter.imageExists(path)) {
+                val overlay = ImageGetter.getImage(path)
+                tileGroup.sizeAndPlaceOverHex(overlay)
+                tileGroup.baseLayerGroup.addActor(overlay)
+                improvementFadeActor = overlay
+                overlay.addAction(Actions.sequence(Actions.fadeOut(1f), Actions.run {
+                    overlay.remove()
+                    if (improvementFadeActor === overlay) improvementFadeActor = null
+                }))
             }
-
-            // Hide the small icon to avoid a double image during fade sequence
-            improvementIcon?.isVisible = false
-
-            if (!tileInfo.improvementAnimationStarted && improvementFadeActor != null) {
-                tileInfo.improvementAnimationStarted = true
-                val fadeImg = improvementFadeActor!!
-                Log.debug("Improvement fade started for %s", tileInfo.position)
-                // 2-second fade-out, then execute the model callback to collect and remove improvement
-                val fadeAction = Actions.sequence(
-                    Actions.fadeOut(1.0f),
-                    Actions.run {
-                        try {
-                            tileInfo.collectionCallback?.invoke()
-                        } finally {
-                            // Cleanup: remove overlay and trigger UI update to re-render the tile without the improvement
-                            fadeImg.remove()
-                            improvementFadeActor = null
-                            improvementIcon?.remove()
-                            improvementIcon = null
-                            UncivGame.Current.worldScreen?.shouldUpdate = true
-                            Log.debug("Improvement fade finished for %s", tileInfo.position)
-                        }
-                    }
-                )
-                fadeImg.addAction(fadeAction)
-            }
-            // While animation is running or waiting to start, do not recreate/replace the normal icon
-            return
         }
 
-        // Normal (non-animated) update path
         improvementIcon?.remove()
         improvementIcon = null
-        val shownImprovement = tileGroup.getShownImprovement(viewingCiv)
-        if (shownImprovement == null || !showResourcesAndImprovements) return
-
-        val newImprovementImage = ImageGetter.getImprovementIcon(shownImprovement)
-        tileGroup.miscLayerGroup.addActor(newImprovementImage)
-        newImprovementImage.run {
+        if (shown == null || !showResourcesAndImprovements) return
+        val icon = ImageGetter.getImprovementIcon(shown)
+        tileGroup.miscLayerGroup.addActor(icon)
+        icon.run {
             setSize(20f, 20f)
             center(tileGroup)
-            this.x -= 22 // left
-            this.y -= 10 // bottom
+            x -= 22
+            y -= 10
             color = Color.WHITE.cpy().apply { a = 0.7f }
         }
-        improvementIcon = newImprovementImage
+        improvementIcon = icon
     }
 
     // JN updating display of tile yields

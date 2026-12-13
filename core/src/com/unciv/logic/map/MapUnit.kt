@@ -1168,12 +1168,11 @@ open class MapUnit(val isMonster: Boolean = false) : IsPartOfGameInfoSerializati
         currentTile.removeUnit(this)
     }
 
-    /** Triggers visit function of specific [tile], if it has [Visitable]. */
+    /** Применяет посещение и запрашивает обновление карты после изменения игрового состояния. */
     fun visitPlace(tile: TileInfo) {
         if (!civInfo.isMajorCiv() || tile.improvement == null) return
         val visitable = tile.visitable ?: return
         visitable.visit(this)
-        // Ensure UI is prompted to update so the animation system can pick up the new flags
         onVisitPlace()
     }
 

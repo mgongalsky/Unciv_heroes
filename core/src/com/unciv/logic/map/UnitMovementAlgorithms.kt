@@ -7,13 +7,11 @@ import com.unciv.logic.MovableUnit
 import com.unciv.logic.army.TroopInfo
 import com.unciv.logic.civilization.CivilizationInfo
 import com.unciv.models.helpers.UnitMovementMemoryType
-import com.unciv.UncivGame
 import com.unciv.models.ruleset.unique.UniqueType
 import com.unciv.pure.application.pathfinding.HeroMovementContext
 import com.unciv.pure.domain.pathfinding.IMovementContext
 import com.unciv.pure.domain.pathfinding.PathsToTilesWithinTurn
 import com.unciv.pure.domain.pathfinding.ParentTileAndTotalDistance
-import com.unciv.utils.Log
 import com.unciv.pure.application.pathfinding.MovementRangeUseCase
 import com.unciv.pure.application.pathfinding.TroopMovementAdapter
 
@@ -443,7 +441,7 @@ class UnitMovementAlgorithms(val unit: MovableUnit) {
         else if (unit is MapUnit) unit.destroy()
     }
 
-    /** Выполняет движение; сюжетные последствия применяются только после завершения размещения героя. */
+    /** Выполняет движение и обрабатывает посещение после размещения героя. */
     fun moveToTile(destination: TileInfo, considerZoneOfControl: Boolean = true) {
         if (destination == unit.getTile() || (unit is MapUnit && unit.isDestroyed)) return
         val storyUnit = (unit as? MapUnit)?.takeIf {
@@ -470,8 +468,8 @@ class UnitMovementAlgorithms(val unit: MovableUnit) {
             unit.useMovementPoints(1f)
             unit.attacksThisTurn += 1
             if (unit.canGarrison()
-                    && (unit.getTile().isCityCenter() || destination.isCityCenter())
-                    && unit.civInfo.hasUnique(UniqueType.UnitsInCitiesNoMaintenance)
+                && (unit.getTile().isCityCenter() || destination.isCityCenter())
+                && unit.civInfo.hasUnique(UniqueType.UnitsInCitiesNoMaintenance)
             ) unit.civInfo.updateStatsForNextTurn()
             if (storyUnit != null) {
                 com.unciv.logic.story.StoryMapEvents.queueStep(storyUnit, from, visible)
@@ -485,29 +483,8 @@ class UnitMovementAlgorithms(val unit: MovableUnit) {
         val lastReachableTile = movableTiles.lastOrNull { canMoveTo(it) } ?: return
         if (unit is MapUnit) unit.mostRecentMoveType = UnitMovementMemoryType.UnitMoved
         val pathToLastReachableTile = distanceToTiles.getPathToTile(lastReachableTile)
-        // На сюжетной карте нельзя собирать дальнюю цель до прохождения промежуточных событий.
-        if (storyUnit == null && unit is MapUnit && lastReachableTile == destination) {
-            val visitable = destination.visitable
-            if (destination.improvement != null && visitable?.visitability == Visitability.takeable) {
-                Log.debug("Deferring movement to %s for loot fade animation", destination.position)
-                val started = visitable.visit(unit)
-                if (started) {
-                    val prevCallback = destination.collectionCallback
-                    destination.collectionCallback = {
-                        prevCallback?.invoke()
-                        Log.debug(
-                            "Loot fade completed, proceeding to move unit to %s",
-                            destination.position
-                        )
-                        unit.movement.moveToTile(destination, considerZoneOfControl)
-                    }
-                    UncivGame.Current.worldScreen?.shouldUpdate = true
-                    return
-                }
-            }
-        }
         if (unit is MapUnit && (unit.isFortified() || unit.isSetUpForSiege() || unit.isSleeping())) unit.action =
-                null
+            null
         val origin = unit.getTile()
         var needToFindNewRoute = false
         var lastReachedEnterableTile = unit.getTile()
@@ -543,8 +520,8 @@ class UnitMovementAlgorithms(val unit: MovableUnit) {
             previousTile = tile
             // На проходной занятой клетке останавливаться нельзя; завершаем размещение на следующей доступной.
             if (storyUnit != null && canStop && com.unciv.logic.story.StoryRuntime.isMapActionBlocked(
-                        storyUnit.civInfo.gameInfo
-                    )
+                    storyUnit.civInfo.gameInfo
+                )
             ) {
                 storyInterrupted = true
                 storyUnit.action = null
@@ -568,31 +545,33 @@ class UnitMovementAlgorithms(val unit: MovableUnit) {
             payload.mostRecentMoveType = UnitMovementMemoryType.UnitMoved
         }
         if (unit is MapUnit && unit.canGarrison()
-                && (origin.isCityCenter() || finalTileReached.isCityCenter())
-                && unit.civInfo.hasUnique(UniqueType.UnitsInCitiesNoMaintenance)
+            && (origin.isCityCenter() || finalTileReached.isCityCenter())
+            && unit.civInfo.hasUnique(UniqueType.UnitsInCitiesNoMaintenance)
         ) unit.civInfo.updateStatsForNextTurn()
         if (!storyInterrupted && needToFindNewRoute && unit.currentTile != origin)
             moveToTile(destination, considerZoneOfControl)
         if (storyUnit != null) {
-            // В мире снова есть размещённый герой. Сначала сохраняем факт посещения, затем исполняем очередь.
+            // Сюжет должен увидеть объект до того, как герой его подберёт.
             if (!storyUnit.isDestroyed) {
                 val reached = storyUnit.currentTile
                 if (reached.improvement != null || reached.isCityCenter()) {
                     val scenario = storyUnit.civInfo.gameInfo.tileMap.story!!
                     storyUnit.civInfo.gameInfo.storyProgress =
-                            com.unciv.pure.application.story.ProcessStoryEvent.execute(
-                                scenario, storyUnit.civInfo.gameInfo.storyProgress,
-                                com.unciv.logic.story.StoryMapEvents.event(
-                                    storyUnit,
-                                    com.unciv.pure.domain.story.StoryEventKind.ObjectVisited,
-                                    reached
-                                )
+                        com.unciv.pure.application.story.ProcessStoryEvent.execute(
+                            scenario, storyUnit.civInfo.gameInfo.storyProgress,
+                            com.unciv.logic.story.StoryMapEvents.event(
+                                storyUnit,
+                                com.unciv.pure.domain.story.StoryEventKind.ObjectVisited,
+                                reached
                             )
+                        )
                 }
                 storyUnit.visitPlace(reached)
             }
             com.unciv.logic.story.StoryRuntime.drain(storyUnit.civInfo.gameInfo)
-        } else (unit as? MapUnit)?.visitPlace(destination)
+        } else if (unit is MapUnit && !unit.isDestroyed && unit.currentTile === destination) {
+            unit.visitPlace(destination)
+        }
         (unit as? MapUnit)?.updateUniques(unit.currentTile.ruleset)
     }
 

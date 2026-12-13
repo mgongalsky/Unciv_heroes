@@ -202,20 +202,6 @@ open class TileInfo : IsPartOfGameInfoSerialization, IBattleTile {
     /** A handle to a class with information about visits of the improvement */
     var visitable: Visitable? = null
 
-    // Transient animation flags for one-time loot improvements (handled at UI level)
-    @Transient
-    var isItemBeingCollected: Boolean = false
-    @Transient
-    var improvementAnimationStarted: Boolean = false
-    @Transient
-    var collectionCallback: (() -> Unit)? = null
-
-    fun resetImprovementAnimationFlags() {
-        isItemBeingCollected = false
-        improvementAnimationStarted = false
-        collectionCallback = null
-    }
-
     fun isHill() = baseTerrain == Constants.hill || terrainFeatures.contains(Constants.hill)
 
     var hasBottomRightRiver = false
@@ -1359,23 +1345,14 @@ open class TileInfo : IsPartOfGameInfoSerialization, IBattleTile {
             setTileResource(tileResource, majorDeposit = false)
         }
 
-        // Here we will initialize visitable if it's present
-        if (improvement != null) {
-            // TODO: Here we will assign visitability manually, but it should be specified in TimeImprovements.json
-            // We need to check if visitable is really null, otherwise we will erase its memory after deserialization
-            if (visitable == null)
-                visitable = Visitable(improvement!!, this)
-            if (visitable?.improvement == null)
-                visitable?.improvement = improvement!!
-            if (visitable?.improvement!! != improvement!!) {
-                if (improvement?.isNotEmpty()!!) {
-                    visitable?.parentTile = this
-                    visitable?.improvement = improvement!!
-                    visitable?.setVisitability()
-                }
-
-            }
-        }
+        // При загрузке и клонировании связь с клеткой и тип посещения восстанавливаются
+        // независимо от совпадения названий. История посещений остаётся у прежнего объекта.
+        val name = improvement ?: return
+        val place = visitable ?: Visitable()
+        place.parentTile = this
+        place.improvement = name
+        place.setVisitability()
+        visitable = place
     }
 
     fun setUnitTransients(unitCivTransients: Boolean) {

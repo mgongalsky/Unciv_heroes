@@ -8,7 +8,6 @@ import com.unciv.logic.civilization.NotificationIcon
 import com.unciv.models.stats.Stat
 import com.unciv.ui.popup.Popup
 import com.unciv.ui.utils.BaseScreen
-import com.unciv.utils.Log
 import com.unciv.ui.utils.KeyCharAndCode
 import kotlin.random.Random
 
@@ -82,47 +81,28 @@ class Visitable() :
     }
 
     // TODO: Here we need to change hand-written messages into JSON-fields
-    /** Action when [unit] visits this visitable. Returns true, if there is an effect of visit. */
+    /** Применяет эффект посещения. Возвращает false при отклонённом повторном посещении. */
     fun visit(unit: MapUnit): Boolean {
         when (visitability) {
             Visitability.takeable -> {
-                // Avoid double-starting the same animation on repeated triggers
-                if (parentTile.isItemBeingCollected) return false
-
-                Log.debug("Takeable animation start on %s, improvement=%s", parentTile.position, improvement)
-
-                // Set animation flags for UI and prepare callback to execute actual collection logic
-                parentTile.isItemBeingCollected = true
-                parentTile.improvementAnimationStarted = false
-                parentTile.collectionCallback = {
-                    // Perform the actual loot effects
-                    collectTakeableItem(unit)
-                    // Remove improvement from model only after animation completes
-                    parentTile.removeImprovement()
-                    // Clear 'last seen' improvement so UI won't resurrect old icon for the viewing civ
-                    unit.civInfo.lastSeenImprovement.remove(parentTile.position)
-                    Log.debug("Takeable animation callback invoked on %s, improvement removed", parentTile.position)
-                    // Reset animation flags
-                    parentTile.resetImprovementAnimationFlags()
-                }
-
-                // Ask UI to update and pick up the animation
-                UncivGame.Current.worldScreen?.shouldUpdate = true
+                // Старую ссылку нельзя использовать после подбора или замены объекта на клетке.
+                if (parentTile.visitable !== this || parentTile.improvement != improvement ||
+                        unit.isDestroyed || unit.currentTile !== parentTile
+                ) return false
+                collectTakeableItem(unit)
+                parentTile.removeImprovement()
+                unit.civInfo.lastSeenImprovement.remove(parentTile.position)
                 return true
             }
+
             Visitability.once_per_hero -> {
                 if (!visitedHeroesIDs.contains(unit.id)) { // This hero visits for the first time
                     when (improvement) {
                         "Citadel" -> {
                             unit.heroAttackSkill += 1
-
-
-
-
                             openVisitingPopup("You have just visited School of War.\n Your attack skill improved.\n Attack skill +1")
-                            //parentTile.removeImprovement()
-                            //parentTile.improvement = null
                         }
+
                         "Manufactory" -> {
                             unit.heroDefenseSkill += 1
                             openVisitingPopup("You see a forge. The smith gives your a new armor.\n Your defense skill improved.\n Defense skill +1")
@@ -134,22 +114,23 @@ class Visitable() :
                     when (improvement) {
                         "Citadel" ->
                             openVisitingPopup("Sorry, you have already visited School of War.\n The training program is for one time only.")
+
                         "Manufactory" ->
                             openVisitingPopup("Sorry, you have already visited this forge.\n The smith could not give you a better armor.")
                     }
                     return false
                 }
             }
+
             Visitability.regular -> {
                 if (turnsToRefresh == 0) { // Place is ready to visit a hero
                     when (improvement) {
                         "Trading post" -> {
                             unit.civInfo.addGold(5)
-                            //unit.civInfo.addStat(Stat.Science, 10)
-                            //Stat.
                             turnsToRefresh = 3
                             openVisitingPopup("You visit marketplace. You see a familiar merchant, whom you helped earlier.\n The merchant gives you some money.\n Gold +5")
                         }
+
                         "Holy site" -> {
                             // TODO: This does not work, should be improved
                             unit.addExtraMovementPoints(3f)
@@ -162,16 +143,15 @@ class Visitable() :
                     when (improvement) {
                         "Trading post" ->
                             openVisitingPopup("Sorry, you have already visited \n this market no longer than 3 days ago.\n The merchant does not have money to give you yet.")
+
                         "Holy site" ->
                             openVisitingPopup("Sorry, you have already visited the temple today. \n Use your extra movement points and come back.")
                     }
                     return false
                 }
             }
-            else -> { // Other cases of visitability including non-visitables
-                return true
-            }
 
+            else -> return true
         }
     }
 }
