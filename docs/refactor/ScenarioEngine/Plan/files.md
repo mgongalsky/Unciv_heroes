@@ -356,7 +356,7 @@
 
 ## M7-A. Характеристические проверки сети
 
-- `tests/src/com/unciv/testing/characterization/scenario/NetworkFlowTest.kt` — предварительный путь тестов файловой передачи, восстановления и видимости.
+- `tests/src/com/unciv/testing/characterization/scenario/NetworkFlowTest.kt` — шесть проверок файловой передачи, актуальности копии, восстановления и видимости.
 - `docs/refactor/ScenarioEngine/Plan/PLAN.md` — границы проверки старого транспорта.
 - `docs/refactor/ScenarioEngine/Plan/STEPS.md` — состояние M7-A.
 - `docs/refactor/ScenarioEngine/Plan/STEP_07_Network.md` — сценарии и результаты.

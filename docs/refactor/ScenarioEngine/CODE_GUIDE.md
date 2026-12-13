@@ -122,3 +122,9 @@
 `SimulationRunner.replay` повторно исполняет решения ИИ в подготовленной партии и проверяет журнал. `SimulationTrace` в версии 2 сравнивает команды, попытки покупки, решения о производстве, результаты боёв и итог. `CityConstructions.assignAutomatedProduction` сверяет выбор до уведомления и записи в очередь. Вложенный выбор сохраняет номер внешней команды. Случайные идентификаторы партии и города исключаются из сравнения независимых прогонов. В истории игры исходные идентификаторы сохраняются. `WorldBattleSession` фиксирует потери до восстановления армии. Статистика учитывает победы среди завершённых партий и отдельно показывает причины технических остановок.
 
 Для проверки в MaxVibes запустить `com.unciv.testing.pure.domain.scenario.ScenarioRandomTest`, `com.unciv.testing.pure.application.scenario.WorldCommandsTest`, `com.unciv.testing.pure.application.scenario.SimulationJournalTest`, `com.unciv.testing.city.CityPurchaseTest` и `com.unciv.testing.characterization.scenario.SimulationFlowTest`. [Результаты и ограничения](Plan/STEP_06_Simulation.md) · [Файлы](Plan/files.md).
+
+### M7-A. Проверка совместимости сетевого режима
+
+В MaxVibes запустить `com.unciv.testing.characterization.scenario.NetworkFlowTest`, `com.unciv.testing.pure.application.battle.session.OrderedBattleSessionTest` и `com.unciv.battle.server.BattleHttpRecoveryTest`. Первый класс использует временный HTTP-сервер на `127.0.0.1` со свободным портом и хранилищем в памяти. Проверка `OnlineMultiplayer.hasLatestGameState` сразу останавливает фоновый опрос через обработчик жизненного цикла.
+
+`OnlineMultiplayerFiles` передаёт полное сохранение и отдельно заголовок партии. При одинаковом ходе и игроке старый клиент считает копию актуальной. Туман войны ограничивает отображение, но полное сохранение содержит скрытые объекты. [Сценарии и ограничения](Plan/STEP_07_Network.md).

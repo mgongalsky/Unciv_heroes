@@ -154,4 +154,62 @@ class NetworkFlowTest {
             assertEquals(active.civName, game.currentPlayer)
         }
     }
+
+    /** Файловый клиент считает старую копию актуальной при изменении казны без передачи хода. */
+    @Test
+    fun sameTurnChangesAreInvisibleToLegacyFreshnessCheck() {
+        CityTestFixture().use { fixture ->
+            val previousApp = com.badlogic.gdx.Gdx.app
+            val application = com.badlogic.gdx.Application::class.java
+            var pollingStopped = false
+            try {
+                com.unciv.UncivGame.Current.files = com.unciv.logic.UncivFiles(
+                    com.badlogic.gdx.backends.headless.HeadlessFiles()
+                )
+                // Клиент запускает опрос в конструкторе. Сразу завершаем его штатным обработчиком приложения.
+                com.badlogic.gdx.Gdx.app = java.lang.reflect.Proxy.newProxyInstance(
+                    application.classLoader, arrayOf(application)
+                ) { _, method, args ->
+                    if (method.name == "addLifecycleListener") {
+                        (args!![0] as com.badlogic.gdx.LifecycleListener).dispose()
+                        pollingStopped = true
+                    }
+                    null
+                } as com.badlogic.gdx.Application
+                val client = com.unciv.logic.multiplayer.OnlineMultiplayer()
+                assertTrue(pollingStopped)
+                val game = fixture.game
+                val preview = game.asPreview()
+                val previousGold = fixture.civilization.gold
+                fixture.civilization.addGold(17)
+                assertEquals(previousGold + 17, fixture.civilization.gold)
+                assertTrue(client.hasLatestGameState(game, preview))
+                preview.turns++
+                assertFalse(client.hasLatestGameState(game, preview))
+                preview.turns = game.turns
+                preview.currentPlayer = "Greece"
+                assertFalse(client.hasLatestGameState(game, preview))
+            } finally {
+                com.badlogic.gdx.Gdx.app = previousApp
+            }
+        }
+    }
+
+    /** Сетевой выбор стороны использует идентификатор из настроек и создаёт наблюдателя для незнакомого пользователя. */
+    @Test
+    fun onlineViewerFallsBackToSpectatorWhenPlayerIdIsUnknown() {
+        CityTestFixture().use { fixture ->
+            val game = fixture.game
+            val userId = com.unciv.UncivGame.Current.settings.multiplayer.userId
+            game.gameParameters.isOnlineMultiplayer = true
+            fixture.civilization.playerId = userId
+            assertSame(fixture.civilization, game.getPlayerToViewAs())
+            fixture.civilization.playerId = "other-$userId"
+            val viewer = game.getPlayerToViewAs()
+            assertTrue(viewer.isSpectator())
+            assertEquals(userId, viewer.playerId)
+            assertSame(viewer, game.getPlayerToViewAs())
+            assertSame(fixture.civilization, game.currentPlayerCiv)
+        }
+    }
 }
