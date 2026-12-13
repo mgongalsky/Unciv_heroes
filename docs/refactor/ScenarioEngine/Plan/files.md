@@ -363,3 +363,15 @@
 - `docs/refactor/ScenarioEngine/Plan/files.md` — состав изменений.
 - `docs/refactor/ScenarioEngine/Research/RESEARCH.md` — сопоставление файлового режима и тактической сессии.
 - `docs/refactor/ScenarioEngine/CODE_GUIDE.md` — запуск сетевых проверок и ограничения.
+
+## M7-B. Предварительный состав серверной сессии
+
+- `settings.gradle.kts` — регистрация модулей сценария.
+- `scenario-protocol/build.gradle.kts` — независимый модуль значений протокола.
+- `scenario-protocol/src/main/kotlin/com/unciv/scenario/protocol/ScenarioProtocol.kt` — сообщения и версия контракта.
+- `core/build.gradle.kts` и `tests/build.gradle.kts` — зависимости игрового адаптера и тестов.
+- `core/src/com/unciv/pure/application/scenario/OrderedScenarioSession.kt` — порядок запросов и восстановление ответа участника.
+- `tests/src/com/unciv/testing/pure/application/scenario/OrderedScenarioSessionTest.kt` — повторы, конфликт, права и ревизия.
+- `core/src/com/unciv/logic/multiplayer/` — адаптер мира, клиент и доступные снимки. Уточнить файлы при подключении.
+- `scenario-server/` — комнаты, транспорт и проверки восстановления. Уточнить файлы после проверки границ зависимостей.
+- `docs/refactor/ScenarioEngine/Plan/PLAN.md`, `docs/refactor/ScenarioEngine/Plan/STEPS.md`, `docs/refactor/ScenarioEngine/Plan/STEP_07_Network.md`, `docs/refactor/ScenarioEngine/Plan/files.md`, `docs/refactor/ScenarioEngine/Research/RESEARCH.md` и `docs/refactor/ScenarioEngine/CODE_GUIDE.md` — контракты, реализация и проверки.

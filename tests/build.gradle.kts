@@ -12,6 +12,7 @@ java {
 
 dependencies {
     testImplementation(project(":desktop"))
+    testImplementation(project(":scenario-protocol"))
 }
 
 tasks {
