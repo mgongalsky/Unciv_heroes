@@ -53,8 +53,9 @@ class TurnSession(private val world: TurnWorld) {
             if (limit == null && round >= debugUntil && remaining == 0 && automatic)
                 return TurnStop.NO_HUMAN
             if (phase == TurnPhase.READY) {
-                begin()
+                // Начало хода уже может продолжить маршрут, назначенный в прошлом раунде.
                 phase = TurnPhase.ACTIVE
+                begin()
                 if (blocked) return TurnStop.STORY
                 if (victory) return TurnStop.VICTORY
             }

@@ -1,6 +1,6 @@
 package com.unciv.ui.worldscreen
 
-/** Отслеживает один фоновый расчёт на экране. Все обращения выполняются в потоке интерфейса. */
+/** Отслеживает расчёты на экране. Все обращения выполняются в потоке интерфейса. */
 class MovementRequests {
     /** Значения, от которых зависит применимость рассчитанного шага. */
     data class State(
@@ -16,11 +16,26 @@ class MovementRequests {
     /** Даже при совпадающих координатах каждый запуск имеет собственную идентичность. */
     class Request internal constructor(internal val state: State)
 
+    /** Предпросмотр не блокирует ввод. Следующий выбор клетки отменяет предыдущий расчёт. */
+    class Preview internal constructor()
+
+    private var preview: Preview? = null
     private var active: Request? = null
     val pending get() = active != null
 
+    fun beginPreview(): Preview = Preview().also { preview = it }
+
+    fun finishPreview(request: Preview): Boolean {
+        if (preview !== request) return false
+        preview = null
+        return !pending
+    }
+
+    fun cancelPreview() { preview = null }
+
     fun begin(state: State): Request? {
         if (pending) return null
+        cancelPreview()
         return Request(state).also { active = it }
     }
 
@@ -32,6 +47,7 @@ class MovementRequests {
     }
 
     fun cancel() {
+        cancelPreview()
         active = null
     }
 }

@@ -14,6 +14,8 @@ class WorldMovementTest {
     private fun moveTowardsDistantTile(automated: Boolean): Arrival = CityTestFixture().use { fixture ->
         val owner = fixture.civilization
         if (automated) owner.playerType = PlayerType.AI
+        // Сравниваем действия в начатом ходу. У нового ИИ до вызова startTurn фаза READY.
+        fixture.game.turnPhase = com.unciv.pure.application.scenario.TurnPhase.ACTIVE
         val hero = owner.placeUnitNearTile(Vector2.Zero, "Warrior")!!
         val origin = hero.currentTile
         val target = fixture.game.tileMap[Vector2(5f, 0f)]
@@ -94,6 +96,158 @@ class WorldMovementTest {
             assertEquals(2f, hero.currentMovement, 0f)
             assertEquals(visible, hero.viewableTiles.toSet())
             assertTrue(ring.all { it.baseTerrain == "Mountain" && it.militaryUnit == null })
+        }
+    }
+
+    /** Повтор принятого шага после копирования и загрузки не выдаёт добычу второй раз. */
+    @Test
+    fun movementReceiptSurvivesCopyAndReload() {
+        withResourceMap { fixture, hero ->
+            val game = fixture.game
+            val target = game.tileMap[Vector2(1f, 0f)]
+            target.placeResource("Gold")
+            val before = fixture.civilization.gold
+            val adapter = com.unciv.logic.WorldCommandAdapter(game)
+            val command = adapter.movement(hero, target)
+            val applied = com.unciv.pure.application.scenario.WorldResult.APPLIED
+            assertEquals(applied, adapter.execute("Rome", command))
+            assertSame(target, hero.currentTile)
+            assertEquals(before + 5, fixture.civilization.gold)
+            val movement = hero.currentMovement
+            val copy = game.clone().apply { setTransients() }
+            val data = com.unciv.logic.UncivFiles.gameInfoToString(copy.clone(), true)
+            val loaded = com.unciv.logic.UncivFiles.gameInfoFromString(data)
+            for (world in listOf(copy, loaded)) {
+                val commands = com.unciv.logic.WorldCommandAdapter(world)
+                assertEquals(applied, commands.execute("Rome", command))
+                assertEquals(1L, commands.stamp.revision)
+                val unit = world.currentPlayerCiv.getCivUnits().single { it.id == hero.id }
+                assertEquals(movement, unit.currentMovement, 0f)
+                assertEquals(before + 5, world.currentPlayerCiv.gold)
+                assertNull(unit.currentTile.improvement)
+                val move = command.action as com.unciv.pure.application.scenario.WorldAction.Move
+                assertEquals(
+                    com.unciv.pure.application.scenario.WorldResult.STALE,
+                    commands.execute("Rome", command.copy(action = move.copy(x = 2f)))
+                )
+            }
+        }
+    }
+
+    /** Изменение запаса движения после расчёта делает шаг неприменимым до подбора объекта. */
+    @Test
+    fun changedMovementInvalidatesPreparedStep() {
+        withResourceMap { fixture, hero ->
+            val adapter = com.unciv.logic.WorldCommandAdapter(fixture.game)
+            val origin = hero.currentTile
+            val gold = fixture.civilization.gold
+            val target = fixture.game.tileMap[Vector2(1f, 0f)]
+            val place = target.placeResource("Gold")
+            val step = requireNotNull(adapter.prepareMove(adapter.movement(hero, target)))
+            hero.currentMovement = 0.5f
+            assertEquals(
+                com.unciv.pure.application.scenario.WorldResult.STALE,
+                step.execute("Rome")
+            )
+            assertSame(origin, hero.currentTile)
+            assertSame(place, target.visitable)
+            assertEquals(gold, fixture.civilization.gold)
+            assertEquals(0.5f, hero.currentMovement, 0f)
+            assertEquals(0L, adapter.stamp.revision)
+        }
+    }
+
+    /** Проверяем замену объекта до посещения и повтор принятого запроса после загрузки. */
+    @Test
+    fun visitChecksObjectAndReplaysOnceAfterLoad() {
+        withResourceMap { fixture, hero ->
+            val game = fixture.game
+            val tile = hero.currentTile
+            val before = fixture.civilization.gold
+            val movement = hero.currentMovement
+            tile.placeResource("Gold")
+            val adapter = com.unciv.logic.WorldCommandAdapter(game)
+            val request = adapter.visit(hero)
+            tile.removeImprovement()
+            val replacement = tile.placeResource("Food")
+            assertEquals(com.unciv.pure.application.scenario.WorldResult.INVALID, adapter.execute("Rome", request))
+            assertSame(replacement, tile.visitable)
+            assertEquals(0L, adapter.stamp.revision)
+            assertEquals(before, fixture.civilization.gold)
+            tile.removeImprovement()
+            tile.placeResource("Gold")
+            val valid = adapter.visit(hero)
+            val applied = com.unciv.pure.application.scenario.WorldResult.APPLIED
+            assertEquals(applied, adapter.execute("Rome", valid))
+            assertNull(tile.improvement)
+            assertEquals(before + 5, fixture.civilization.gold)
+            val data = com.unciv.logic.UncivFiles.gameInfoToString(game.clone(), true)
+            val loaded = com.unciv.logic.UncivFiles.gameInfoFromString(data)
+            val restored = loaded.currentPlayerCiv.getCivUnits().single { it.id == hero.id }
+            val commands = com.unciv.logic.WorldCommandAdapter(loaded)
+            assertEquals(applied, commands.execute("Rome", valid))
+            assertEquals(1L, commands.stamp.revision)
+            assertEquals(before + 5, loaded.currentPlayerCiv.gold)
+            assertEquals(movement, restored.currentMovement, 0f)
+            assertNull(restored.currentTile.visitable)
+        }
+    }
+
+    /** Один маршрут даёт одинаковый результат после фоновой подготовки и при прямом исполнении на копии. */
+    @Test
+    fun preparedAndDirectRoutesAssignSameDestination() {
+        withResourceMap { fixture, hero ->
+            hero.currentMovement = 2f
+            val game = fixture.game
+            val copy = game.clone().apply { setTransients() }
+            val other = copy.currentPlayerCiv.getCivUnits().single { it.id == hero.id }
+            val adapter = com.unciv.logic.WorldCommandAdapter(game)
+            val target = game.tileMap[Vector2(5f, 0f)]
+            val route = adapter.movement(hero, target)
+            assertFalse(hero.movement.moveToChosenTile(target))
+            assertEquals(0L, adapter.stamp.revision)
+            assertEquals(2f, hero.currentMovement, 0f)
+            val applied = com.unciv.pure.application.scenario.WorldResult.APPLIED
+            assertEquals(applied, requireNotNull(adapter.prepareMove(route)).execute("Rome"))
+            assertEquals(0L, com.unciv.logic.WorldCommandAdapter(copy).stamp.revision)
+            assertEquals(applied, com.unciv.logic.WorldCommandAdapter(copy).execute("Rome", route))
+            assertEquals("moveTo 5,0", hero.action)
+            assertEquals(hero.action, other.action)
+            assertEquals(hero.currentTile.position, other.currentTile.position)
+            assertEquals(hero.currentMovement, other.currentMovement, 0f)
+            assertEquals(
+                hero.viewableTiles.map { it.position }.toSet(),
+                other.viewableTiles.map { it.position }.toSet()
+            )
+        }
+    }
+
+    /** Подписчик видит награду до возврата из движения, но не может занять номер текущего запроса. */
+    @Test
+    fun pickupObserverCannotSubmitNestedMovement() {
+        withResourceMap { fixture, hero ->
+            val game = fixture.game
+            val first = game.tileMap[Vector2(1f, 0f)]
+            val next = game.tileMap[Vector2(2f, 0f)]
+            first.placeResource("Gold")
+            val gold = fixture.civilization.gold
+            val adapter = com.unciv.logic.WorldCommandAdapter(game)
+            val prepared = requireNotNull(adapter.prepareMove(adapter.movement(hero, first)))
+            val applied = com.unciv.pure.application.scenario.WorldResult.APPLIED
+            val nested = mutableListOf<com.unciv.pure.application.scenario.WorldResult>()
+            game.observePickups {
+                val other = com.unciv.logic.WorldCommandAdapter(game)
+                nested.add(other.execute("Rome", other.movement(hero, next)))
+            }.use {
+                assertEquals(applied, prepared.execute("Rome"))
+            }
+            assertEquals(com.unciv.pure.application.scenario.WorldResult.BLOCKED, nested.single())
+            assertSame(first, hero.currentTile)
+            assertEquals(gold + 5, fixture.civilization.gold)
+            assertEquals(1L, adapter.stamp.revision)
+            assertEquals(applied, adapter.execute("Rome", adapter.movement(hero, next)))
+            assertSame(next, hero.currentTile)
+            assertEquals(2L, adapter.stamp.revision)
         }
     }
 }

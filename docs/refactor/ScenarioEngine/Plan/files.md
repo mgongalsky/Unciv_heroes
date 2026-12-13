@@ -202,6 +202,31 @@
 - `docs/refactor/ScenarioEngine/Research/RESEARCH.md` — вызовы игрока и ИИ.
 - `docs/refactor/ScenarioEngine/CODE_GUIDE.md` — маршрут выполнения и запуск тестов.
 
+## M4-B. Исполнение команд мировой карты
+
+- `core/src/com/unciv/pure/application/scenario/WorldCommands.kt` — команды, проверка и координация.
+- `core/src/com/unciv/pure/application/scenario/TurnSession.kt` — активная фаза для назначенного маршрута.
+- `core/src/com/unciv/logic/GameInfo.kt` — история команд, копирование и защита от вложенного вызова.
+- `core/src/com/unciv/logic/WorldCommandAdapter.kt` — исполнение над миром и единое посещение.
+- `core/src/com/unciv/logic/map/UnitMovementAlgorithms.kt` — приближение, точный шаг и обработка прибытия.
+- `core/src/com/unciv/logic/automation/unit/UnitAutomation.kt` — выбранные шаги ИИ.
+- `core/src/com/unciv/logic/automation/unit/SpecificUnitAutomation.kt` — перемещение специальных юнитов.
+- `core/src/com/unciv/logic/automation/unit/BattleHelper.kt` — выход на выбранную позицию.
+- `core/src/com/unciv/ui/worldscreen/WorldMapHolder.kt` — применение подготовленного шага.
+- `core/src/com/unciv/ui/worldscreen/MovementRequests.kt` — отмена устаревшего предпросмотра.
+- `core/src/com/unciv/ui/story/StoryPresentation.kt` — передача ответа и восстановление ожидания.
+- `tests/src/com/unciv/testing/pure/application/scenario/WorldCommandsTest.kt` — проверки чистого исполнителя.
+- `tests/src/com/unciv/testing/characterization/scenario/WorldMovementTest.kt` — маршруты, посещения, повтор и сохранения.
+- `tests/src/com/unciv/testing/story/StoryMovementTest.kt` — восстановление принятого ответа.
+- `tests/src/com/unciv/testing/story/StoryBattleEventsTest.kt` — продолжение и отмена атаки.
+- `tests/src/com/unciv/testing/worldscreen/MovementRequestsTest.kt` — смена цели и отмена расчёта.
+- `docs/refactor/ScenarioEngine/Plan/PLAN.md` — границы M4-B.
+- `docs/refactor/ScenarioEngine/Plan/STEPS.md` — приёмка M4-A и результат M4-B.
+- `docs/refactor/ScenarioEngine/Plan/STEP_04_WorldCommands.md` — проверки и приёмка.
+- `docs/refactor/ScenarioEngine/Plan/files.md` — перечень изменений.
+- `docs/refactor/ScenarioEngine/Research/RESEARCH.md` — исследование и выводы.
+- `docs/refactor/ScenarioEngine/CODE_GUIDE.md` — исполнитель и запуск проверок.
+
 ## Предварительные области следующих фаз
 
 - M3–M4. В `core/src/com/unciv/` проверить `logic/GameStarter.kt`, `logic/GameInfo.kt`, `logic/civilization/CivilizationInfo.kt`, `di/GameModule.kt` и `logic/story/StoryRuntime.kt`. Подготовить компоненты сценария и их тесты после исследования каждого контракта.

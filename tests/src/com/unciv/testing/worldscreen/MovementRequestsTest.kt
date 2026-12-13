@@ -41,4 +41,21 @@ class MovementRequestsTest {
         assertTrue(requests.pending)
         assertTrue(requests.finish(fresh, state))
     }
+
+    /** Старое нажатие не может применить маршрут после смены цели, начала движения или закрытия экрана. */
+    @Test
+    fun onlyLatestPreviewCanStartMovement() {
+        val old = requests.beginPreview()
+        val fresh = requests.beginPreview()
+        assertFalse(requests.finishPreview(old))
+        assertTrue(requests.finishPreview(fresh))
+        assertFalse(requests.finishPreview(fresh))
+        val beforeMove = requests.beginPreview()
+        val move = requireNotNull(requests.begin(state))
+        assertFalse(requests.finishPreview(beforeMove))
+        assertTrue(requests.finish(move, state))
+        val beforeClose = requests.beginPreview()
+        requests.cancel()
+        assertFalse(requests.finishPreview(beforeClose))
+    }
 }

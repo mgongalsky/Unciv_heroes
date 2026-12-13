@@ -445,7 +445,7 @@ object SpecificUnitAutomation {
             //todo: maybe group by size and choose highest priority within the same size turns
             val chosenCity = citiesWithMostNeedOfAirUnits.minByOrNull { pathsToCities.getValue(it).size }!! // city with min path = least turns to get there
             val firstStepInPath = pathsToCities.getValue(chosenCity).first()
-            unit.movement.moveToTile(firstStepInPath)
+            unit.movement.moveToChosenTile(firstStepInPath)
             return
         }
 
@@ -478,7 +478,7 @@ object SpecificUnitAutomation {
         val closestCityThatCanAttackFrom =
             citiesThatCanAttackFrom.minByOrNull { pathsToCities[it]!!.size }!!
         val firstStepInPath = pathsToCities[closestCityThatCanAttackFrom]!!.first()
-        airUnit.movement.moveToTile(firstStepInPath)
+        airUnit.movement.moveToChosenTile(firstStepInPath)
     }
 
     fun automateNukes(unit: MapUnit) {
@@ -515,7 +515,7 @@ object SpecificUnitAutomation {
         for (city in immediatelyReachableCities) if (city.getTilesInDistance(unit.getRange())
                 .any { it.isCityCenter() && it.getOwner()!!.isAtWarWith(unit.civInfo) }
         ) {
-            unit.movement.moveToTile(city)
+            unit.movement.moveToChosenTile(city)
             return
         }
 
@@ -538,8 +538,7 @@ object SpecificUnitAutomation {
                                     MapUnitCombatant(unit)
                                 )
                             }) {
-                unit.movement.moveToTile(city)
-                return true
+                return unit.movement.moveToChosenTile(city)
             }
         }
         return false

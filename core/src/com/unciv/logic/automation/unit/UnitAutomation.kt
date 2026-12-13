@@ -109,8 +109,8 @@ object UnitAutomation {
                 .filter { it.value.totalDistance == unit.currentMovement
                         && unit.getDamageFromTerrain(it.key) <= 0 // Don't end turn on damaging terrain for no good reason
                         && (!stayInTerritory || it.key.getOwner() == unit.civInfo) }
-        if (reachableTilesMaxWalkingDistance.any()) unit.movement.moveToTile(reachableTilesMaxWalkingDistance.toList().random().first)
-        else if (reachableTiles.any()) unit.movement.moveToTile(reachableTiles.keys.random())
+        if (reachableTilesMaxWalkingDistance.any()) unit.movement.moveToChosenTile(reachableTilesMaxWalkingDistance.toList().random().first)
+        else if (reachableTiles.any()) unit.movement.moveToChosenTile(reachableTiles.keys.random())
     }
 
     internal fun tryUpgradeUnit(unit: MapUnit): Boolean {
@@ -331,8 +331,7 @@ object UnitAutomation {
                     }
                 } ?: return false
 
-            unit.movement.moveToTile(nextTileToMove)
-            return true
+            return unit.movement.moveToChosenTile(nextTileToMove)
         }
 
         val bestTilesForHealing = tilesByHealingRate.maxByOrNull { it.key }!!.value
@@ -341,7 +340,7 @@ object UnitAutomation {
 
         if (currentUnitTile != bestTileForHealing
                 && bestTileForHealingRank > unit.rankTileForHealing(currentUnitTile) - unit.getDamageFromTerrain())
-            unit.movement.moveToTile(bestTileForHealing)
+            if (!unit.movement.moveToChosenTile(bestTileForHealing)) return false
 
         unit.fortifyIfCan()
         return true
@@ -358,8 +357,7 @@ object UnitAutomation {
 
         if (tilesThatCanWalkToAndThenPillage.isEmpty()) return false
         val tileToPillage = tilesThatCanWalkToAndThenPillage.maxByOrNull { it.getDefensiveBonus() }!!
-        if (unit.getTile() != tileToPillage)
-            unit.movement.moveToTile(tileToPillage)
+        if (unit.getTile() != tileToPillage && !unit.movement.moveToChosenTile(tileToPillage)) return false
 
         UnitActions.getPillageAction(unit)?.action?.invoke()
         return unit.currentMovement == 0f
@@ -662,7 +660,7 @@ object UnitAutomation {
         val enterableCity = reachableTiles.keys
             .firstOrNull { it.isCityCenter() && unit.movement.canMoveTo(it) }
         if (enterableCity != null) {
-            unit.movement.moveToTile(enterableCity)
+            unit.movement.moveToChosenTile(enterableCity)
             return
         }
         val defensiveUnit = reachableTiles.keys
@@ -670,14 +668,14 @@ object UnitAutomation {
                 it.militaryUnit != null && it.militaryUnit!!.civInfo == unit.civInfo && it.civilianUnit == null
             }
         if (defensiveUnit != null) {
-            unit.movement.moveToTile(defensiveUnit)
+            unit.movement.moveToChosenTile(defensiveUnit)
             return
         }
         val tileFurthestFromEnemy = reachableTiles.keys
             .filter { unit.movement.canMoveTo(it) && unit.getDamageFromTerrain(it) < unit.health }
             .maxByOrNull { countDistanceToClosestEnemy(unit, it) }
             ?: return // can't move anywhere!
-        unit.movement.moveToTile(tileFurthestFromEnemy)
+        unit.movement.moveToChosenTile(tileFurthestFromEnemy)
     }
 
 

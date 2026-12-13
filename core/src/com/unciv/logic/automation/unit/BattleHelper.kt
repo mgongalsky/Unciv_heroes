@@ -222,8 +222,8 @@ object BattleHelper {
         val enemyTileToAttackNextTurn = chooseAttackTarget(unit, attackableEnemiesNextTurn)
 
         if (enemyTileToAttackNextTurn != null) {
-            unit.movement.moveToTile(enemyTileToAttackNextTurn.tileToAttackFrom)
-            return true
+            val position = enemyTileToAttackNextTurn.tileToAttackFrom
+            return unit.currentTile === position || unit.movement.moveToChosenTile(position)
         }
         return false
     }

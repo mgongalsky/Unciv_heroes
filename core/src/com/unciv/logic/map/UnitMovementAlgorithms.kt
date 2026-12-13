@@ -309,12 +309,26 @@ class UnitMovementAlgorithms(val unit: MovableUnit) {
         }
     }
 
-    /**
-     * @return The tile that we reached this turn
-     */
+    /** Приближение к цели не переназначает действие автоматизации на следующий ход. */
     fun headTowards(destination: TileInfo): TileInfo {
-        val destinationTileThisTurn = getTileToMoveToThisTurn(destination)
-        moveToTile(destinationTileThisTurn)
+        if (unit !is MapUnit) {
+            moveToTile(getTileToMoveToThisTurn(destination))
+            return unit.currentTile
+        }
+        if (unit.isDestroyed || unit.currentMovement <= 0f) return unit.currentTile
+        val game = unit.civInfo.gameInfo
+        if (game.currentPlayerCiv !== unit.civInfo || com.unciv.logic.story.StoryRuntime.isMapActionBlocked(
+                    game
+                )
+        )
+            return unit.currentTile
+        val adapter = com.unciv.logic.WorldCommandAdapter(game)
+        val command = adapter.movement(
+            unit,
+            destination,
+            com.unciv.pure.application.scenario.MoveIntent.APPROACH
+        )
+        adapter.prepareMove(command)?.execute(game.currentPlayer)
         return unit.currentTile
     }
 
@@ -548,30 +562,16 @@ class UnitMovementAlgorithms(val unit: MovableUnit) {
             && (origin.isCityCenter() || finalTileReached.isCityCenter())
             && unit.civInfo.hasUnique(UniqueType.UnitsInCitiesNoMaintenance)
         ) unit.civInfo.updateStatsForNextTurn()
-        if (!storyInterrupted && needToFindNewRoute && unit.currentTile != origin)
+        if (!storyInterrupted && needToFindNewRoute && unit.currentTile != origin) {
+            val beforeRetry = unit.currentTile
             moveToTile(destination, considerZoneOfControl)
-        if (storyUnit != null) {
-            // Сюжет должен увидеть объект до того, как герой его подберёт.
-            if (!storyUnit.isDestroyed) {
-                val reached = storyUnit.currentTile
-                if (reached.improvement != null || reached.isCityCenter()) {
-                    val scenario = storyUnit.civInfo.gameInfo.tileMap.story!!
-                    storyUnit.civInfo.gameInfo.storyProgress =
-                        com.unciv.pure.application.story.ProcessStoryEvent.execute(
-                            scenario, storyUnit.civInfo.gameInfo.storyProgress,
-                            com.unciv.logic.story.StoryMapEvents.event(
-                                storyUnit,
-                                com.unciv.pure.domain.story.StoryEventKind.ObjectVisited,
-                                reached
-                            )
-                        )
-                }
-                storyUnit.visitPlace(reached)
-            }
-            com.unciv.logic.story.StoryRuntime.drain(storyUnit.civInfo.gameInfo)
-        } else if (unit is MapUnit && !unit.isDestroyed && unit.currentTile === destination) {
-            unit.visitPlace(destination)
+            // При успешном пересчёте вложенный вызов уже обработал фактическую клетку прибытия.
+            if (unit.currentTile !== beforeRetry || (unit is MapUnit && unit.isDestroyed)) return
         }
+        if (unit is MapUnit && !unit.isDestroyed && (storyUnit != null || unit.currentTile === destination))
+            com.unciv.logic.WorldInteraction.visit(unit)
+        else if (storyUnit != null && storyUnit.isDestroyed)
+            com.unciv.logic.story.StoryRuntime.drain(storyUnit.civInfo.gameInfo)
         (unit as? MapUnit)?.updateUniques(unit.currentTile.ruleset)
     }
 
@@ -816,6 +816,24 @@ class UnitMovementAlgorithms(val unit: MovableUnit) {
 
     fun clearPathfindingCache() = pathfindingCache.clear()
 
+    /** Применяет уже выбранную автоматизацией клетку без поиска другой цели или назначения маршрута. */
+    fun moveToChosenTile(destination: TileInfo): Boolean {
+        val hero = unit as? MapUnit ?: return false
+        if (hero.isDestroyed) return false
+        val game = hero.civInfo.gameInfo
+        if (game.currentPlayerCiv !== hero.civInfo) return false
+        val adapter = com.unciv.logic.WorldCommandAdapter(game)
+        val request = adapter.movement(
+            hero,
+            destination,
+            com.unciv.pure.application.scenario.MoveIntent.STEP
+        )
+        return adapter.execute(
+            game.currentPlayer,
+            request
+        ) == com.unciv.pure.application.scenario.WorldResult.APPLIED &&
+                !hero.isDestroyed && hero.currentTile === destination
+    }
 }
 
 /**

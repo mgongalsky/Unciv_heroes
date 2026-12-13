@@ -194,4 +194,102 @@ class StoryBattleEventsTest {
             assertTrue(game.storyAttackCancelled)
         }
     }
+
+    /** Команда завершает предбоевую сцену и захватывает город без обновления мирового экрана. */
+    @Test
+    fun approvedCommandResumesOnceWithoutPresentation() {
+        CityTestFixture().use { fixture ->
+            val (hero, city) = prepare(fixture)
+            val game = fixture.game
+            game.turnPhase = com.unciv.pure.application.scenario.TurnPhase.ACTIVE
+            Battle.attack(MapUnitCombatant(hero), CityCombatant(city))
+            val adapter = com.unciv.logic.WorldCommandAdapter(game)
+            val sequence = game.storyProgress.pending.single().sequence
+            val request = adapter.request(
+                com.unciv.pure.application.scenario.WorldAction.Answer(
+                    sequence,
+                    "fight"
+                )
+            )
+            val attacks = hero.attacksThisTurn
+            val originalProgress = game.storyProgress.deepCopy()
+            assertEquals(
+                com.unciv.pure.application.scenario.WorldResult.FORBIDDEN,
+                adapter.execute("Greece", request)
+            )
+            assertEquals(originalProgress, game.storyProgress)
+            assertEquals(0L, adapter.stamp.revision)
+            // После выбора за человека тактическую часть исполняет ИИ без создания экрана боя.
+            fixture.civilization.playerType = com.unciv.logic.civilization.PlayerType.AI
+            repeat(2) {
+                assertEquals(
+                    com.unciv.pure.application.scenario.WorldResult.APPLIED,
+                    adapter.execute("Rome", request)
+                )
+                assertNull(game.storyPendingAttack)
+                assertTrue(game.storyProgress.pending.isEmpty())
+                assertSame(fixture.civilization, city.ownerOrNull)
+                assertSame(hero, city.getCenterTile().militaryUnit)
+                assertEquals(attacks + 1, hero.attacksThisTurn)
+                assertEquals(1L, adapter.stamp.revision)
+            }
+        }
+    }
+
+    /** Решение действительно для показанной сцены, но исчезнувший гарнизон исключает сам бой. */
+    @Test
+    fun answerRechecksTargetWithoutPresentation() {
+        CityTestFixture().use { fixture ->
+            val (hero, city) = prepare(fixture)
+            val game = fixture.game
+            Battle.attack(MapUnitCombatant(hero), CityCombatant(city))
+            val adapter = com.unciv.logic.WorldCommandAdapter(game)
+            val sequence = game.storyProgress.pending.single().sequence
+            val request = adapter.request(
+                com.unciv.pure.application.scenario.WorldAction.Answer(
+                    sequence,
+                    "fight"
+                )
+            )
+            val attacks = hero.attacksThisTurn
+            val movement = hero.currentMovement
+            city.garrisonInfo = ArmyInfo(null, 2)
+            assertEquals(
+                com.unciv.pure.application.scenario.WorldResult.APPLIED,
+                adapter.execute("Rome", request)
+            )
+            assertNull(game.storyPendingAttack)
+            assertNull(city.ownerOrNull)
+            assertEquals(attacks, hero.attacksThisTurn)
+            assertEquals(movement, hero.currentMovement, 0f)
+            assertEquals(Vector2(3f, 0f), hero.currentTile.position)
+        }
+    }
+
+    /** Старый снимок после ответа восстанавливает отмену через координатор даже без экрана. */
+    @Test
+    fun coordinatorRestoresCancelledAttackWithoutAnotherAnswer() {
+        CityTestFixture().use { fixture ->
+            val (hero, city) = prepare(fixture)
+            val game = fixture.game
+            Battle.attack(MapUnitCombatant(hero), CityCombatant(city))
+            answer(game, "leave")
+            val data = com.unciv.logic.UncivFiles.gameInfoToString(game.clone(), true)
+            val loaded = com.unciv.logic.UncivFiles.gameInfoFromString(data)
+            val commands = com.unciv.logic.WorldCommandAdapter(loaded)
+            val progress = loaded.storyProgress.deepCopy()
+            assertNotNull(loaded.storyPendingAttack)
+            commands.resumePending("Greece")
+            assertNotNull(loaded.storyPendingAttack)
+            repeat(2) { commands.resumePending("Rome") }
+            assertNull(loaded.storyPendingAttack)
+            assertFalse(loaded.storyAttackCancelled)
+            assertEquals(progress, loaded.storyProgress)
+            assertNull(loaded.getCities().single { it.id == city.id }.ownerOrNull)
+            assertEquals(
+                hero.attacksThisTurn,
+                loaded.currentPlayerCiv.getCivUnits().single { it.id == hero.id }.attacksThisTurn
+            )
+        }
+    }
 }

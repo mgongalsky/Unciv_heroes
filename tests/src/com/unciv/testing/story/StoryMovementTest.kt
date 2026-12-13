@@ -344,4 +344,48 @@ class StoryMovementTest {
             assertEquals(gold, fixture.civilization.gold)
         }
     }
+
+    /** Устаревший ответ отклоняется, а повтор верного после загрузки не запускает награду заново. */
+    @Test
+    fun answerReceiptSurvivesCompressedSave() {
+        CityTestFixture().use { fixture ->
+            val game = fixture.game
+            val hero = fixture.civilization.placeUnitNearTile(Vector2.Zero, "Warrior")!!
+            hero.currentMovement = 10f
+            game.tileMap.story = story()
+            val adapter = com.unciv.logic.WorldCommandAdapter(game)
+            val gold = fixture.civilization.gold
+            val destination = game.tileMap[Vector2(2f, 0f)]
+            val applied = com.unciv.pure.application.scenario.WorldResult.APPLIED
+            assertEquals(applied, adapter.execute("Rome", adapter.movement(hero, destination)))
+            val waiting = game.storyProgress.deepCopy()
+            val answer = com.unciv.pure.application.scenario.WorldAction.Answer(
+                waiting.pending.single().sequence,
+                "leave"
+            )
+            val request = adapter.request(answer)
+            val stale =
+                    request.copy(stamp = request.stamp.copy(storyRevision = waiting.revision - 1))
+            assertEquals(
+                com.unciv.pure.application.scenario.WorldResult.STALE,
+                adapter.execute("Rome", stale)
+            )
+            assertEquals(
+                com.unciv.pure.application.scenario.WorldResult.INVALID,
+                adapter.execute("Rome", request.copy(action = answer.copy(choice = "missing")))
+            )
+            assertEquals(waiting, game.storyProgress)
+            assertEquals(1L, adapter.stamp.revision)
+            assertEquals(gold, fixture.civilization.gold)
+            assertEquals(applied, adapter.execute("Rome", request))
+            val data = com.unciv.logic.UncivFiles.gameInfoToString(game.clone(), true)
+            val loaded = com.unciv.logic.UncivFiles.gameInfoFromString(data)
+            val restored = com.unciv.logic.WorldCommandAdapter(loaded)
+            assertEquals(applied, restored.execute("Rome", request))
+            assertEquals(2L, restored.stamp.revision)
+            assertEquals(gold + 5, loaded.currentPlayerCiv.gold)
+            assertTrue(loaded.storyProgress.pending.isEmpty())
+            assertEquals(game.storyProgress, loaded.storyProgress)
+        }
+    }
 }

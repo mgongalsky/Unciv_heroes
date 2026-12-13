@@ -250,6 +250,8 @@ class GameInfo : IsPartOfGameInfoSerialization, HasGameInfoSerializationVersion,
         toReturn.religions.putAll(religions.map { Pair(it.key, it.value.clone()) })
         toReturn.currentPlayer = currentPlayer
         toReturn.turnPhase = turnPhase
+        // Команды содержат только неизменяемые значения. У копии собственный список.
+        toReturn.worldCommandHistory.addAll(worldCommandHistory)
         toReturn.currentTurnStartTime = currentTurnStartTime
         toReturn.turns = turns
         toReturn.difficulty = difficulty
@@ -717,6 +719,14 @@ class GameInfo : IsPartOfGameInfoSerialization, HasGameInfoSerializationVersion,
             if (onPickupCollected === subscription) onPickupCollected = null
         }
     }
+
+    /** Принятые команды карты в порядке исполнения. Размер истории задаёт ревизию, у старых партий она нулевая. */
+    internal var worldCommandHistory =
+            arrayListOf<com.unciv.pure.application.scenario.WorldCommand>()
+
+    /** Исключает повторный вход из обработчика события. В снимке нет выполняющегося вызова. */
+    @Transient
+    internal val worldCommandRunning = java.util.concurrent.atomic.AtomicBoolean(false)
 }
 
 /**

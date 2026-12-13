@@ -298,15 +298,17 @@ class WorldMapHolder(
         moveGroup(selectedUnits.toList(), targetTile)
     }
 
-    /** Следующий герой рассчитывает путь по карте, уже изменённой предыдущим перемещением. */
+    /** Следующий участник группы рассчитывает путь по уже изменённой карте. Назначение маршрута выполняет команда. */
     private fun moveGroup(units: List<MapUnit>, target: TileInfo) {
         val unit = units.first()
         val requests = worldScreen.movementRequests
         val request = requests.begin(movementState(unit) ?: return) ?: return
+        val adapter = com.unciv.logic.WorldCommandAdapter(worldScreen.gameInfo)
+        val command = adapter.movement(unit, target)
         worldScreen.shouldUpdate = true
         Concurrency.run("TileToMoveTo") {
             val step = try {
-                unit.movement.getTileToMoveToThisTurn(target)
+                adapter.prepareMove(command)
             } catch (ex: Exception) {
                 Log.error("Exception in getTileToMoveToThisTurn", ex)
                 null
@@ -317,18 +319,18 @@ class WorldMapHolder(
                 worldScreen.shouldUpdate = true
                 if (!accepted || step == null) return@launchOnGLThread
                 try {
-                    unit.movement.moveToTile(step)
-                    if (unit.isDestroyed) return@launchOnGLThread
-                    if (unit.isExploring() || unit.isMoving()) unit.action = null
-                    SoundPlayer.play(UncivSound.Whoosh)
-                    if (unit.currentTile != target && worldScreen.canContinueMovement)
-                        unit.action =
-                                "moveTo " + target.position.x.toInt() + "," + target.position.y.toInt()
-                    if (unit.currentMovement > 0) worldScreen.bottomUnitTable.selectUnit(unit)
+                    val result = step.execute(worldScreen.viewingCiv.civName)
+                    if (result == com.unciv.pure.application.scenario.WorldResult.APPLIED && !unit.isDestroyed) {
+                        SoundPlayer.play(UncivSound.Whoosh)
+                        if (unit.currentMovement > 0) worldScreen.bottomUnitTable.selectUnit(unit)
+                    } else if (result != com.unciv.pure.application.scenario.WorldResult.INVALID) return@launchOnGLThread
+                    // Первый герой мог занять цель. Остальные ещё могут сделать допустимый шаг.
                     if (units.size > 1 && worldScreen.canContinueMovement)
                         moveGroup(units.subList(1, units.size), target)
                     else removeUnitActionOverlay()
-                    if (UncivGame.Current.settings.autoUnitCycle && unit.currentMovement == 0f)
+                    if (result == com.unciv.pure.application.scenario.WorldResult.APPLIED &&
+                            UncivGame.Current.settings.autoUnitCycle && unit.currentMovement == 0f
+                    )
                         worldScreen.switchToNextUnit()
                 } catch (ex: Exception) {
                     Log.error("Exception in moveUnitToTargetTile", ex)
@@ -361,60 +363,39 @@ class WorldMapHolder(
         removeUnitActionOverlay()
     }
 
+    /** Результат предварительного расчёта относится только к выбранной клетке и исходным героям. */
     private fun addTileOverlaysWithUnitMovement(selectedUnits: List<MapUnit>, tileInfo: TileInfo) {
+        val requests = worldScreen.movementRequests
+        val preview = requests.beginPreview()
+        val adapter = com.unciv.logic.WorldCommandAdapter(worldScreen.gameInfo)
+        val stamp = adapter.stamp
+        val states = selectedUnits.associateWith { movementState(it) }
         Concurrency.run("TurnsToGetThere") {
-            /** LibGdx sometimes has these weird errors when you try to edit the UI layout from 2 separate threads.
-             * And so, all UI editing will be done on the main thread.
-             * The only "heavy lifting" that needs to be done is getting the turns to get there,
-             * so that and that alone will be relegated to the concurrent thread.
-             */
-
-            /** LibGdx sometimes has these weird errors when you try to edit the UI layout from 2 separate threads.
-             * And so, all UI editing will be done on the main thread.
-             * The only "heavy lifting" that needs to be done is getting the turns to get there,
-             * so that and that alone will be relegated to the concurrent thread.
-             */
-
-            val unitToTurnsToTile = HashMap<MapUnit, Int>()
+            val paths = HashMap<MapUnit, ArrayList<TileInfo>>()
+            val turns = HashMap<MapUnit, Int>()
             for (unit in selectedUnits) {
-                val shortestPath = ArrayList<TileInfo>()
-                val turnsToGetThere = if (unit.baseUnit.movesLikeAirUnits()) {
-                    if (unit.movement.canReach(tileInfo)) 1
-                    else 0
-                } else if (unit.isPreparingParadrop()) {
-                    if (unit.movement.canReach(tileInfo)) 1
-                    else 0
+                val path = ArrayList<TileInfo>()
+                val count = if (unit.baseUnit.movesLikeAirUnits() || unit.isPreparingParadrop()) {
+                    if (unit.movement.canReach(tileInfo)) 1 else 0
                 } else {
-                    // this is the most time-consuming call
-                    shortestPath.addAll(unit.movement.getShortestPath(tileInfo))
-                    shortestPath.size
+                    path.addAll(unit.movement.getShortestPath(tileInfo))
+                    path.size
                 }
-                unitMovementPaths[unit] = shortestPath
-                unitToTurnsToTile[unit] = turnsToGetThere
+                paths[unit] = path
+                if (count != 0) turns[unit] = count
             }
-
             launchOnGLThread {
-                val unitsWhoCanMoveThere = HashMap(unitToTurnsToTile.filter { it.value != 0 })
-                if (unitsWhoCanMoveThere.isEmpty()) { // give the regular tile overlays with no unit movement
-                    addTileOverlays(tileInfo)
-                    worldScreen.shouldUpdate = true
-                    return@launchOnGLThread
-                }
-
-                val turnsToGetThere = unitsWhoCanMoveThere.values.maxOrNull()!!
-
-                if (UncivGame.Current.settings.singleTapMove && turnsToGetThere == 1) {
-                    // single turn instant move
-                    val selectedUnit = unitsWhoCanMoveThere.keys.first()
-                    for (unit in unitsWhoCanMoveThere.keys) {
-                        unit.movement.headTowards(tileInfo)
-                    }
-                    worldScreen.bottomUnitTable.selectUnit(selectedUnit) // keep moved unit selected
-                } else {
-                    // add "move to" button if there is a path to tileInfo
-                    val moveHereButtonDto = MoveHereButtonDto(unitsWhoCanMoveThere, tileInfo)
-                    addTileOverlays(tileInfo, moveHereButtonDto)
-                }
+                if (!requests.finishPreview(preview) || selectedTile !== tileInfo || adapter.stamp != stamp ||
+                        UncivGame.Current.screen !== worldScreen || UncivGame.Current.gameInfo !== worldScreen.gameInfo ||
+                        states.any { (unit, state) -> movementState(unit) != state }
+                ) return@launchOnGLThread
+                unitMovementPaths.putAll(paths)
+                if (turns.isEmpty()) addTileOverlays(tileInfo)
+                else if (UncivGame.Current.settings.singleTapMove && turns.values.maxOrNull() == 1) {
+                    // Повторная проверка команды и расчёт шага общие с кнопкой перемещения.
+                    val movable = selectedUnits.filter { it in turns && states[it] != null }
+                    moveUnitToTargetTile(movable, tileInfo)
+                } else addTileOverlays(tileInfo, MoveHereButtonDto(turns, tileInfo))
                 worldScreen.shouldUpdate = true
             }
         }
@@ -817,6 +798,7 @@ class WorldMapHolder(
     }
 
     fun removeUnitActionOverlay() {
+        worldScreen.movementRequests.cancelPreview()
         for (overlay in unitActionOverlays)
             overlay.remove()
         unitActionOverlays.clear()
