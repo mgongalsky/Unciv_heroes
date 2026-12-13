@@ -297,7 +297,7 @@
 
 ## M6-B. Автоматическая партия и повтор решений
 
-Фактический состав шести коммитов от `d771c5bb4` до `59fb0b535` и документация этапа.
+Файлы реализации и проверок от `d771c5bb4` до `435a9692e` и документация этапа.
 
 - `core/src/com/unciv/pure/application/scenario/WorldCommands.kt` — проверка команды основания.
 - `core/src/com/unciv/logic/WorldCommandAdapter.kt` — связь команды с текущим основателем и клеткой.
@@ -347,7 +347,7 @@
 - `tests/src/com/unciv/testing/pure/application/scenario/SimulationJournalTest.kt` — Сравнение журналов и отклонённые покупки.
 - `tests/src/com/unciv/testing/pure/domain/scenario/ScenarioRandomTest.kt` — Повтор последовательности и восстановление позиции.
 
-Предварительно для завершения M6-B дополнительно проверить `core/src/com/unciv/logic/automation/city/ConstructionAutomation.kt` и общий обработчик решений о производстве.
+- `core/src/com/unciv/logic/automation/city/ConstructionAutomation.kt` — передача выбора в общий обработчик до уведомления и смены задания.
 
 ## Предварительные области следующих фаз
 
