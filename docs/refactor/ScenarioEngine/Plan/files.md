@@ -152,6 +152,17 @@
 - `docs/refactor/ScenarioEngine/Research/RESEARCH.md` — причина расхождения с тестами.
 - `docs/refactor/ScenarioEngine/CODE_GUIDE.md` — точка привязки юнитов.
 
+## M3-A. Характеристизация ходов
+
+- `tests/src/com/unciv/testing/characterization/scenario/TurnFlowTest.kt` — пять интеграционных проверок хода и ограничитель для цепочки ИИ.
+- `docs/refactor/ScenarioEngine/Plan/PLAN.md` — границы M3-A.
+- `docs/refactor/ScenarioEngine/Plan/STEPS.md` — приёмка M2-B и статус M3-A.
+- `docs/refactor/ScenarioEngine/Plan/STEP_02_Startup.md` — подтверждение исправления редактора.
+- `docs/refactor/ScenarioEngine/Plan/STEP_03_Turns.md` — наблюдения, проверки и ручная приёмка.
+- `docs/refactor/ScenarioEngine/Plan/files.md` — состав изменений.
+- `docs/refactor/ScenarioEngine/Research/RESEARCH.md` — вызовы, зависимости и превышение лимита.
+- `docs/refactor/ScenarioEngine/CODE_GUIDE.md` — запуск и границы тестов управления ходами.
+
 ## Предварительные области следующих фаз
 
 - M3–M4. В `core/src/com/unciv/` проверить `logic/GameStarter.kt`, `logic/GameInfo.kt`, `logic/civilization/CivilizationInfo.kt`, `di/GameModule.kt` и `logic/story/StoryRuntime.kt`. Подготовить компоненты сценария и их тесты после исследования каждого контракта.
