@@ -1,7 +1,6 @@
 package com.unciv.models.simulation
 
 import com.unciv.Constants
-import com.unciv.UncivGame
 import com.unciv.logic.GameInfo
 import com.unciv.logic.GameStarter
 import com.unciv.models.metadata.GameSetupInfo
@@ -13,6 +12,7 @@ import kotlin.math.max
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.ExperimentalTime
+import com.unciv.pure.application.scenario.TurnStop
 
 @ExperimentalTime
 class Simulation(
@@ -39,38 +39,40 @@ class Simulation(
         for (civ in civilizations) {
             this.winRate[civ] = MutableInt(0)
             winRateByVictory[civ] = mutableMapOf()
-            for (victory in UncivGame.Current.gameInfo!!.ruleSet.victories.keys)
+            for (victory in newGameInfo.ruleSet.victories.keys)
                 winRateByVictory[civ]!![victory] = MutableInt(0)
         }
     }
 
-    fun start() = runBlocking {
+    /** Снимок сценария содержит карту и назначения участников, но не исходный FileHandle. */
+    private fun createWorld(): GameInfo {
+        val map = newGameInfo.tileMap
+        if (map.mapParameters.name.isNotEmpty() || map.scenarioPlayerSlots.isNotEmpty() ||
+            map.scenarioCities.isNotEmpty() || map.story != null || map.scenarioVictorySettings != null
+        ) return newGameInfo.clone().apply { setTransients() }
+        return GameStarter.startNewGame(GameSetupInfo(newGameInfo)) { }
+    }
 
+    /** Каждый прогон получает собственный мир и абсолютную границу раунда. */
+    fun start() = runBlocking {
+        require(maxTurns >= 0)
         startTime = System.currentTimeMillis()
-        val jobs: ArrayList<Job> = ArrayList()
+        val jobs = ArrayList<Job>()
         for (threadId in 1..threadsNumber) {
             jobs.add(launch(CoroutineName("simulation-${threadId}")) {
-                for (i in 1..simulationsPerThread) {
-                    val gameInfo = GameStarter.startNewGame(GameSetupInfo(newGameInfo))
-                    gameInfo.simulateMaxTurns = maxTurns
-                    gameInfo.simulateUntilWin = true
-                    gameInfo.nextTurn()
-
-                    val step = SimulationStep(gameInfo)
-
-                    if (step.victoryType != null) {
-                        step.winner = step.currentPlayer
-                        printWinner(step)
+                repeat(simulationsPerThread) {
+                    val gameInfo = createWorld()
+                    val step = SimulationStep(gameInfo, gameInfo.simulateUntil(maxTurns))
+                    when (step.stop) {
+                        TurnStop.VICTORY -> printWinner(step)
+                        TurnStop.LIMIT -> printDraw(step)
+                        else -> println("Simulation stopped at turn ${step.turns} (${step.stop})")
                     }
-                    else
-                        printDraw(step)
-
                     updateCounter(threadId)
                     add(step)
                 }
             })
         }
-        // wait for all to finish
         for (job in jobs) job.join()
         endTime = System.currentTimeMillis()
     }
@@ -112,8 +114,8 @@ class Simulation(
         }
         totalTurns = steps.sumOf { it.turns }
         totalDuration = (endTime - startTime).milliseconds
-        avgSpeed = totalTurns.toFloat() / totalDuration.inWholeSeconds
-        avgDuration = totalDuration / steps.size
+        avgSpeed = totalTurns.toFloat() * 1000f / totalDuration.inWholeMilliseconds.coerceAtLeast(1L)
+        avgDuration = totalDuration / steps.size.coerceAtLeast(1)
     }
 
     override fun toString(): String {
@@ -122,7 +124,7 @@ class Simulation(
             outString += "\n$civ:\n"
             val wins = winRate[civ]!!.value * 100 / max(steps.size, 1)
             outString += "$wins% total win rate \n"
-            for (victory in UncivGame.Current.gameInfo!!.ruleSet.victories.keys) {
+            for (victory in newGameInfo.ruleSet.victories.keys) {
                 val winsVictory = winRateByVictory[civ]!![victory]!!.value * 100 / max(winRate[civ]!!.value, 1)
                 outString += "$victory: $winsVictory%    "
             }

@@ -44,8 +44,9 @@ data class KeyCharAndCode(val char: Char, val code: Int) {
     }
 
     companion object {
-        /** Tests presence of a physical keyboard - static here as convenience shortcut only */
-        val keyboardAvailable = Gdx.input.isPeripheralAvailable(Input.Peripheral.HardwareKeyboard)
+        /** В консольной симуляции нет устройства ввода. Проверяем его только по запросу интерфейса. */
+        val keyboardAvailable: Boolean
+            get() = Gdx.input?.isPeripheralAvailable(Input.Peripheral.HardwareKeyboard) == true
 
         // Convenience shortcuts for frequently used constants
         /** Android back, assigns ESC automatically as well */

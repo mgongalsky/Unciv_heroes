@@ -1033,62 +1033,47 @@ open class CivilizationInfo : IsPartOfGameInfoSerialization, Json.Serializable {
     fun endTurn() {
         val notificationsThisTurn = NotificationsLog(gameInfo.turns)
         notificationsThisTurn.notifications.addAll(notifications)
-
         while (notificationsLog.size >= UncivGame.Current.settings.notificationsLogMaxTurns) {
             notificationsLog.removeFirst()
         }
-
-        if (notificationsThisTurn.notifications.isNotEmpty())
-            notificationsLog.add(notificationsThisTurn)
-
+        if (notificationsThisTurn.notifications.isNotEmpty()) notificationsLog.add(
+            notificationsThisTurn
+        )
         notifications.clear()
+
+        // Фиксируем начисления до изменения состава армии и завершения ходов городов.
         updateStatsForNextTurn()
-        val nextTurnStats = statsForNextTurn
-
-        policies.endTurn(nextTurnStats.culture.toInt())
-        totalCultureForContests += nextTurnStats.culture.toInt()
-
-        if (isCityState())
-            questManager.endTurn()
-
-        // disband units until there are none left OR the gold values are normal
-        if (!isBarbarian() && gold < -100 && nextTurnStats.gold.toInt() < 0) {
-            for (i in 1 until (gold / -100)) {
-                var civMilitaryUnits = getCivUnits().filter { it.baseUnit.isMilitary() }
-                if (civMilitaryUnits.any()) {
-                    val unitToDisband = civMilitaryUnits.first()
-                    unitToDisband.disband()
-                    civMilitaryUnits -= unitToDisband
-                    val unitName = unitToDisband.shortDisplayName()
-                    addNotification("Cannot provide unit upkeep for $unitName - unit has been disbanded!", unitName, NotificationIcon.Death)
-                }
-            }
+        val changes = with(statsForNextTurn) {
+            com.unciv.pure.domain.scenario.TurnEconomy.changes(gold, culture, science, faith)
         }
-
-        addGold( nextTurnStats.gold.toInt() )
-
-        if (cities.isNotEmpty() && gameInfo.ruleSet.technologies.isNotEmpty())
-            tech.endTurn(nextTurnStats.science.toInt())
-
-        religionManager.endTurn(nextTurnStats.faith.toInt())
-        totalFaithForContests += nextTurnStats.faith.toInt()
-
+        policies.endTurn(changes.culture)
+        totalCultureForContests += changes.culture
+        if (isCityState()) questManager.endTurn()
+        for (i in 0 until changes.disbandCount(gold, isBarbarian())) {
+            val unit = getCivUnits().firstOrNull { it.baseUnit.isMilitary() } ?: break
+            unit.disband()
+            val unitName = unit.shortDisplayName()
+            addNotification(
+                "Cannot provide unit upkeep for $unitName - unit has been disbanded!",
+                unitName,
+                NotificationIcon.Death
+            )
+        }
+        addGold(changes.gold)
+        if (cities.isNotEmpty() && gameInfo.ruleSet.technologies.isNotEmpty()) tech.endTurn(changes.science)
+        religionManager.endTurn(changes.faith)
+        totalFaithForContests += changes.faith
         espionageManager.endTurn()
+        if (isMajorCiv()) greatPeople.addGreatPersonPoints(getGreatPersonPointsForNextTurn())
 
-        if (isMajorCiv()) greatPeople.addGreatPersonPoints(getGreatPersonPointsForNextTurn()) // City-states don't get great people!
-
-        for (city in cities.toList()) { // a city can be removed while iterating (if it's being razed) so we need to iterate over a copy
-            city.endTurn()
-        }
-
+        // Города могут исчезнуть, а дипломатические связи измениться во время обхода.
+        for (city in cities.toList()) city.endTurn()
         temporaryUniques.endTurn()
-
         goldenAges.endTurn(getHappiness())
-        getCivUnits().forEach { it.endTurn() }  // This is the most expensive part of endTurn
-        diplomacy.values.toList().forEach { it.nextTurn() } // we copy the diplomacy values so if it changes in-loop we won't crash
+        getCivUnits().forEach { it.endTurn() }
+        diplomacy.values.toList().forEach { it.nextTurn() }
         updateHasActiveEnemyMovementPenalty()
-
-        cachedMilitaryMight = -1    // Reset so we don't use a value from a previous turn
+        cachedMilitaryMight = -1
     }
 
     private fun startTurnFlags() {

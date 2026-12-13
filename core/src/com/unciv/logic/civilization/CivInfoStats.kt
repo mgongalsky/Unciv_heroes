@@ -14,63 +14,34 @@ import com.unciv.models.stats.Stats
 import com.unciv.ui.utils.extensions.toPercent
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.pow
 
 /** CivInfo class was getting too crowded */
 class CivInfoStats(val civInfo: CivilizationInfo) {
 
     private fun getUnitMaintenance(): Int {
-        val baseUnitCost = 0.5f
-        var freeUnits = 3
-        for (unique in civInfo.getMatchingUniques(UniqueType.FreeUnits, StateForConditionals(civInfo))) {
-            freeUnits += unique.params[0].toInt()
-        }
-
-        var unitsToPayFor = civInfo.getCivUnits()
+        val freeUnits =
+            3 + civInfo.getMatchingUniques(UniqueType.FreeUnits, StateForConditionals(civInfo))
+                .sumOf { it.params[0].toInt() }
+        var units = civInfo.getCivUnits()
         if (civInfo.hasUnique(UniqueType.UnitsInCitiesNoMaintenance))
-            unitsToPayFor = unitsToPayFor.filterNot {
-                it.getTile().isCityCenter() && it.canGarrison()
-            }
+            units = units.filterNot { it.getTile().isCityCenter() && it.canGarrison() }
 
-        // Each unit starts with 1f aka 100% of cost, and then the discount is added.
-        // Note all discounts are in the form of -X%, such as -25 for 25% reduction
-
-        val costsToPay = ArrayList<Float>()
-
-        // We IGNORE the conditionals when we get them civ-wide, so we won't need to do the same thing for EVERY unit in the civ.
-        // This leads to massive memory and CPU time savings when calculating the maintenance!
-        val civwideDiscountUniques = civInfo.getMatchingUniques(UniqueType.UnitMaintenanceDiscount, StateForConditionals.IgnoreConditionals)
-            .toList().asSequence()
-
-        for (unit in unitsToPayFor) {
-            val stateForConditionals = StateForConditionals(civInfo = civInfo, unit = unit)
-            var unitMaintenance = 1f
-            val uniquesThatApply = unit.getMatchingUniques(
-                UniqueType.UnitMaintenanceDiscount,
-                stateForConditionals
-            ) + civwideDiscountUniques.filter { it.conditionalsApply(stateForConditionals) }
-            for (unique in uniquesThatApply) {
-                unitMaintenance *= unique.params[0].toPercent()
-            }
-            costsToPay.add(unitMaintenance)
-        }
-
-        // Sort by descending maintenance, then drop most expensive X units to make them free
-        // If more free than units left, runs sum on empty sequence
-        costsToPay.sortDescending()
-        val numberOfUnitsToPayFor = max(0.0, costsToPay.asSequence().drop(freeUnits).sumOf { it.toDouble() } ).toFloat()
-
-        // as game progresses Maintenance cost rises
-        val turnLimit = civInfo.gameInfo.speed.numTotalTurns().toFloat()
-        val gameProgress = min(civInfo.gameInfo.turns / turnLimit, 1f)
-
-        var cost = baseUnitCost * numberOfUnitsToPayFor * (1 + gameProgress)
-        cost = cost.pow(1 + gameProgress / 3) // Why 3? To spread 1 to 1.33
-
-        if (!civInfo.isPlayerCivilization())
-            cost *= civInfo.gameInfo.getDifficulty().aiUnitMaintenanceModifier
-
-        return cost.toInt()
+        // Общие скидки выбираем один раз, условия проверяем отдельно для каждого юнита.
+        val discounts = civInfo.getMatchingUniques(
+            UniqueType.UnitMaintenanceDiscount, StateForConditionals.IgnoreConditionals
+        ).toList().asSequence()
+        val costs = units.map { unit ->
+            val state = StateForConditionals(civInfo = civInfo, unit = unit)
+            val applicable = unit.getMatchingUniques(UniqueType.UnitMaintenanceDiscount, state) +
+                    discounts.filter { it.conditionalsApply(state) }
+            applicable.fold(1f) { cost, unique -> cost * unique.params[0].toPercent() }
+        }.toList()
+        val game = civInfo.gameInfo
+        val modifier =
+            if (civInfo.isPlayerCivilization()) 1f else game.getDifficulty().aiUnitMaintenanceModifier
+        return com.unciv.pure.domain.scenario.TurnEconomy.maintenance(
+            costs, freeUnits, game.turns, game.speed.numTotalTurns(), modifier
+        )
     }
 
     private fun getTransportationUpkeep(): Stats {

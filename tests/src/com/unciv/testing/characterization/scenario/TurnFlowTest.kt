@@ -9,16 +9,15 @@ import com.unciv.testing.city.CityTestFixture
 import org.junit.Assert.*
 import org.junit.Test
 import com.badlogic.gdx.Gdx
-import com.badlogic.gdx.backends.headless.mock.input.MockInput
 
 /** Наблюдает передачу хода на настоящей модели мира без запуска WorldScreen. */
 class TurnFlowTest {
-    /** Даже завершение хода без экрана инициализирует клавиши UnitActionType через Gdx.input. */
+    /** Ход мира не требует устройства ввода даже при первом обращении к действиям юнита. */
     private fun withWorld(run: (CityTestFixture) -> Unit) {
         val previousInput = Gdx.input
         val previousWorld = CivilizationInfo.monsterGameInfo
         try {
-            Gdx.input = MockInput()
+            Gdx.input = null
             CivilizationInfo.monsterGameInfo = GameInfo()
             CityTestFixture().use(run)
         } finally {
@@ -130,25 +129,22 @@ class TurnFlowTest {
         )
     }
 
-    /** Фиксирует обход лимита в старом цикле ИИ. При переносе M3-B ожидается штатная остановка на лимите. */
+    /** Цепочка выбывших ИИ возвращает управление на лимите после единственной нейтральной фазы. */
     @Test(timeout = 30000)
-    fun allAiLoopCrossesSimulationLimit() = withWorld { fixture ->
+    fun allAiLoopStopsAtSimulationLimit() = withWorld { fixture ->
         val game = fixture.game.clone()
         game.turns = 1
         game.civilizations.single().playerType = PlayerType.AI
         game.setTransients()
-        // Выбывший участник исключает случайные решения ИИ и победу, но цикл продолжает передавать ход.
         assertTrue(game.currentPlayerCiv.isDefeated())
         assertEquals(PlayerType.AI, game.currentPlayerCiv.playerType)
         game.simulateMaxTurns = 2
         game.simulateUntilWin = true
         val rounds = mutableListOf<Int>()
-        val stop = IllegalStateException("Остановлено тестом после превышения лимита")
         val city = object : com.unciv.logic.city.CityInfo() {
             override fun completeNeutralRound() {
                 rounds.add(game.turns)
-                // Синхронно выходим из nextTurn даже при неизменном номере раунда.
-                if (rounds.size >= 2) throw stop
+                check(rounds.size == 1) { "Повторная нейтральная фаза за пределом симуляции" }
                 super.completeNeutralRound()
             }
         }.apply {
@@ -160,14 +156,12 @@ class TurnFlowTest {
         }
         game.cityRegistry.register(city)
         city.setTransients()
-        try {
-            game.nextTurn()
-            fail("Изменился контракт остановки цепочки ИИ на раунде ${game.turns}")
-        } catch (failure: IllegalStateException) {
-            if (failure !== stop) throw failure
-        }
-        assertEquals(listOf(2, 3), rounds)
-        assertEquals(game.simulateMaxTurns + 1, game.turns)
+        val limit = com.unciv.pure.application.scenario.TurnStop.LIMIT
+        assertEquals(limit, game.nextTurn())
+        assertFalse(game.simulateUntilWin)
+        assertEquals(limit, game.simulateUntil(2))
+        assertEquals(listOf(2), rounds)
+        assertEquals(2, game.turns)
         assertFalse(game.shouldStopForVictory)
     }
 
@@ -203,5 +197,61 @@ class TurnFlowTest {
         val following = advance(resumed)
         assertEquals(3, following.turns)
         assertEquals(3, following.getCivilization("Greece").getTurnsTillNextDiplomaticVote())
+    }
+
+    /** Отчёт различает паузу и победу, даже когда победитель не совпадает с активным участником. */
+    @Test
+    fun simulationReportsRecordedWinnerAndDoesNotReevaluateOnLimit() = withWorld { fixture ->
+        val game = hotseat(fixture)
+        val limit = com.unciv.models.simulation.SimulationStep(game, game.simulateUntil(game.turns))
+        assertEquals(com.unciv.pure.application.scenario.TurnStop.LIMIT, limit.stop)
+        assertNull(limit.winner)
+        assertNull(limit.victoryType)
+        assertTrue(game.recordVictory("Greece", "CaptureCity"))
+        val result =
+                com.unciv.models.simulation.SimulationStep(game, game.simulateUntil(game.turns))
+        assertEquals(com.unciv.pure.application.scenario.TurnStop.VICTORY, result.stop)
+        assertEquals("Greece", result.winner)
+        assertEquals("CaptureCity", result.victoryType)
+        assertEquals("Rome", result.currentPlayer)
+        assertNull(limit.winner)
+    }
+
+    /** Команда от исходного экрана применима к копии только до смены игрока или раунда. */
+    @Test
+    fun repeatedScreenCommandCannotAdvanceAnotherTurn() = withWorld { fixture ->
+        val source = hotseat(fixture)
+        val command = source.endTurnCommand()
+        val game = source.clone().apply { setTransients() }
+        assertEquals(com.unciv.pure.application.scenario.TurnStop.HUMAN, game.nextTurn(command))
+        val greekGold = game.currentPlayerCiv.gold
+        assertEquals(com.unciv.pure.application.scenario.TurnStop.STALE, game.nextTurn(command))
+        assertEquals("Greece", game.currentPlayer)
+        assertEquals(greekGold, game.currentPlayerCiv.gold)
+        game.nextTurn()
+        assertEquals("Rome", game.currentPlayer)
+        assertEquals(com.unciv.pure.application.scenario.TurnStop.STALE, game.nextTurn(command))
+        assertEquals(2, game.turns)
+        assertEquals("Rome", game.currentPlayer)
+    }
+
+    /** Снимок после действий ИИ продолжает завершение хода без повторного начала и автоматизации. */
+    @Test
+    fun savedAfterActionsFinishesWithoutAnotherStart() = withWorld { fixture ->
+        val source = hotseat(fixture)
+        val rome = source.currentPlayerCiv
+        rome.playerType = PlayerType.AI
+        rome.addFlag("TurnsTillNextDiplomaticVote", 4)
+        source.turnPhase = com.unciv.pure.application.scenario.TurnPhase.AFTER_ACTIONS
+        assertTrue(source.recordVictory("Rome", "CaptureCity"))
+        val loaded =
+                UncivFiles.gameInfoFromString(UncivFiles.gameInfoToString(source.clone(), false))
+        assertEquals(source.turnPhase, loaded.turnPhase)
+        loaded.oneMoreTurnMode = true
+        val next = advance(loaded)
+        assertEquals("Greece", next.currentPlayer)
+        val previous = next.getCivilization("Rome")
+        assertEquals(4, previous.getTurnsTillNextDiplomaticVote())
+        assertEquals(0.75f, previous.getCivUnits().single().currentMovement, 0f)
     }
 }

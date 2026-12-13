@@ -163,6 +163,30 @@
 - `docs/refactor/ScenarioEngine/Research/RESEARCH.md` — вызовы, зависимости и превышение лимита.
 - `docs/refactor/ScenarioEngine/CODE_GUIDE.md` — запуск и границы тестов управления ходами.
 
+## M3-B. Управление ходами и ограниченная симуляция
+
+- `core/src/com/unciv/pure/application/scenario/TurnSession.kt` — фазы, команда и ограничение цикла.
+- `core/src/com/unciv/pure/domain/scenario/TurnEconomy.kt` — содержание и начисления.
+- `core/src/com/unciv/logic/GameInfo.kt` — сохранение фазы и входы исполнения.
+- `core/src/com/unciv/logic/GameTurnAdapter.kt` — операции над миром.
+- `core/src/com/unciv/logic/civilization/CivilizationInfo.kt` — применение начислений.
+- `core/src/com/unciv/logic/civilization/CivInfoStats.kt` — условия скидок.
+- `core/src/com/unciv/logic/multiplayer/OnlineMultiplayer.kt` — сохранение начатой фазы при смене роли.
+- `core/src/com/unciv/ui/worldscreen/WorldScreen.kt` — фиксация команды и проверка копии.
+- `core/src/com/unciv/ui/utils/KeyCharAndCode.kt` — проверка клавиатуры по запросу.
+- `core/src/com/unciv/models/simulation/Simulation.kt` — запуск независимых миров.
+- `core/src/com/unciv/models/simulation/SimulationStep.kt` — результат прогона.
+- `tests/src/com/unciv/testing/pure/application/scenario/TurnSessionTest.kt` — переходы фаз.
+- `tests/src/com/unciv/testing/pure/domain/scenario/TurnEconomyTest.kt` — формулы экономики.
+- `tests/src/com/unciv/testing/characterization/scenario/TurnFlowTest.kt` — передача, паузы и восстановление.
+- `tests/src/com/unciv/testing/city/ScenarioGameStarterTest.kt` — прогон активного ИИ.
+- `docs/refactor/ScenarioEngine/Plan/PLAN.md` — границы M3-B.
+- `docs/refactor/ScenarioEngine/Plan/STEPS.md` — приёмка M3-A и статус M3-B.
+- `docs/refactor/ScenarioEngine/Plan/STEP_03_Turns.md` — проверки и приёмка.
+- `docs/refactor/ScenarioEngine/Plan/files.md` — перечень файлов.
+- `docs/refactor/ScenarioEngine/Research/RESEARCH.md` — исследование и выводы.
+- `docs/refactor/ScenarioEngine/CODE_GUIDE.md` — контракты и запуск тестов.
+
 ## Предварительные области следующих фаз
 
 - M3–M4. В `core/src/com/unciv/` проверить `logic/GameStarter.kt`, `logic/GameInfo.kt`, `logic/civilization/CivilizationInfo.kt`, `di/GameModule.kt` и `logic/story/StoryRuntime.kt`. Подготовить компоненты сценария и их тесты после исследования каждого контракта.

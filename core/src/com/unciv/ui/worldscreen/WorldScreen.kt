@@ -626,22 +626,32 @@ class WorldScreen(
 
     fun nextTurn() {
         // Проверяем и прямые вызовы, которые обходят кнопку передачи хода.
-        if (pickupPresentation.busy || movementRequests.pending || com.unciv.logic.story.StoryRuntime.isBlocked(
-                    gameInfo
-                )
+        if (isNextTurnUpdateRunning() || pickupPresentation.busy || movementRequests.pending ||
+                com.unciv.logic.story.StoryRuntime.isBlocked(gameInfo)
         ) return
+        val originalGameInfo = gameInfo
+        val command = originalGameInfo.endTurnCommand()
+        val previousControl = isPlayersTurn
         isPlayersTurn = false
         shouldUpdate = true
 
-        // on a separate thread so the user can explore their world while we're passing the turn
         nextTurnUpdateJob = Concurrency.runOnNonDaemonThreadPool("NextTurn") {
             debug("Next turn starting")
             val startTime = System.currentTimeMillis()
-            val originalGameInfo = gameInfo
             val gameInfoClone = originalGameInfo.clone()
             gameInfoClone.setTransients()
-            gameInfoClone.nextTurn()
-
+            val result = gameInfoClone.nextTurn(command)
+            // Не публикуем копию, если за время подготовки сменился мир или ход.
+            if (game.gameInfo !== originalGameInfo) return@runOnNonDaemonThreadPool
+            if (result == com.unciv.pure.application.scenario.TurnStop.STALE ||
+                    originalGameInfo.endTurnCommand() != command
+            ) {
+                launchOnGLThread {
+                    this@WorldScreen.isPlayersTurn = previousControl
+                    this@WorldScreen.shouldUpdate = true
+                }
+                return@runOnNonDaemonThreadPool
+            }
             if (originalGameInfo.gameParameters.isOnlineMultiplayer) {
                 try {
                     game.onlineMultiplayer.updateGame(gameInfoClone)
@@ -655,13 +665,13 @@ class WorldScreen(
                         cantUploadNewGamePopup.addGoodSizedLabel(message).row()
                         cantUploadNewGamePopup.addCloseButton()
                         cantUploadNewGamePopup.open()
+                        this@WorldScreen.isPlayersTurn = previousControl
+                        this@WorldScreen.shouldUpdate = true
                     }
-                    this@WorldScreen.isPlayersTurn = true
-                    this@WorldScreen.shouldUpdate = true
                     return@runOnNonDaemonThreadPool
                 }
             }
-            if (game.gameInfo != originalGameInfo) return@runOnNonDaemonThreadPool
+            if (game.gameInfo !== originalGameInfo) return@runOnNonDaemonThreadPool
             debug("Next turn took %sms", System.currentTimeMillis() - startTime)
             startNewScreenJob(gameInfoClone)
         }

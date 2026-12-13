@@ -734,4 +734,87 @@ class ScenarioGameStarterTest {
             assertEquals(originalDamage, recruit(second))
         }
     }
+
+    /** Активный ИИ на сценарной карте проходит границу раунда и продолжает после загрузки без лишнего старта. */
+    @Test(timeout = 60000)
+    fun activeAiResumesAtRoundBoundaryAfterSave() {
+        withMap(true) { file, _ ->
+            val request = setup(file, true)
+            request.gameParameters.players.single().playerType = PlayerType.AI
+            val game = GameStarter.startNewGame(request) { }
+            game.gameParameters.victoryTypes.clear()
+            val owner = game.currentPlayerCiv
+            assertFalse(owner.isDefeated())
+            assertTrue(owner.getCivUnits().any())
+            owner.addFlag("TurnsTillNextDiplomaticVote", 6)
+            val limit = com.unciv.pure.application.scenario.TurnStop.LIMIT
+            val ready = com.unciv.pure.application.scenario.TurnPhase.READY
+            assertEquals(limit, game.simulateUntil(2))
+            assertEquals(2, game.turns)
+            assertEquals(ready, game.turnPhase)
+            assertEquals(4, owner.getTurnsTillNextDiplomaticVote())
+            assertFalse(owner.isDefeated())
+            val gold = owner.gold
+            val copy = game.clone()
+            assertEquals(ready, copy.turnPhase)
+            val loaded = com.unciv.logic.UncivFiles.gameInfoFromString(
+                com.unciv.logic.UncivFiles.gameInfoToString(copy, true)
+            )
+            assertEquals(ready, loaded.turnPhase)
+            assertEquals(limit, loaded.simulateUntil(2))
+            assertEquals(gold, loaded.currentPlayerCiv.gold)
+            assertEquals(4, loaded.currentPlayerCiv.getTurnsTillNextDiplomaticVote())
+            assertEquals(limit, loaded.simulateUntil(3))
+            assertEquals(3, loaded.turns)
+            assertEquals(3, loaded.currentPlayerCiv.getTurnsTillNextDiplomaticVote())
+            assertFalse(loaded.simulateUntilWin)
+            assertEquals(2, game.turns)
+        }
+    }
+
+    /** Два прогона настоящей карты без экрана и ввода сохраняют стартовый мир и не требуют повторного чтения файла. */
+    @OptIn(kotlin.time.ExperimentalTime::class)
+    @Test(timeout = 60000)
+    fun simulationRunsIndependentScenarioCopiesWithoutInput() {
+        withMap(true) { file, _ ->
+            val request = setup(file, true)
+            request.gameParameters.players.single().playerType = PlayerType.AI
+            val game = GameStarter.startNewGame(request) { }
+            game.gameParameters.victoryTypes.clear()
+            assertNull(com.unciv.UncivGame.Current.gameInfo)
+            assertFalse(game.currentPlayerCiv.isDefeated())
+            val gold = game.currentPlayerCiv.gold
+            val movement =
+                    game.currentPlayerCiv.getCivUnits().associate { it.id to it.currentMovement }
+            assertTrue(movement.isNotEmpty())
+            val oldInput = Gdx.input
+            try {
+                Gdx.input = null
+                assertFalse(com.unciv.ui.utils.KeyCharAndCode.keyboardAvailable)
+                val simulation = com.unciv.models.simulation.Simulation(
+                    game,
+                    simulationsPerThread = 2,
+                    maxTurns = 2
+                )
+                simulation.start()
+                assertEquals(2, simulation.steps.size)
+                for (step in simulation.steps) {
+                    assertEquals(com.unciv.pure.application.scenario.TurnStop.LIMIT, step.stop)
+                    assertEquals(2, step.turns)
+                    assertEquals("Rome", step.currentPlayer)
+                    assertNull(step.winner)
+                }
+                simulation.getStats()
+                assertTrue(simulation.toString().contains("Rome"))
+            } finally {
+                Gdx.input = oldInput
+            }
+            assertEquals(0, game.turns)
+            assertEquals(gold, game.currentPlayerCiv.gold)
+            assertEquals(
+                movement,
+                game.currentPlayerCiv.getCivUnits().associate { it.id to it.currentMovement })
+            assertNull(com.unciv.UncivGame.Current.gameInfo)
+        }
+    }
 }

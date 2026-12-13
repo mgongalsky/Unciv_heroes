@@ -71,8 +71,12 @@
 
 В MaxVibes запустить `com.unciv.testing.MapEditorFileLoadTest` с графическим контекстом Desktop. [Приёмка на локальной карте](Plan/STEP_02_Startup.md).
 
-### M3-A. Проверка передачи хода
+### M3-B. Передача хода и симуляция
 
-`WorldScreen.nextTurn()` передаёт ход на копии после `setTransients()`. `GameInfo.nextTurn()` проверяет сюжетную блокировку и победу, завершает ход человека, обрабатывает цепочку ИИ и начинает ход следующего человека. За начисления, содержание и обновление городов и юнитов отвечает `CivilizationInfo`. Нейтральные города обновляются при переходе к первому участнику. `Simulation.start()` устанавливает лимит перед вызовом `nextTurn()`, но условие ИИ может продлить цикл сверх лимита.
+`WorldScreen.nextTurn()` получает `GameInfo.endTurnCommand()` до фонового копирования. На копии `GameInfo.nextTurn(command)` вызывает `GameTurnAdapter` и `pure/application/scenario/TurnSession.kt`. Команда проверяет индекс участника, раунд и фазу. Для обычного вызова без доступного человека после полного обхода возвращается `NO_HUMAN`. `HUMAN` означает передачу человеку, `VICTORY` — остановку на результате, `STORY` — блокировку сюжетом, `STALE` — устаревшую команду.
 
-В MaxVibes запустить TESTS с классом `com.unciv.testing.characterization.scenario.TurnFlowTest`. Используются `CityTestFixture` и временный `MockInput`. Тест `allAiLoopCrossesSimulationLimit` фиксирует исходный дефект и останавливает цикл в тестовой нейтральной фазе. При переносе M3-B изменить этот контракт согласно [результатам M3-A](Plan/STEP_03_Turns.md). Полная симуляция активных ИИ здесь не выполняется.
+`GameInfo.simulateUntil(roundLimit)` принимает абсолютный номер раунда. `LIMIT` возвращается до начала следующего участника после обновления нейтральных городов. Состояние хранится в мире. `turnPhase` переносится в копию и JSON. `READY` ожидает начала, `ACTIVE` означает начатый ход, `AFTER_ACTIONS` позволяет завершить ход без повторной автоматизации. Правила чтения старых сохранений описаны в [этапе M3](Plan/STEP_03_Turns.md).
+
+`pure/domain/scenario/TurnEconomy.kt` рассчитывает содержание, целые начисления и число расформирований по долгу. `CivInfoStats` выбирает применимые скидки, `CivilizationInfo` применяет изменения. `Simulation` копирует подготовленный сценарий и заново создаёт генерируемые карты. `SimulationStep` читает результат без повторной проверки победы. Для расчётов без экрана клавиатура проверяется только при запросе `KeyCharAndCode.keyboardAvailable`.
+
+В MaxVibes запустить TESTS для `com.unciv.testing.pure.application.scenario.TurnSessionTest`, `com.unciv.testing.pure.domain.scenario.TurnEconomyTest`, `com.unciv.testing.characterization.scenario.TurnFlowTest` и `com.unciv.testing.city.ScenarioGameStarterTest`. Полный перечень проверок и ограничения приведены в [результатах M3-B](Plan/STEP_03_Turns.md).

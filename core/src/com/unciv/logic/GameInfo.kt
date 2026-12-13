@@ -15,7 +15,6 @@ import com.unciv.logic.BackwardCompatibility.migrateBarbarianCamps
 import com.unciv.logic.BackwardCompatibility.removeMissingModReferences
 import com.unciv.logic.GameInfo.Companion.CURRENT_COMPATIBILITY_NUMBER
 import com.unciv.logic.GameInfo.Companion.FIRST_WITHOUT
-import com.unciv.logic.automation.civilization.NextTurnAutomation
 import com.unciv.logic.city.WorldCityRegistry
 import com.unciv.logic.city.CityInfo
 import com.unciv.logic.civilization.CivilizationInfo
@@ -36,7 +35,6 @@ import com.unciv.models.ruleset.Speed
 import com.unciv.models.ruleset.unique.UniqueType
 import com.unciv.ui.audio.MusicMood
 import com.unciv.ui.audio.MusicTrackChooserFlags
-import com.unciv.utils.debug
 import java.util.*
 
 
@@ -98,6 +96,9 @@ class GameInfo : IsPartOfGameInfoSerialization, HasGameInfoSerializationVersion,
     var turns = 0
     var oneMoreTurnMode = false
     var currentPlayer = ""
+
+    /** Отсутствующее поле старой партии интерпретируется по участнику и результату победы. */
+    var turnPhase: com.unciv.pure.application.scenario.TurnPhase? = null
     var currentTurnStartTime = 0L
     var gameId = UUID.randomUUID().toString() // random string
 
@@ -233,7 +234,7 @@ class GameInfo : IsPartOfGameInfoSerialization, HasGameInfoSerializationVersion,
         }
     }
 
-    /** Снимок сохраняет личность партии и продолжает собственные последовательности номеров. */
+    /** Снимок сохраняет личность партии, фазу хода и собственные последовательности номеров. */
     fun clone(): GameInfo {
         val toReturn = GameInfo()
         toReturn.sessionIds = sessionIds.copy()
@@ -248,6 +249,7 @@ class GameInfo : IsPartOfGameInfoSerialization, HasGameInfoSerializationVersion,
         toReturn.barbarians = barbarians.clone()
         toReturn.religions.putAll(religions.map { Pair(it.key, it.value.clone()) })
         toReturn.currentPlayer = currentPlayer
+        toReturn.turnPhase = turnPhase
         toReturn.currentTurnStartTime = currentTurnStartTime
         toReturn.turns = turns
         toReturn.difficulty = difficulty
@@ -362,72 +364,44 @@ class GameInfo : IsPartOfGameInfoSerialization, HasGameInfoSerializationVersion,
     //endregion
     //region State changing functions
 
-    /** Выполняет цепочку ходов до человека либо сохраняемого результата победы; сюжетная очередь удерживает текущий ход. */
-    fun nextTurn() {
-        if (com.unciv.logic.story.StoryRuntime.isBlocked(this)) return
-        if (shouldStopForVictory) {
-            simulateUntilWin = false
-            return
-        }
-        val previousHumanPlayer = getCurrentPlayerCivilization()
-        var thisPlayer = previousHumanPlayer
-        var currentPlayerIndex = civilizations.indexOf(thisPlayer)
-        // После остановки на победе AI его ход уже начат: продолжение не восстанавливает движение повторно.
-        var resumeStartedAiTurn =
-                victoryWinner.isNotEmpty() && oneMoreTurnMode && thisPlayer.playerType == PlayerType.AI
+    /** Фиксирует ожидаемое состояние до фонового копирования мира. */
+    fun endTurnCommand() = GameTurnAdapter(this).let {
+        com.unciv.pure.application.scenario.EndTurn(
+            it.index,
+            it.round,
+            it.phase
+        )
+    }
 
-        fun endTurn() {
-            thisPlayer.endTurn()
-            currentPlayerIndex = (currentPlayerIndex + 1) % civilizations.size
-            if (currentPlayerIndex == 0) {
-                turns++
-                for (city in getCities().filter { it.state.ownership == CityOwnership.Neutral }) city.completeNeutralRound()
-                if (UncivGame.Current.simulateUntilTurnForDebug != 0) debug(
-                    "Starting simulation of turn %s", turns
-                )
-            }
-            thisPlayer = civilizations[currentPlayerIndex]
+    /** Передаёт ход общему исполнителю и сообщает причину остановки. */
+    fun nextTurn(command: com.unciv.pure.application.scenario.EndTurn = endTurnCommand()): com.unciv.pure.application.scenario.TurnStop =
+            GameTurnAdapter(this).nextTurn(command)
+
+    /** Выполняет ограниченный прогон до абсолютного номера раунда без изменения настроек следующей команды. */
+    fun simulateUntil(roundLimit: Int): com.unciv.pure.application.scenario.TurnStop {
+        require(roundLimit >= 0)
+        val previous = simulateUntilWin
+        try {
+            simulateUntilWin = true
+            return com.unciv.pure.application.scenario.TurnSession(GameTurnAdapter(this))
+                .runUntil(roundLimit)
+        } finally {
+            simulateUntilWin = previous
         }
-        if (thisPlayer.isPlayerCivilization()) endTurn()
-        while (thisPlayer.playerType == PlayerType.AI
-                || turns < UncivGame.Current.simulateUntilTurnForDebug
-                || turns < simulateMaxTurns && simulateUntilWin
-                || gameParameters.isOnlineMultiplayer && (thisPlayer.isDefeated() ||
-                        thisPlayer.isSpectator() && thisPlayer.playerId != UncivGame.Current.settings.multiplayer.userId)
-        ) {
-            if (!resumeStartedAiTurn) thisPlayer.startTurn()
-            resumeStartedAiTurn = false
-            if (!thisPlayer.isDefeated() || thisPlayer.isBarbarian()) {
-                NextTurnAutomation.automateCivMoves(thisPlayer)
-                thisPlayer.victoryManager.hasWon()
-                if (shouldStopForVictory) {
-                    currentPlayer = thisPlayer.civName
-                    currentPlayerCiv = thisPlayer
-                    currentTurnStartTime = System.currentTimeMillis()
-                    simulateUntilWin = false
-                    return
-                }
-                if (thisPlayer.isBarbarian() && !gameParameters.noBarbarians) barbarians.updateEncampments()
-            }
-            endTurn()
-        }
-        if (turns == UncivGame.Current.simulateUntilTurnForDebug) UncivGame.Current.simulateUntilTurnForDebug =
-                0
+    }
+
+    /** Эффекты передачи управления человеку выполняются только после начала его хода. */
+    internal fun onTurnHandOver() {
         currentTurnStartTime = System.currentTimeMillis()
-        currentPlayer = thisPlayer.civName
-        currentPlayerCiv = getCivilization(currentPlayer)
-        thisPlayer.startTurn()
-        // Чужое человеческое вступление не блокирует предыдущего игрока; очередь создаётся на своём ходу.
         com.unciv.logic.story.StoryRuntime.startParticipant(this, currentPlayer)
         if (currentPlayerCiv.isSpectator()) currentPlayerCiv.popupAlerts.clear()
-        if (turns % 10 == 0)
-            UncivGame.Current.musicController.chooseTrack(
-                currentPlayerCiv.civName,
-                MusicMood.peaceOrWar(currentPlayerCiv.isAtWar()),
-                MusicTrackChooserFlags.setNextTurn
-            )
+        if (turns % 10 == 0) UncivGame.Current.musicController.chooseTrack(
+            currentPlayerCiv.civName,
+            MusicMood.peaceOrWar(currentPlayerCiv.isAtWar()),
+            MusicTrackChooserFlags.setNextTurn
+        )
         visitableUpdater()
-        notifyOfCloseEnemyUnits(thisPlayer)
+        notifyOfCloseEnemyUnits(currentPlayerCiv)
     }
 
     /** Update counters in all regular visitables when finishing turn*/
