@@ -64,3 +64,9 @@
 `logic/MapSaver.kt` передаёт JSON карты и превью в `logic/MapFormatMigration.kt`. Для версии 0, в том числе без номера, `migrateLegacyArmies` переносит массив `troops` в `army.slots` до создания `MapUnit`. Порядок и пустые позиции сохраняются. Уже заданная армия имеет приоритет. Характеристики коротких записей восстанавливает `ArmyInfo.restoreSlots` при привязке к правилам редактора или партии. Номер формата остаётся 5.
 
 В MaxVibes запустить `com.unciv.testing.city.HistoricalCampaignMapTest` и `com.unciv.testing.city.ScenarioCityMapFormatTest`. Для `com.unciv.integration.maps.MapCompatibilityTests` нужны местные карты `Campaign01` и `ArmyTest` в каталоге `maps`. [Проверка кампании](Plan/STEP_02_Startup.md).
+
+### Диагностика загрузки редактора
+
+`ui/mapeditor/MapEditorLoadTab.kt` фиксирует файл перед подтверждением, читает его через `MapSaver` в `MapLoader` и передаёт карту в поток интерфейса. Этапы отчёта `Map file`, `Rulesets`, `Map Options` и `Map editor` обозначают чтение, подготовку правил, проверку совместимости и отображение. При исключении пользователь может скопировать контекст и стек из окна ошибки. Отсутствующие моды по-прежнему перечисляются отдельно.
+
+В MaxVibes запустить `com.unciv.testing.MapEditorFileLoadTest` с графическим контекстом Desktop. [Приёмка на локальной карте](Plan/STEP_02_Startup.md).

@@ -129,6 +129,16 @@
 - `docs/refactor/ScenarioEngine/Research/RESEARCH.md` — различия исторических форматов.
 - `docs/refactor/ScenarioEngine/CODE_GUIDE.md` — путь миграции и запуск тестов.
 
+## M2-B. Диагностика загрузки в редакторе
+
+- `core/src/com/unciv/ui/mapeditor/MapEditorLoadTab.kt` — фиксация файла, этапы загрузки и копирование ошибки.
+- `tests/src/com/unciv/testing/MapEditorFileLoadTest.kt` — отказ чтения, подтверждение и повторная загрузка.
+- `docs/refactor/ScenarioEngine/Plan/STEPS.md` — статус диагностики.
+- `docs/refactor/ScenarioEngine/Plan/STEP_02_Startup.md` — проверки и воспроизведение в интерфейсе.
+- `docs/refactor/ScenarioEngine/Plan/files.md` — состав изменений.
+- `docs/refactor/ScenarioEngine/Research/RESEARCH.md` — обработчики ошибок и изменение выбора.
+- `docs/refactor/ScenarioEngine/CODE_GUIDE.md` — этапы отчёта и запуск теста.
+
 ## Предварительные области следующих фаз
 
 - M3–M4. В `core/src/com/unciv/` проверить `logic/GameStarter.kt`, `logic/GameInfo.kt`, `logic/civilization/CivilizationInfo.kt`, `di/GameModule.kt` и `logic/story/StoryRuntime.kt`. Подготовить компоненты сценария и их тесты после исследования каждого контракта.
