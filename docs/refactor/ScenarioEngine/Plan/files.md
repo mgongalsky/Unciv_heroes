@@ -285,6 +285,16 @@
 - `docs/refactor/ScenarioEngine/Research/RESEARCH.md` — условия выбора и исполнения команды.
 - `docs/refactor/ScenarioEngine/CODE_GUIDE.md` — запуск и завершение боя.
 
+## M6-A. Исходное поведение симуляции
+
+- `tests/src/com/unciv/testing/characterization/scenario/SimulationFlowTest.kt` — победитель, ограничение раундов, повторный расчёт статистики и малая партия ИИ.
+- `docs/refactor/ScenarioEngine/Plan/PLAN.md` — порядок проверки симуляции.
+- `docs/refactor/ScenarioEngine/Plan/STEPS.md` — коммит M5-B и состояние M6-A.
+- `docs/refactor/ScenarioEngine/Plan/STEP_06_Simulation.md` — результаты исходных прогонов.
+- `docs/refactor/ScenarioEngine/Plan/files.md` — перечень изменений.
+- `docs/refactor/ScenarioEngine/Research/RESEARCH.md` — путь запуска, случайность и отчёт.
+- `docs/refactor/ScenarioEngine/CODE_GUIDE.md` — проверки симуляции.
+
 ## Предварительные области следующих фаз
 
 - M3–M4. В `core/src/com/unciv/` проверить `logic/GameStarter.kt`, `logic/GameInfo.kt`, `logic/civilization/CivilizationInfo.kt`, `di/GameModule.kt` и `logic/story/StoryRuntime.kt`. Подготовить компоненты сценария и их тесты после исследования каждого контракта.
