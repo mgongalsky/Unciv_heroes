@@ -128,3 +128,11 @@
 В MaxVibes запустить `com.unciv.testing.characterization.scenario.NetworkFlowTest`, `com.unciv.testing.pure.application.battle.session.OrderedBattleSessionTest` и `com.unciv.battle.server.BattleHttpRecoveryTest`. Первый класс использует временный HTTP-сервер на `127.0.0.1` со свободным портом и хранилищем в памяти. Проверка `OnlineMultiplayer.hasLatestGameState` сразу останавливает фоновый опрос через обработчик жизненного цикла.
 
 `OnlineMultiplayerFiles` передаёт полное сохранение и отдельно заголовок партии. При одинаковом ходе и игроке старый клиент считает копию актуальной. Туман войны ограничивает отображение, но полное сохранение содержит скрытые объекты. [Сценарии и ограничения](Plan/STEP_07_Network.md).
+
+### M7-B. Исполнение команд комнаты
+
+`ScenarioGameSession` владеет подготовленной партией. Адаптер транспорта передаёт ей проверенную сторону или `null` для наблюдателя. `OrderedScenarioSession` хранит последнюю квитанцию каждой стороны. У клиента допускается один незавершённый запрос. Для повтора нужно сохранить номер, ожидаемую ревизию и действие. После более нового запроса старый номер отклоняется. Квитанция не содержит карты.
+
+`ScenarioGameSession.read` собирает снимок под той же блокировкой, что и `submit`. Неисследованные клетки исключены. Под туманом остаются координаты и последнее известное улучшение. Сюжетная сцена показывается адресату. Активный участник боя выбирает вариант из текущего списка по индексу и идентификатору отряда. Внешняя ревизия защищает выбор от устаревшего снимка. Прерывание соединения сохраняет бой в памяти комнаты.
+
+Проверки MaxVibes — `com.unciv.testing.pure.application.scenario.OrderedScenarioSessionTest`, `com.unciv.testing.characterization.scenario.ScenarioGameEngineTest` и `com.unciv.testing.characterization.scenario.WorldBattleTest`. [Порядок реализации и результаты](Plan/STEP_07_Network.md).

@@ -375,3 +375,22 @@
 - `core/src/com/unciv/logic/multiplayer/` — адаптер мира, клиент и доступные снимки. Уточнить файлы при подключении.
 - `scenario-server/` — комнаты, транспорт и проверки восстановления. Уточнить файлы после проверки границ зависимостей.
 - `docs/refactor/ScenarioEngine/Plan/PLAN.md`, `docs/refactor/ScenarioEngine/Plan/STEPS.md`, `docs/refactor/ScenarioEngine/Plan/STEP_07_Network.md`, `docs/refactor/ScenarioEngine/Plan/files.md`, `docs/refactor/ScenarioEngine/Research/RESEARCH.md` и `docs/refactor/ScenarioEngine/CODE_GUIDE.md` — контракты, реализация и проверки.
+
+### M7-B. Игровой мир, снимки и вложенная тактика
+
+- `core/src/com/unciv/logic/GameInfo.kt` — передача хода без музыки и временный обработчик боя.
+- `core/src/com/unciv/logic/battle/Battle.kt` — общий вход в столкновение после проверки сюжета.
+- `core/src/com/unciv/logic/multiplayer/ScenarioGameEngine.kt` — исполнение намерений и передача хода через ИИ.
+- `core/src/com/unciv/logic/multiplayer/ScenarioGameSession.kt` — согласованное чтение карты и применение команд комнаты.
+- `core/src/com/unciv/logic/multiplayer/ScenarioBattle.kt` — тактические ходы, защитник ИИ и завершение боя.
+- `scenario-protocol/src/main/kotlin/com/unciv/scenario/protocol/ScenarioSnapshot.kt` — персональные данные карты и сюжетной сцены.
+- `scenario-protocol/src/main/kotlin/com/unciv/scenario/protocol/ScenarioBattleView.kt` — доступное участнику состояние боя.
+- `tests/src/com/unciv/testing/characterization/scenario/ScenarioGameEngineTest.kt` — смешанная партия и изоляция сведений.
+- `tests/src/com/unciv/testing/characterization/scenario/WorldBattleTest.kt` — повтор действий и однократный исход сетевой дуэли.
+
+### M7-B. Предварительные пути транспорта
+
+- `scenario-protocol/src/main/kotlin/com/unciv/scenario/protocol/ScenarioCodec.kt` — однозначная запись и чтение сообщений.
+- `scenario-server/build.gradle.kts` и `scenario-server/src/main/kotlin/com/unciv/scenario/server/ScenarioHttpServer.kt` — серверная граница и разрешение доступа.
+- `core/src/com/unciv/infrastructure/scenario/RemoteScenarioClient.kt` — чтение снимка, отправка запроса и восстановление ответа.
+- `tests/src/com/unciv/testing/characterization/scenario/ScenarioHttpTest.kt` — проверка транспорта на локальном сервере.
