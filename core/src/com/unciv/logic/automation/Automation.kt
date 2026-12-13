@@ -109,7 +109,7 @@ object Automation {
         if (city.isPuppet) return
         val chosenUnitName = chooseMilitaryUnit(city)
         if (chosenUnitName != null)
-            city.cityConstructions.currentConstructionFromQueue = chosenUnitName
+            city.cityConstructions.assignAutomatedProduction(chosenUnitName)
     }
 
     @Suppress("MemberVisibilityCanBePrivate")

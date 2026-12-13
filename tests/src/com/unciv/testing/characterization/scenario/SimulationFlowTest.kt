@@ -604,7 +604,10 @@ class SimulationFlowTest {
             CityTestFixture().use {
                 fun newWorld() = GameStarter.startNewGame(generatedSetup()) { }
                 val runner = com.unciv.models.simulation.SimulationRunner
-                val journal = runner.run(newWorld(), 3)
+                val journal = runner.run(newWorld(), 100)
+                assertEquals(100, journal.outcome.stamp.round)
+                assertEquals(setOf("China", "Greece"), journal.production.map { it.owner }.toSet())
+                println("M6-B replay rounds=${journal.outcome.stamp.round} commands=${journal.commands.size} production=${journal.production.size} purchases=${journal.purchases.size} battles=${journal.battles.size}")
                 assertEquals(42L, journal.start.seed)
                 assertTrue(journal.commands.isNotEmpty())
                 assertEquals(journal.commands.size.toLong(), journal.outcome.stamp.revision)

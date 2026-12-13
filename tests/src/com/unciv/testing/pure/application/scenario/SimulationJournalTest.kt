@@ -54,4 +54,41 @@ class SimulationJournalTest {
         assertEquals(listOf(false, true), recorded.purchases.map { it.applied })
         assertEquals(recorded, run(SimulationTrace(recorded), "another-world"))
     }
+
+    /** Подмена города, старого задания или момента выбора прерывает повтор до изменения очереди. */
+    @Test
+    fun productionChecksCityQueueAndCommandPositionBeforeAssignment() {
+        val trace = SimulationTrace()
+        val command = WorldCommand(
+            1, WorldStamp(player = "China", phase = TurnPhase.ACTIVE),
+            WorldAction.Purchase("city", 2, 1, 0, "Granary", -1, "Gold", 100)
+        )
+        trace.record(command)
+        trace.recordProduction(2, "China", 2f, 1f, 0, "Nothing", "Granary")
+        val journal = trace.finish(start, outcome)
+        assertEquals(1, journal.production.single().commandsBefore)
+        val replay = SimulationTrace(journal)
+        replay.begin(start)
+        var head = "Nothing"
+        fun assign(x: Float = 2f, previous: String = head) {
+            replay.recordProduction(2, "China", x, 1f, 0, previous, "Granary")
+            head = "Granary"
+        }
+        assertTrue(runCatching { assign() }.exceptionOrNull() is IllegalStateException)
+        replay.checkNext(command)
+        replay.record(command)
+        assertTrue(runCatching { assign(x = 3f) }.exceptionOrNull() is IllegalStateException)
+        assertTrue(runCatching { assign(previous = "Library") }.exceptionOrNull() is IllegalStateException)
+        assertTrue(runCatching {
+            replay.finish(
+                start,
+                outcome
+            )
+        }.exceptionOrNull() is IllegalStateException)
+        assertEquals("Nothing", head)
+        assign()
+        assertEquals("Granary", head)
+        assertTrue(runCatching { assign() }.exceptionOrNull() is IllegalStateException)
+        assertEquals(journal, replay.finish(start, outcome))
+    }
 }

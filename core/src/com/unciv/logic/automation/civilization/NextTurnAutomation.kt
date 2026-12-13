@@ -894,7 +894,7 @@ object NextTurnAutomation {
 
             val bestCity = civInfo.cities.filterNot { it.isPuppet }.maxByOrNull { it.cityStats.currentCityStats.production }!!
             if (bestCity.cityConstructions.builtBuildings.size > 1) // 2 buildings or more, otherwise focus on self first
-                bestCity.cityConstructions.currentConstructionFromQueue = settlerUnits.minByOrNull { it.cost }!!.name
+                bestCity.cityConstructions.assignAutomatedProduction(settlerUnits.minByOrNull { it.cost }!!.name)
         }
     }
 

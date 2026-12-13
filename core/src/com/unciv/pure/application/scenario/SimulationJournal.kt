@@ -34,16 +34,24 @@ data class SimulationOutcome(
     val participants: List<SimulationParticipant>
 )
 
-/** Новые команды, события боя и попытки покупки с их фактическим исходом. */
+/** Выбор задания внутри хода. Число команд относится к текущему прогону до завершения внешней операции. */
+data class ProductionDecision(
+    val round: Int, val commandsBefore: Int, val owner: String,
+    val x: Float, val y: Float, val turnAcquired: Int,
+    val previous: String, val selected: String
+)
+
+/** Команды мира и события прогона, включая вложенные решения о производстве. */
 data class SimulationJournal(
     val start: SimulationStart,
     val commands: List<WorldCommand>,
     val outcome: SimulationOutcome,
     val battles: List<SimulationBattle> = emptyList(),
-    val purchases: List<PurchaseAttempt> = emptyList()
+    val purchases: List<PurchaseAttempt> = emptyList(),
+    val production: List<ProductionDecision> = emptyList()
 ) {
     companion object {
-        const val RULES_VERSION = 1
+        const val RULES_VERSION = 2
     }
 
     /** Число погибших бойцов по первоначальным владельцам, включая нейтральные гарнизоны. */
@@ -61,6 +69,19 @@ data class SimulationJournal(
 class SimulationTrace(private val expected: SimulationJournal? = null) {
     private val commands = mutableListOf<WorldCommand>()
     private val battles = mutableListOf<SimulationBattle>()
+    private val production = mutableListOf<ProductionDecision>()
+
+    /** Проверка предшествует изменению очереди. Вложенный выбор не расходует номер команды мира. */
+    fun recordProduction(
+        round: Int, owner: String, x: Float, y: Float, turnAcquired: Int,
+        previous: String, selected: String
+    ) {
+        val decision = ProductionDecision(round, commands.size, owner, x, y, turnAcquired, previous, selected)
+        check(expected == null || expected.production.getOrNull(production.size) == decision) {
+            "Simulation diverged at production ${production.size + 1} in round $round for $owner ($x, $y)"
+        }
+        production.add(decision)
+    }
 
     fun begin(start: SimulationStart) {
         require(expected == null || expected.start == start) { "Simulation starting conditions differ" }
@@ -89,6 +110,9 @@ class SimulationTrace(private val expected: SimulationJournal? = null) {
             check(commands.size == expected.commands.size) { "Simulation ended after ${commands.size} of ${expected.commands.size} commands" }
             check(battles.size == expected.battles.size) { "Simulation ended after ${battles.size} of ${expected.battles.size} battles" }
             check(purchases.size == expected.purchases.size) { "Simulation ended after ${purchases.size} of ${expected.purchases.size} purchases" }
+            check(production.size == expected.production.size) {
+                "Simulation ended after ${production.size} of ${expected.production.size} production decisions"
+            }
             check(outcome == expected.outcome) { "Simulation outcome differs in round ${outcome.stamp.round}" }
         }
         return SimulationJournal(
@@ -96,7 +120,8 @@ class SimulationTrace(private val expected: SimulationJournal? = null) {
             commands.toList(),
             outcome,
             battles.toList(),
-            purchases.toList()
+            purchases.toList(),
+            production.toList()
         )
     }
 

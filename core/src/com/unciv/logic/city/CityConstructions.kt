@@ -794,4 +794,16 @@ class CityConstructions : IsPartOfGameInfoSerialization {
         return (rules.buildings[name] ?: rules.units[name]
         ?: rules.cityEvents[name]) as? INonPerpetualConstruction
     }
+
+    /** Решение ИИ может быть частью основания или покупки. Проверяем повтор до уведомления и замены задания. */
+    internal fun assignAutomatedProduction(name: String, beforeAssignment: () -> Unit = {}) {
+        val owner = cityInfo.civInfo
+        val game = owner.gameInfo
+        game.simulationTrace?.recordProduction(
+            game.turns, owner.civName, cityInfo.location.x, cityInfo.location.y,
+            cityInfo.turnAcquired, currentConstructionFromQueue, name
+        )
+        beforeAssignment()
+        currentConstructionFromQueue = name
+    }
 }
