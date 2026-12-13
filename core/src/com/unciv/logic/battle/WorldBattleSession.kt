@@ -47,7 +47,7 @@ class WorldBattleSession private constructor(
         ).run()
     }
 
-    /** Победителя определяют оставшиеся войска. Экран не назначает сторону по данным события. */
+    /** Снимает потери до восстановления и публикует их только при первом завершении боя. */
     fun finish(termination: BattleTermination): Boolean {
         check(started) { "Battle has not started" }
         val result = manager.getBattleResult()
@@ -57,7 +57,10 @@ class WorldBattleSession private constructor(
             else -> require(manager.isBattleOn())
         }
         val winner = result?.winningArmy?.let { it === manager.getAttackerArmy() }
-        return lifecycle.finish(termination, winner)
+        val publish = battleTrace?.invoke(termination, winner)
+        if (!lifecycle.finish(termination, winner)) return false
+        publish?.invoke()
+        return true
     }
 
     /** Исполняет бой без экрана и завершает его по той же причине, которую сообщает симулятор. */
@@ -93,9 +96,44 @@ class WorldBattleSession private constructor(
         }
     }
 
-    /** Выход из незавершённого боя сохраняет потери и расход атаки без победы и передачи города. */
+    /** Прерывание сохраняет потери и расход атаки без назначения победителя. */
     fun interrupt(): Boolean {
         check(started && manager.isBattleOn())
-        return lifecycle.interrupt()
+        val publish = battleTrace?.invoke(null, null)
+        if (!lifecycle.interrupt()) return false
+        publish?.invoke()
+        return true
     }
+
+    /** Снимок исходных сторон нужен только во время записи или проверки симуляции. */
+    private val battleTrace = attacker.unit.civInfo.gameInfo.simulationTrace?.let { trace ->
+        val game = attacker.unit.civInfo.gameInfo
+        val attackerName = attacker.unit.civInfo.civName
+        val defenderName = when (defender) {
+            is CityCombatant -> defender.city.garrisonInfo.ownerOrNull?.civName
+            else -> defender.getCivInfo().civName
+        }
+        val initialAttackers = strength(manager.getAttackerArmy())
+        val initialDefenders = strength(manager.getDefenderArmy())
+        val capture: (BattleTermination?, Boolean?) -> (() -> Unit) = { termination, winner ->
+            val event = com.unciv.pure.application.scenario.SimulationBattle(
+                game.turns,
+                game.worldCommandHistory.size.toLong(),
+                seed,
+                attackerName,
+                defenderName,
+                target.x,
+                target.y,
+                termination,
+                winner,
+                (initialAttackers - strength(manager.getAttackerArmy())).coerceAtLeast(0L),
+                (initialDefenders - strength(manager.getDefenderArmy())).coerceAtLeast(0L)
+            )
+            val publish: () -> Unit = { trace.recordBattle(event) }
+            publish
+        }
+        capture
+    }
+    private fun strength(army: com.unciv.pure.domain.army.IArmy): Long =
+            army.getAllTroops().sumOf { (it?.currentAmount ?: 0).coerceAtLeast(0).toLong() }
 }

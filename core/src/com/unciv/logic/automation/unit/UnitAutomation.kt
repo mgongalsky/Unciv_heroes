@@ -73,7 +73,7 @@ object UnitAutomation {
         val reachableTilesThisTurn =
                 unit.movement.getDistanceToTiles().keys.filter { isGoodTileForFogBusting(unit, it) }
         if (reachableTilesThisTurn.any()) {
-            unit.movement.headTowards(reachableTilesThisTurn.random()) // Just pick one
+            unit.movement.headTowards(reachableTilesThisTurn.random(unit.civInfo.gameInfo.decisionRandom)) // Just pick one
             return true
         }
 
@@ -106,8 +106,8 @@ object UnitAutomation {
                 .filter { it.value.totalDistance == unit.currentMovement
                         && unit.getDamageFromTerrain(it.key) <= 0 // Don't end turn on damaging terrain for no good reason
                         && (!stayInTerritory || it.key.getOwner() == unit.civInfo) }
-        if (reachableTilesMaxWalkingDistance.any()) unit.movement.moveToChosenTile(reachableTilesMaxWalkingDistance.toList().random().first)
-        else if (reachableTiles.any()) unit.movement.moveToChosenTile(reachableTiles.keys.random())
+        if (reachableTilesMaxWalkingDistance.any()) unit.movement.moveToChosenTile(reachableTilesMaxWalkingDistance.toList().random(unit.civInfo.gameInfo.decisionRandom).first)
+        else if (reachableTiles.any()) unit.movement.moveToChosenTile(reachableTiles.keys.random(unit.civInfo.gameInfo.decisionRandom))
     }
 
     internal fun tryUpgradeUnit(unit: MapUnit): Boolean {
@@ -136,7 +136,7 @@ object UnitAutomation {
         if (unit.promotions.canBePromoted()) {
             val availablePromotions = unit.promotions.getAvailablePromotions()
             if (availablePromotions.any()) unit.promotions.addPromotion(
-                availablePromotions.toList().random().name
+                availablePromotions.toList().random(unit.civInfo.gameInfo.decisionRandom).name
             )
         }
         if (unit.isCivilian()) {

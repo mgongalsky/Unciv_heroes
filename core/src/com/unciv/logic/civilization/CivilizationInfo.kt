@@ -672,7 +672,8 @@ open class CivilizationInfo : IsPartOfGameInfoSerialization, Json.Serializable {
         if (!otherCiv.isSpectator())
             otherCiv.popupAlerts.add(PopupAlert(AlertType.FirstContact, civName))
 
-        if (isCurrentPlayer())
+        // Автоматические ходы не изменяют прогресс обучения пользователя.
+        if (!gameInfo.simulateUntilWin && isPlayerCivilization() && isCurrentPlayer())
             UncivGame.Current.settings.addCompletedTutorialTask("Meet another civilization")
 
         if (!(isCityState() && otherCiv.isMajorCiv())) return
@@ -684,18 +685,20 @@ open class CivilizationInfo : IsPartOfGameInfoSerialization, Json.Serializable {
         val faithAmount = Stats(faith = 4f)
         // Later, religious city-states will also gift gold, making this the better implementation
         // For now, it might be overkill though.
-        var meetString = "[${civName}] has given us [${giftAmount}] as a token of goodwill for meeting us"
+        var meetString =
+                "[${civName}] has given us [${giftAmount}] as a token of goodwill for meeting us"
         val religionMeetString = "[${civName}] has also given us [${faithAmount}]"
         if (diplomacy.filter { it.value.otherCiv().isMajorCiv() }.size == 1) {
             giftAmount.timesInPlace(2f)
-            meetString = "[${civName}] has given us [${giftAmount}] as we are the first major civ to meet them"
+            meetString =
+                    "[${civName}] has given us [${giftAmount}] as we are the first major civ to meet them"
         }
         if (cityStateLocation != null)
             otherCiv.addNotification(meetString, cityStateLocation, NotificationIcon.Gold)
         else
             otherCiv.addNotification(meetString, NotificationIcon.Gold)
 
-        if (otherCiv.isCityState() && otherCiv.canGiveStat(Stat.Faith)){
+        if (otherCiv.isCityState() && otherCiv.canGiveStat(Stat.Faith)) {
             otherCiv.addNotification(religionMeetString, NotificationIcon.Faith)
 
             for ((key, value) in faithAmount)
@@ -1084,7 +1087,7 @@ open class CivilizationInfo : IsPartOfGameInfoSerialization, Json.Serializable {
             if (flag == CivFlags.CityStateGreatPersonGift.name) {
                 val cityStateAllies: List<CivilizationInfo> =
                     getKnownCivs().filter { it.isCityState() && it.getAllyCiv() == civName }
-                val givingCityState = cityStateAllies.filter { it.cities.isNotEmpty() }.randomOrNull()
+                val givingCityState = cityStateAllies.filter { it.cities.isNotEmpty() }.randomOrNull(gameInfo.decisionRandom)
 
                 if (cityStateAllies.isNotEmpty()) flagsCountdown[flag] = flagsCountdown[flag]!! - 1
 
@@ -1184,7 +1187,7 @@ open class CivilizationInfo : IsPartOfGameInfoSerialization, Json.Serializable {
             return
         }
 
-        val random = Random()
+        val random = gameInfo.decisionRandom
         val rebelCount = 1 + random.nextInt(100 + 20 * (cities.size - 1)) / 100
         val spawnCity = cities.maxByOrNull { random.nextInt(it.population.population + 10) } ?: return
         val spawnTile = spawnCity.getTiles().maxByOrNull { rateTileForRevoltSpawn(it) } ?: return
@@ -1226,7 +1229,7 @@ open class CivilizationInfo : IsPartOfGameInfoSerialization, Json.Serializable {
     }
 
     private fun getTurnsBeforeRevolt() =
-        ((4 + Random().nextInt(3)) * max(gameInfo.speed.modifier, 1f)).toInt()
+        ((4 + gameInfo.decisionRandom.nextInt(3)) * max(gameInfo.speed.modifier, 1f)).toInt()
 
     /** Modify gold by a given amount making sure it does neither overflow nor underflow.
      * @param delta the amount to add (can be negative)
@@ -1312,7 +1315,7 @@ open class CivilizationInfo : IsPartOfGameInfoSerialization, Json.Serializable {
         if (cities.isEmpty()) return null
         if (!gameInfo.ruleSet.units.containsKey(unitName)) return null
 
-        val cityToAddTo = city ?: cities.random()
+        val cityToAddTo = city ?: cities.random(gameInfo.decisionRandom)
         val unit = getEquivalentUnit(unitName)
         val placedUnit = placeUnitNearTile(cityToAddTo.location, unit.name)
         // silently bail if no tile to place the unit is found
@@ -1412,7 +1415,7 @@ open class CivilizationInfo : IsPartOfGameInfoSerialization, Json.Serializable {
 
     fun receiveGoldGift(donorCiv: CivilizationInfo, giftAmount: Int) =
         cityStateFunctions.receiveGoldGift(donorCiv, giftAmount)
-    fun turnsForGreatPersonFromCityState(): Int = ((37 + Random().nextInt(7)) * gameInfo.speed.modifier).toInt()
+    fun turnsForGreatPersonFromCityState(): Int = ((37 + gameInfo.decisionRandom.nextInt(7)) * gameInfo.speed.modifier).toInt()
 
     fun getProtectorCivs() = cityStateFunctions.getProtectorCivs()
     fun addProtectorCiv(otherCiv: CivilizationInfo) = cityStateFunctions.addProtectorCiv(otherCiv)

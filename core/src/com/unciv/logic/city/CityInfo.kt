@@ -752,7 +752,7 @@ open class CityInfo : IsPartOfGameInfoSerialization, Json.Serializable {
         // Seed resource demand countdown
         if(demandedResource == "" && !hasFlag(CityFlags.ResourceDemand)) {
             setFlag(CityFlags.ResourceDemand,
-                    (if (isCapital()) 25 else 15) + Random().nextInt(10))
+                    (if (isCapital()) 25 else 15) + civInfo.gameInfo.decisionRandom.nextInt(10))
         }
 
         // Auto-supply visiting hero if enabled
@@ -943,14 +943,14 @@ open class CityInfo : IsPartOfGameInfoSerialization, Json.Serializable {
             getCenterTile().getTilesInDistance(3).none { nearTile -> nearTile.resource == it.name } // Not in this city's radius
         }
 
-        val chosenResource = candidates.randomOrNull()
+        val chosenResource = candidates.randomOrNull(civInfo.gameInfo.decisionRandom)
         /* What if we had a WLTKD before but now the player has every resource in the game? We can't
            pick a new resource, so the resource will stay stay the same and the city will demand it
            again even if the player still has it. But we shouldn't punish success. */
         if (chosenResource != null)
             demandedResource = chosenResource.name
         if (demandedResource == "") // Failed to get a valid resource, try again some time later
-            setFlag(CityFlags.ResourceDemand, 15 + Random().nextInt(10))
+            setFlag(CityFlags.ResourceDemand, 15 + civInfo.gameInfo.decisionRandom.nextInt(10))
         else
             civInfo.addNotification("[$name] demands [$demandedResource]!", location, NotificationIcon.City, "ResourceIcons/$demandedResource")
     }
