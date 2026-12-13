@@ -400,12 +400,12 @@ class GameInfo : IsPartOfGameInfoSerialization, HasGameInfoSerializationVersion,
         }
     }
 
-    /** Эффекты передачи управления человеку выполняются только после начала его хода. */
-    internal fun onTurnHandOver() {
+    /** Сервер выполняет игровые эффекты передачи хода без обращения к музыкальному контроллеру клиента. */
+    internal fun onTurnHandOver(playMusic: Boolean = true) {
         currentTurnStartTime = System.currentTimeMillis()
         com.unciv.logic.story.StoryRuntime.startParticipant(this, currentPlayer)
         if (currentPlayerCiv.isSpectator()) currentPlayerCiv.popupAlerts.clear()
-        if (turns % 10 == 0) UncivGame.Current.musicController.chooseTrack(
+        if (playMusic && turns % 10 == 0) UncivGame.Current.musicController.chooseTrack(
             currentPlayerCiv.civName,
             MusicMood.peaceOrWar(currentPlayerCiv.isAtWar()),
             MusicTrackChooserFlags.setNextTurn
