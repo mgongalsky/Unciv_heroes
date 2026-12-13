@@ -227,6 +227,19 @@
 - `docs/refactor/ScenarioEngine/Research/RESEARCH.md` — исследование и выводы.
 - `docs/refactor/ScenarioEngine/CODE_GUIDE.md` — исполнитель и запуск проверок.
 
+## M5-A. Характеристизация столкновений
+
+Фактические пути относительно корня проекта.
+
+- `tests/src/com/unciv/testing/characterization/scenario/WorldBattleTest.kt` — проверка границы мировой карты и тактического боя.
+- `docs/refactor/ScenarioEngine/Plan/PLAN.md` — общий порядок приёмки и прогон двух ИИ.
+- `docs/refactor/ScenarioEngine/Plan/STEPS.md` — приёмка M4-B и статусы M5.
+- `docs/refactor/ScenarioEngine/Plan/STEP_04_WorldCommands.md` — подтверждение M4-B.
+- `docs/refactor/ScenarioEngine/Plan/STEP_05_Battles.md` — наблюдаемое поведение и критерии переноса.
+- `docs/refactor/ScenarioEngine/Plan/files.md` — перечень изменений.
+- `docs/refactor/ScenarioEngine/Research/RESEARCH.md` — точки входа, расчёт исхода и совместимость.
+- `docs/refactor/ScenarioEngine/CODE_GUIDE.md` — путь запуска проверок.
+
 ## Предварительные области следующих фаз
 
 - M3–M4. В `core/src/com/unciv/` проверить `logic/GameStarter.kt`, `logic/GameInfo.kt`, `logic/civilization/CivilizationInfo.kt`, `di/GameModule.kt` и `logic/story/StoryRuntime.kt`. Подготовить компоненты сценария и их тесты после исследования каждого контракта.

@@ -92,3 +92,7 @@
 Размер `GameInfo.worldCommandHistory` задаёт ревизию. Номер следующей команды равен ревизии плюс один. Сохранённый запрос с тем же номером и содержимым возвращает `APPLIED` без повторного эффекта. `STALE` означает несовпадение состояния или повтор номера с другими данными, `FORBIDDEN` — отсутствие прав, `BLOCKED` — временную блокировку, `INVALID` — недопустимое действие. Список копируется вместе с миром и растёт на протяжении партии.
 
 В MaxVibes запустить TESTS для `com.unciv.testing.pure.application.scenario.WorldCommandsTest`, `com.unciv.testing.characterization.scenario.WorldMovementTest`, `com.unciv.testing.worldscreen.MovementRequestsTest`, `com.unciv.testing.story.StoryMovementTest` и `com.unciv.testing.story.StoryBattleEventsTest`. [Регрессия и ручная приёмка](Plan/STEP_04_WorldCommands.md) · [Исследование](Research/RESEARCH.md).
+
+### M5-A. Исходные проверки столкновений
+
+В MaxVibes запустить TESTS для `com.unciv.testing.characterization.scenario.WorldBattleTest`. Проверки дуэли ИИ, взаимного уничтожения и лимита выполняются без графики. `com.unciv.testing.WorldBattleScreenTest` открывает настоящий экран Desktop. `com.unciv.testing.ArenaRealBattleTest` сравнивает самостоятельный бой и игровой адаптер. [Результаты и известные сбои](Plan/STEP_05_Battles.md) · [Границы исполнения](Research/RESEARCH.md).
