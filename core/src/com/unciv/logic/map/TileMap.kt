@@ -808,14 +808,11 @@ class TileMap : IsPartOfGameInfoSerialization, IBattleField {
     /** Behaviour of [assignContinents] */
     enum class AssignContinentsMode { Assign, Reassign, Ensure, Clear }
 
-    /** Set a continent id for each tile, so we can quickly see which tiles are connected.
-     *  Can also be called on saved maps.
-     *  @param mode As follows:
-     *  [Assign][AssignContinentsMode.Assign] = initial assign, throw if tiles have continents.
-     *  [Reassign][AssignContinentsMode.Reassign] = clear continent data and redo for map editor.
-     *  [Ensure][AssignContinentsMode.Ensure] = regenerate continent sizes from tile data, and if that is empty, Assign.
-     *  @throws Exception when `mode==Assign` and any land tile already has a continent ID
-     *  @return A map of continent sizes (continent ID to tile count)
+    /** Нумерует связные участки проходимой суши в порядке клеток карты.
+     * [AssignContinentsMode.Ensure] восстанавливает размеры по сохранённым номерам, если они есть.
+     * [AssignContinentsMode.Reassign] пересчитывает номера после редактирования карты.
+     * [AssignContinentsMode.Clear] удаляет номера и размеры.
+     * [AssignContinentsMode.Assign] требует, чтобы проходимая суша ещё не имела номеров.
      */
     fun assignContinents(mode: AssignContinentsMode) {
         if (mode == AssignContinentsMode.Clear) {
@@ -841,15 +838,12 @@ class TileMap : IsPartOfGameInfoSerialization, IBattleField {
         if (mode == AssignContinentsMode.Reassign)
             values.forEach { it.clearContinent() }
 
-        while (landTiles.any()) {
-            val bfs = BFS(landTiles.random()) { it.isLand && !it.isImpassible() }
+        while (landTiles.isNotEmpty()) {
+            val bfs = BFS(landTiles.first()) { it.isLand && !it.isImpassible() }
             bfs.stepToEnd()
-            bfs.getReachedTiles().forEach {
-                it.setContinent(currentContinent)
-            }
             val continent = bfs.getReachedTiles()
+            continent.forEach { it.setContinent(currentContinent) }
             continentSizes[currentContinent] = continent.size
-
             currentContinent++
             landTiles = landTiles.filter { it !in continent }
         }

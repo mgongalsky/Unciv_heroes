@@ -319,4 +319,26 @@ Rectangular|42|Vegetation|31801d3461628ef0e936f3f6773fa26ebe1faba174f9d888073e83
             }
         }
     }
+
+    /** Новые экземпляры правил сохраняют выбор между двумя видами растительности на каждой клетке. */
+    @Test
+    fun vegetationRepeatsAcrossFreshRulesets() {
+        fun generate(): List<List<String>> {
+            val rules = rules()
+            rules.terrains["Jungle"] = Terrain().apply {
+                name = "Jungle"
+                type = TerrainType.TerrainFeature
+                uniques.add("Vegetation")
+                occursOn.add(Constants.grassland)
+            }
+            val map = map(rules, 42L)
+            map.mapParameters.vegetationRichness = 1f
+            MapGenerator(rules).generateSingleStep(map, MapGeneratorSteps.Vegetation)
+            return map.values.map { it.terrainFeatures.toList() }.toList()
+        }
+
+        val expected = generate()
+        assertEquals(setOf(Constants.forest, "Jungle"), expected.flatten().toSet())
+        repeat(5) { assertEquals(expected, generate()) }
+    }
 }

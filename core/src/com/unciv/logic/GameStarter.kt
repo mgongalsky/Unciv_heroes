@@ -43,6 +43,13 @@ private const val consoleTimings = false
 private class GameSessionFactory(request: GameSetupInfo) {
     // Ссылка на файл нужна при запуске карты, но не входит в сериализованные настройки.
     private val gameSetupInfo = GameSetupInfo(request).also { it.mapFile = request.mapFile }
+    // Выбор наций и стартовых мест не расходует поток решений участников.
+    private val setupRandom = com.unciv.pure.domain.scenario.ScenarioRandom(
+        gameSetupInfo.mapParameters.run {
+            if (name.isEmpty() && seed == 0L) reseed()
+            seed xor 0x5354415254L
+        }
+    )
 
     /** Публикует настройки только после создания участников, стартовых армий и вступлений. */
     fun create(saveSetup: (GameSetupInfo) -> Unit): GameInfo {
@@ -198,7 +205,7 @@ private class GameSessionFactory(request: GameSetupInfo) {
     ) {
         val participants = mutableListOf<SessionParticipant>()
         val availableCivNames = Stack<String>()
-        availableCivNames.addAll(ruleset.nations.filter { it.value.isMajorCiv() }.keys.shuffled())
+        availableCivNames.addAll(ruleset.nations.filter { it.value.isMajorCiv() }.keys.shuffled(setupRandom))
         availableCivNames.removeAll(newGameParameters.players.map { it.chosenCiv }.toSet())
         val startingTechs = ruleset.technologies.values.filter { it.hasUnique(UniqueType.StartingTech) }
         if (!newGameParameters.noBarbarians && ruleset.nations.containsKey(Constants.barbarians))
@@ -236,7 +243,7 @@ private class GameSessionFactory(request: GameSetupInfo) {
         val availableCityStatesNames = Stack<String>()
         availableCityStatesNames.addAll(ruleset.nations.filter {
             it.value.isCityState() && !it.value.hasUnique(UniqueType.CityStateDeprecated)
-        }.keys.shuffled().sortedBy { it in civNamesWithStartingLocations })
+        }.keys.shuffled(setupRandom).sortedBy { it in civNamesWithStartingLocations })
         var addedCityStates = 0
         while (addedCityStates < newGameParameters.numberOfCityStates) {
             if (availableCityStatesNames.isEmpty()) break
@@ -310,26 +317,26 @@ private class GameSessionFactory(request: GameSetupInfo) {
                         it.value.isBuildable(civ) && it.value.isCivilian()
                     }
                     if (buildableSettlerLikeUnits.isEmpty()) return null
-                    return civ.getEquivalentUnit(buildableSettlerLikeUnits.keys.random()).name
+                    return civ.getEquivalentUnit(buildableSettlerLikeUnits.keys.random(setupRandom)).name
                 }
                 if (unit == "Worker" && "Worker" !in ruleSet.units) {
                     val buildableWorkerLikeUnits = ruleSet.units.filter {
                         it.value.hasUnique(UniqueType.BuildImprovements) && it.value.isBuildable(civ) && it.value.isCivilian()
                     }
                     if (buildableWorkerLikeUnits.isEmpty()) return null
-                    return civ.getEquivalentUnit(buildableWorkerLikeUnits.keys.random()).name
+                    return civ.getEquivalentUnit(buildableWorkerLikeUnits.keys.random(setupRandom)).name
                 }
                 return civ.getEquivalentUnit(unit).name
             }
             if (civ.isCityState() && !ruleSet.modOptions.uniques.contains(ModOptionsConstants.allowCityStatesSpawnUnits)) {
                 val startingSettlers = startingUnits.filter { settlerLikeUnits.contains(it) }
                 startingUnits.clear()
-                startingUnits.add(startingSettlers.random())
+                startingUnits.add(startingSettlers.random(setupRandom))
             }
             if (civ.playerType == PlayerType.Human && gameInfo.gameParameters.oneCityChallenge) {
                 val startingSettlers = startingUnits.filter { settlerLikeUnits.contains(it) }
                 startingUnits.removeAll(startingSettlers)
-                startingUnits.add(startingSettlers.random())
+                startingUnits.add(startingSettlers.random(setupRandom))
             }
             for (unit in startingUnits) {
                 val unitToAdd = getEquivalentUnit(civ, unit) ?: continue
@@ -362,7 +369,7 @@ private class GameSessionFactory(request: GameSetupInfo) {
         civs: List<CivilizationInfo>, tileMap: TileMap,
         landTilesInBigEnoughGroup: Map<TileInfo, Float>, startScores: HashMap<TileInfo, Float>
     ): HashMap<CivilizationInfo, TileInfo> {
-        val civsOrderedByAvailableLocations = civs.shuffled().sortedBy { civ ->
+        val civsOrderedByAvailableLocations = civs.shuffled(setupRandom).sortedBy { civ ->
             when {
                 civ.civName in tileMap.startingLocationsByNation -> 1
                 civ.nation.startBias.any { it in tileMap.naturalWonders } && !gameSetupInfo.gameParameters.noStartBias -> 2
@@ -374,11 +381,11 @@ private class GameSessionFactory(request: GameSetupInfo) {
         for (minimumDistanceBetweenStartingLocations in tileMap.tileMatrix.size / 6 downTo 0) {
             val freeTiles = landTilesInBigEnoughGroup.asSequence().filter {
                 HexMath.getDistanceFromEdge(it.key.position, tileMap.mapParameters) >= (minimumDistanceBetweenStartingLocations * 2) / 3
-            }.sortedBy { it.value }.map { it.key }.toMutableList()
+            }.sortedWith(compareBy({ it.value }, { it.key.position.x }, { it.key.position.y })).map { it.key }.toMutableList()
             val startingLocations = HashMap<CivilizationInfo, TileInfo>()
             for (civ in civsOrderedByAvailableLocations) {
                 val distanceToNext = minimumDistanceBetweenStartingLocations / (if (civ.isCityState()) 2 else 1)
-                val presetStartingLocation = tileMap.startingLocationsByNation[civ.civName]?.randomOrNull()
+                val presetStartingLocation = tileMap.startingLocationsByNation[civ.civName]?.randomOrNull(setupRandom)
                 val startingLocation = if (presetStartingLocation != null) presetStartingLocation else {
                     if (freeTiles.isEmpty()) break
                     getOneStartingLocation(civ, tileMap, freeTiles, startScores)
@@ -395,7 +402,7 @@ private class GameSessionFactory(request: GameSetupInfo) {
     private fun getOneStartingLocation(
         civ: CivilizationInfo, tileMap: TileMap, freeTiles: MutableList<TileInfo>, startScores: HashMap<TileInfo, Float>
     ): TileInfo {
-        if (gameSetupInfo.gameParameters.noStartBias) return freeTiles.random()
+        if (gameSetupInfo.gameParameters.noStartBias) return freeTiles.random(setupRandom)
         if (civ.nation.startBias.any { it in tileMap.naturalWonders }) {
             val wonderNeighbor = tileMap.values.asSequence().filter { it.isNaturalWonder() && it.naturalWonder!! in civ.nation.startBias }
                 .sortedByDescending { startScores[it] }.firstOrNull()
@@ -412,6 +419,6 @@ private class GameSessionFactory(request: GameSetupInfo) {
                 else -> preferredTiles.filter { tile -> tile.getTilesInDistance(1).any { it.matchesTerrainFilter(startBias) } }
             }
         }
-        return preferredTiles.randomOrNull() ?: freeTiles.random()
+        return preferredTiles.randomOrNull(setupRandom) ?: freeTiles.random(setupRandom)
     }
 }

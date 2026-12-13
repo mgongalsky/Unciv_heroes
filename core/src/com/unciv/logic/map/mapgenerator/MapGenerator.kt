@@ -125,7 +125,7 @@ class MapGenerator(val ruleset: Ruleset) {
         runAndMeasure("RiverGenerator") { RiverGenerator(map, randomness, ruleset).spawnRivers() }
         convertTerrains(map, ruleset)
         if (civilizations.isNotEmpty()) {
-            val regions = MapRegions(ruleset)
+            val regions = MapRegions(ruleset, com.unciv.pure.domain.scenario.ScenarioRandom(mapParameters.seed xor 0x524547494F4EL))
             runAndMeasure("generateRegions") {
                 regions.generateRegions(
                     map,

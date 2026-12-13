@@ -79,17 +79,13 @@ internal object TerrainGenerationAdapter {
         }
     }
 
-    /** Сохраняет исторический порядок HashSet кандидатов; чистое ядро не сортирует и не пересоздаёт его. */
+    /** Порядок кандидатов задают правила карты, поэтому он сохраняется при повторной загрузке. */
     fun applyVegetation(map: TileMap, ruleset: Ruleset, random: Random) {
         val parameters = map.mapParameters
         require(parameters.vegetationScale.isFinite() && parameters.vegetationScale > 0.0) {
             "Vegetation scale must be positive and finite"
         }
-        val terrains = (Constants.vegetation.mapNotNull { ruleset.terrains[it] }
-                + ruleset.terrains.values.filter { it.hasUnique(UniqueType.Vegetation) }).toHashSet()
-        val rules = terrains.map {
-            com.unciv.pure.domain.mapgeneration.VegetationRule(it.name, it.occursOn.toList())
-        }
+        val rules = TerrainRuleSnapshotAdapter.vegetationRules(ruleset)
         val tiles = map.values.toList()
         val cells = tiles.map { tile ->
             val world = HexMath.hex2WorldCoords(tile.position)
