@@ -404,4 +404,82 @@ class WorldBattleTest {
         assertEquals(after, room.read(active))
         assertEquals(attacks + 1, attacker.attacksThisTurn)
     }
+
+    /** Защитник ИИ отвечает сам. Повтор последнего запроса после победы не меняет карту и потери. */
+    @Test(timeout = 60000)
+    fun networkDuelAgainstAiAppliesFinalResultOnce() = withHeroes { attacker, defender ->
+        attacker.civInfo.playerType = PlayerType.Human
+        val game = attacker.civInfo.gameInfo
+        val room = com.unciv.logic.multiplayer.ScenarioGameSession(game)
+        val player = attacker.owner
+        val target = defender.currentTile
+        val attacks = attacker.attacksThisTurn
+        val memories = attacker.attacksSinceTurnStart.size
+        val start = com.unciv.scenario.protocol.ScenarioRequest(
+            com.unciv.scenario.protocol.ScenarioProtocol.VERSION, 1, 0,
+            com.unciv.scenario.protocol.ScenarioAction.Attack(
+                attacker.id,
+                com.unciv.scenario.protocol.ScenarioPoint(
+                    target.position.x.toInt(),
+                    target.position.y.toInt()
+                )
+            )
+        )
+        assertNull(room.submit(player, start).rejection)
+        val initial = room.read(player)
+        assertNotNull(initial.battle)
+        val endTurn = start.copy(
+            sequence = 2, expectedRevision = initial.cursor.revision,
+            action = com.unciv.scenario.protocol.ScenarioAction.EndTurn
+        )
+        assertEquals(
+            com.unciv.scenario.protocol.ScenarioRejection.INVALID_ACTION,
+            room.submit(player, endTurn).rejection
+        )
+        assertEquals(initial.battle, room.read(player).battle)
+        assertEquals(initial.cursor.revision, room.read(player).cursor.revision)
+        var steps = 0
+        while (true) {
+            val view = room.read(player)
+            val battle = view.battle ?: break
+            assertTrue("Дуэль не завершилась за 40 решений человека", ++steps <= 40)
+            assertEquals(player, view.activePlayer)
+            val enemy =
+                    requireNotNull(battle.troops.first { !it.attacker && it.amount > 0 }.position)
+            val attack = battle.options.indexOfFirst { it.kind == "ATTACK" || it.kind == "SHOOT" }
+            val option = if (attack >= 0) attack else battle.options.indices
+                .filter { battle.options[it].kind == "MOVE" }
+                .minByOrNull { index ->
+                    val point = requireNotNull(battle.options[index].target)
+                    com.unciv.logic.HexMath.getDistance(
+                        Vector2(point.x.toFloat(), point.y.toFloat()),
+                        Vector2(enemy.x.toFloat(), enemy.y.toFloat())
+                    )
+                } ?: battle.options.indexOfFirst { it.kind == "SKIP" }
+            assertTrue(option >= 0)
+            val request = start.copy(
+                sequence = requireNotNull(view.cursor.lastReply).sequence + 1,
+                expectedRevision = view.cursor.revision,
+                action = com.unciv.scenario.protocol.ScenarioAction.Tactic(
+                    battle.currentTroop,
+                    option
+                )
+            )
+            val reply = room.submit(player, request)
+            assertNull(reply.rejection)
+            val after = room.read(player)
+            val survivors = attacker.army.getTroopAt(0)?.currentAmount
+            assertEquals(reply, room.submit(player, request))
+            assertEquals(after, room.read(player))
+            assertEquals(survivors, attacker.army.getTroopAt(0)?.currentAmount)
+        }
+        assertTrue(steps > 0)
+        assertTrue(defender.isDestroyed)
+        assertNull(target.militaryUnit)
+        assertFalse(attacker.isDestroyed)
+        assertTrue(requireNotNull(attacker.army.getTroopAt(0)).currentAmount in 1..50)
+        assertEquals(attacks + 1, attacker.attacksThisTurn)
+        assertEquals(memories + 1, attacker.attacksSinceTurnStart.size)
+        assertEquals(0f, attacker.currentMovement, 0f)
+    }
 }
