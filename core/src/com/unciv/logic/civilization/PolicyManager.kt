@@ -62,16 +62,11 @@ class PolicyManager : IsPartOfGameInfoSerialization {
             }
             return value
         }
-    /** A [Map] pairing each [PolicyBranch] to how many of its child branches are adopted ([Int]). */
+
+    /** ИИ выбирает среди равных ветвей по индексу, поэтому порядок должен переживать перезагрузку правил. */
     val branchCompletionMap: Map<PolicyBranch, Int>
-        get() {
-            val value = HashMap<PolicyBranch, Int>()
-            for (branch in branches) {
-                value[branch] = adoptedPolicies.count {
-                    branch.policies.contains(getPolicyByName(it))
-                }
-            }
-            return value
+        get() = branches.sortedBy { it.name }.associateWith { branch ->
+            adoptedPolicies.count { branch.policies.contains(getPolicyByName(it)) }
         }
 
     /** A [Set] of all [PolicyBranch]es. */

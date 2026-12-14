@@ -20,6 +20,15 @@ object StoryWorldEffects {
         fun recipient() = requireNotNull(game.civilizations.firstOrNull { it.civName == ownerName }) {
             "Story recipient no longer exists: $ownerName"
         }
+        // Два эффекта могут быть подготовлены одновременно. Номер выдаём только при применении.
+        fun prepareStack(army: ArmyInfo): () -> Unit {
+            require(army.maxSlots > 0) { "Story army has no slots" }
+            val source = RulesetTroopDefinitionSource(game.ruleSet)
+            return {
+                val troop = TroopFactory.create(effect.unitName, effect.amount, source, game.sessionIds)
+                army.setTroopAt(0, troop)
+            }
+        }
         return when (effect.kind) {
             StoryEffectKind.GrantGold -> {
                 require(effect.amount > 0) { "Story reward must be positive" }
@@ -42,9 +51,11 @@ object StoryWorldEffects {
                 val city = requireNotNull(game.cityRegistry.byId(CityId(effect.reference))) { "Story garrison city no longer exists" }
                 require(effect.amount > 0 && effect.unitName in game.ruleSet.units) { "Invalid story garrison troops" }
                 val army = ArmyInfo(city.ownerOrNull)
-                require(army.maxSlots > 0) { "Garrison has no slots" }
-                army.setTroopAt(0, TroopFactory.create(effect.unitName, effect.amount, RulesetTroopDefinitionSource(game.ruleSet)))
-                val apply: () -> Unit = { city.garrisonInfo = army }
+                val fill = prepareStack(army)
+                val apply: () -> Unit = {
+                    fill()
+                    city.garrisonInfo = army
+                }
                 apply
             }
             StoryEffectKind.SpawnArmy -> {
@@ -62,17 +73,17 @@ object StoryWorldEffects {
                 val unit = definition.getMapUnit(owner)
                 unit.currentTile = tile
                 require(unit.movement.canMoveTo(tile)) { "Story army cannot enter position" }
-                val army = ArmyInfo(owner)
-                require(army.maxSlots > 0) { "Story army has no slots" }
-                army.setTroopAt(0, TroopFactory.create(effect.unitName, effect.amount, RulesetTroopDefinitionSource(game.ruleSet)))
-                army.setTransients(owner, unit)
-                unit.army = army
+                val fill = prepareStack(unit.army)
                 unit.originalOwner = owner.civName
                 unit.currentMovement = 0f
                 // Прямое размещение не является движением и не запускает новое посещение или захват.
                 val apply: () -> Unit = {
-                    tile.militaryUnit = unit
+                    check(tile.getUnits().none()) { "Story army position is unavailable" }
+                    // Проверяем доступность номера героя до выдачи номера отряда.
+                    game.sessionIds.copy().nextUnit()
+                    fill()
                     unit.assignOwner(owner, false)
+                    tile.militaryUnit = unit
                     unit.addMovementMemory()
                     unit.refreshProtectedTiles()
                     unit.updateVisibleTiles()

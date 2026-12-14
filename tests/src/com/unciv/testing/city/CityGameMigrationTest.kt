@@ -101,4 +101,31 @@ class CityGameMigrationTest {
             assertTrue("Expected $diagnostic, got $messages", messages.contains(diagnostic))
         }
     }
+
+    /** Отряд без номера получает ID после всех записанных, а потери соседнего отряда сохраняются. */
+    @Test
+    fun legacyGarrisonUsesWorldRulesAndReservesLaterSlot() = withSave { _, tree ->
+        tree.remove("sessionIds")
+        val slots = tree.get("cities").get(0).get("city").get("garrisonInfo").get("slots")
+        val first = slots.get(0)
+        for (key in first.map { it.name }) if (key != "amount" && key != "unitName") first.remove(
+            key
+        )
+        val second = slots.get(1)
+        second.remove("id")
+        second.addChild("id", JsonValue(900L))
+        second.remove("currentAmount")
+        second.addChild("currentAmount", JsonValue(3L))
+        val loaded = UncivFiles.gameInfoFromString(text(tree))
+        val army = loaded.getCities().single().garrisonInfo
+        val archer = requireNotNull(army.getTroopAt(0))
+        assertEquals(901, archer.id)
+        assertEquals("Archer", archer.unitName)
+        assertEquals(35, archer.currentAmount)
+        assertEquals(loaded.ruleSet.units.getValue("Archer").damage, archer.damage)
+        assertEquals(900, requireNotNull(army.getTroopAt(1)).id)
+        assertEquals(3, requireNotNull(army.getTroopAt(1)).currentAmount)
+        assertTrue(army.addUnits("Spearman", 2))
+        assertEquals(902, requireNotNull(army.getTroopAt(2)).id)
+    }
 }

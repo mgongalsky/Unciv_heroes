@@ -22,8 +22,6 @@ class ScenarioVictoryStartupTest {
     private fun withScenario(check: (File, CityTestFixture) -> Unit) {
         val previousInput = Gdx.input
         val previousMonsterGame = CivilizationInfo.monsterGameInfo
-        val setupField = GameStarter::class.java.getDeclaredField("gameSetupInfo").apply { isAccessible = true }
-        val previousSetup = setupField.get(GameStarter)
         val previousZip = MapSaver.saveZipped
         val file = File.createTempFile("unciv-victory-start-", ".json")
         Gdx.input = MockInput()
@@ -49,7 +47,6 @@ class ScenarioVictoryStartupTest {
             }
         } finally {
             file.delete()
-            setupField.set(GameStarter, previousSetup)
             MapSaver.saveZipped = previousZip
             CivilizationInfo.monsterGameInfo = previousMonsterGame
             Gdx.input = previousInput

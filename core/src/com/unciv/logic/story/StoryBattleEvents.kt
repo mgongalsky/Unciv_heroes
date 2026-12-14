@@ -2,15 +2,11 @@ package com.unciv.logic.story
 
 import com.badlogic.gdx.math.Vector2
 import com.unciv.logic.GameInfo
-import com.unciv.logic.automation.unit.BattleHelper
 import com.unciv.logic.battle.Battle
 import com.unciv.logic.battle.CityCombatant
 import com.unciv.logic.battle.ICombatant
 import com.unciv.logic.battle.MapUnitCombatant
-import com.unciv.logic.battle.NeutralCityBattleSession
 import com.unciv.logic.map.MapUnit
-import com.unciv.models.ruleset.unique.UniqueType
-import com.unciv.pure.domain.city.CityOwnership
 import com.unciv.pure.domain.story.StoryEvent
 import com.unciv.pure.domain.story.StoryEventKind
 
@@ -78,18 +74,9 @@ object StoryBattleEvents {
         else -> ""
     }
 
-    /** Проверка использует текущие видимость, владельцев, движение и состояние армий. */
-    private fun isLegal(unit: MapUnit, defender: ICombatant): Boolean {
-        if (unit.isDestroyed || !unit.canAttack() || unit.hasUnique(UniqueType.CannotAttack)) return false
-        val tile = defender.getTile()
-        val actual = Battle.getMapCombatantOfTile(tile) ?: return false
-        if (targetKey(actual) != targetKey(defender) || tile !in unit.civInfo.viewableTiles) return false
-        if (defender is CityCombatant && defender.city.state.ownership == CityOwnership.Neutral)
-            return NeutralCityBattleSession.canStart(unit, defender.city)
-        if (unit.hasUnique(UniqueType.MustSetUp) && !unit.isSetUpForSiege()) return false
-        return BattleHelper.getAttackableEnemies(unit, unit.movement.getDistanceToTiles(), stayOnTile = true)
-            .any { it.tileToAttack == tile && it.tileToAttackFrom == unit.currentTile }
-    }
+    /** Повторно проверяет участников по общим правилам запуска боя на карте. */
+    private fun isLegal(unit: MapUnit, defender: ICombatant): Boolean =
+        Battle.canStart(MapUnitCombatant(unit), defender)
 
     private fun clear(game: GameInfo) {
         game.storyPendingAttack = null

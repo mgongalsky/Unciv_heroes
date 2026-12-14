@@ -32,7 +32,11 @@ class CityGamePersistenceTest {
                 assertEquals(CivilizationInfo::class.java, copy.civilizations.single().javaClass)
                 assertNotSame(fixture.game.tileMap, copy.tileMap)
                 assertNotSame(original, copiedCity)
-                assertSame(fixture.game.gameParameters, copy.gameParameters)
+                assertNotSame(fixture.game.gameParameters, copy.gameParameters)
+                assertEquals(fixture.game.gameParameters.noBarbarians, copy.gameParameters.noBarbarians)
+                val originalTurns = fixture.game.gameParameters.maxTurns
+                copy.gameParameters.maxTurns = originalTurns + 1
+                assertEquals(originalTurns, fixture.game.gameParameters.maxTurns)
                 assertNotSame(original.garrisonInfo, copiedCity.garrisonInfo)
                 assertEquals("Greece", copiedCity.previousOwner)
 
@@ -40,6 +44,7 @@ class CityGamePersistenceTest {
                 assertFalse(encoded.contains("FakeCivilizationInfo"))
                 val loaded = json().fromJson(GameInfo::class.java, encoded)
                 loaded.setTransients()
+                assertEquals(originalTurns + 1, loaded.gameParameters.maxTurns)
                 val city = loaded.getCities().single()
                 val owner = loaded.getCivilization("Rome")
                 assertSame(owner, city.civInfo)

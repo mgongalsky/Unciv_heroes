@@ -19,39 +19,6 @@ object GreatGeneralImplementation {
     }
 
     /**
-     * Determine the "Great General" bonus for [unit] by searching for units carrying the [UniqueType.StrengthBonusInRadius] in the vicinity.
-     *
-     * Used by [BattleDamage.getGeneralModifiers].
-     *
-     * @return A pair of unit's name and bonus (percentage) as Int (typically 15), or 0 if no applicable Great General equivalents found
-     */
-    fun getGreatGeneralBonus(unit: MapUnit): Pair<String, Int> {
-        val civInfo = unit.civInfo
-        val allGenerals = civInfo.getCivUnits()
-            .filter { it.hasStrengthBonusInRadiusUnique }
-        if (allGenerals.none()) return Pair("", 0)
-
-        val greatGeneral = allGenerals
-            .flatMap { general ->
-                general.getMatchingUniques(UniqueType.StrengthBonusInRadius)
-                    .map { GeneralBonusData(general, it) }
-            }.filter {
-                // Support the border case when a mod unit has several
-                // GreatGeneralAura uniques (e.g. +50% as radius 1, +25% at radius 2, +5% at radius 3)
-                // The "Military" test is also supported deep down in unit.matchesFilter, a small
-                // optimization for the most common case, as this function is only called for `MapUnitCombatant`s
-                it.general.currentTile.aerialDistanceTo(unit.getTile()) <= it.radius
-                        && (it.filter == "Military" || unit.matchesFilter(it.filter))
-            }
-        val greatGeneralModifier = greatGeneral.maxByOrNull { it.bonus } ?: return Pair("",0)
-
-        if (unit.hasUnique(UniqueType.GreatGeneralProvidesDoubleCombatBonus, checkCivInfoUniques = true)
-            && greatGeneralModifier.general.isGreatPersonOfType("War")) // apply only on "true" generals
-            return Pair(greatGeneralModifier.general.name, greatGeneralModifier.bonus * 2)
-        return Pair(greatGeneralModifier.general.name, greatGeneralModifier.bonus)
-    }
-
-    /**
      * Find a tile for accompanying a military unit where the total bonus for all affected units is maximized.
      *
      * Used by [SpecificUnitAutomation.automateGreatGeneral].

@@ -14,7 +14,7 @@ import com.unciv.pure.domain.troop.TroopFactory
 
 /** Игровой адаптер: создаёт CityInfo из чистого плана только при запуске миссии. */
 object InstantiateScenarioCitiesUseCase {
-    /** participants связывает стабильные ID слотов карты с цивилизациями запуска. */
+    /** Связывает слоты с цивилизациями и резервирует номера гарнизонов после подготовки всех городов. */
     fun execute(
         game: GameInfo,
         participants: Map<String, CivilizationInfo>,
@@ -29,10 +29,11 @@ object InstantiateScenarioCitiesUseCase {
         ScenarioMapValidation.validateStructure(map)
         val errors = ScenarioMapValidation.definitionErrors(map, game.ruleSet)
         require(errors.isEmpty()) { errors.joinToString("\n") }
-        val bindings = ScenarioPlayerBindings.resolve(map.scenarioPlayerSlots, participants.toList())
+        val bindings =
+            ScenarioPlayerBindings.resolve(map.scenarioPlayerSlots, participants.toList())
         for (owner in bindings.values) {
             require(owner.gameInfo === game && game.civilizations.any { it === owner } &&
-                !owner.isBarbarian() && !owner.isSpectator()) { "Invalid scenario participant ${owner.civName}" }
+                    !owner.isBarbarian() && !owner.isSpectator()) { "Invalid scenario participant ${owner.civName}" }
         }
         require(bindings.values.distinct().size == bindings.size) { "A participant occupies multiple scenario slots" }
         val prepared = PrepareScenarioCitiesUseCase.execute(
@@ -48,7 +49,10 @@ object InstantiateScenarioCitiesUseCase {
             val owner = if (description.owner == ScenarioCityOwner.PlayerSlot)
                 bindings.getValue(description.ownerSlotId) else null
             // Сохраняем точку расширения адаптера для специализированных сценариев.
-            val type = resolveType(description.deepCopy().apply { fixedType = description.fixedType }, owner)
+            val type = resolveType(
+                description.deepCopy().apply { fixedType = description.fixedType },
+                owner
+            )
             require(type.isNotBlank()) { "Scenario city ${description.id}: unresolved type" }
             require(game.cityRegistry.byId(CityId(description.id)) == null) {
                 "Scenario city ${description.id} already exists"
@@ -72,7 +76,8 @@ object InstantiateScenarioCitiesUseCase {
             Triple(owner, type, army)
         }
         for ((slotId, owner) in bindings) {
-            val owned = descriptions.filter { it.owner == ScenarioCityOwner.PlayerSlot && it.ownerSlotId == slotId }
+            val owned =
+                descriptions.filter { it.owner == ScenarioCityOwner.PlayerSlot && it.ownerSlotId == slotId }
             if (owned.isEmpty()) continue
             require(owned.count { it.isCapital } == 1 && owner.getCapital() == null) {
                 "Scenario slot $slotId requires exactly one current capital"
@@ -82,11 +87,15 @@ object InstantiateScenarioCitiesUseCase {
             }
         }
         val source = RulesetTroopDefinitionSource(game.ruleSet)
+        val pendingIds = game.sessionIds.copy()
         // Готовим все объекты до публикации, чтобы ошибка не оставила часть городов в реестре.
         val cities = descriptions.mapIndexed { index, description ->
             val (owner, type, army) = resolved[index]
             description.garrison.forEachIndexed { slot, troop ->
-                army.setTroopAt(slot, TroopFactory.create(troop.unitName, troop.amount, source))
+                army.setTroopAt(
+                    slot,
+                    TroopFactory.create(troop.unitName, troop.amount, source, pendingIds)
+                )
             }
             CityInfo().apply {
                 id = description.id
@@ -106,6 +115,7 @@ object InstantiateScenarioCitiesUseCase {
                     .mapTo(HashSet()) { Vector2(it.x, it.y) }
             }
         }
+        game.sessionIds.reserveTroop(pendingIds.lastTroop)
         for (city in cities) game.cityRegistry.register(city)
         for (city in cities) city.setTransients()
         for ((_, owner) in bindings) {

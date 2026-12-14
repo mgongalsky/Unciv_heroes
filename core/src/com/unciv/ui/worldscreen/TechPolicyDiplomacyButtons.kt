@@ -7,6 +7,8 @@ import com.badlogic.gdx.scenes.scene2d.ui.Container
 import com.badlogic.gdx.scenes.scene2d.ui.Table
 import com.unciv.models.UncivSound
 import com.unciv.models.translations.tr
+import com.unciv.ui.images.IconTextButton
+import com.unciv.ui.worldscreen.status.fitCommandDock
 import com.unciv.ui.images.ImageGetter
 import com.unciv.ui.overviewscreen.EspionageOverviewScreen
 import com.unciv.ui.pickerscreens.PolicyPickerScreen
@@ -23,6 +25,8 @@ import com.unciv.ui.utils.extensions.toLabel
 /** A holder for Tech, Policies and Diplomacy buttons going in the top left of the WorldScreen just under WorldScreenTopBar */
 class TechPolicyDiplomacyButtons(val worldScreen: WorldScreen) : Table(BaseScreen.skin) {
     private val techButtonHolder = Container<Table?>()
+    internal val dockResearchButton get() = techButtonHolder
+    private val dockButton by lazy { IconTextButton("", WorldDockArt.image("yield-science")) }
     private val pickTechButton = Table(skin)
     private val pickTechLabel = "".toLabel(Color.WHITE, 30)
 
@@ -38,7 +42,7 @@ class TechPolicyDiplomacyButtons(val worldScreen: WorldScreen) : Table(BaseScree
 
     init {
         defaults().left()
-        add(techButtonHolder).colspan(4).row()
+        if (game.settings.skin != "Minimal") add(techButtonHolder).colspan(4).row()
         add(policyButtonHolder).padTop(10f).padRight(10f)
         add(diplomacyButtonHolder).padTop(10f).padRight(10f)
         add(espionageButtonHolder).padTop(10f)
@@ -72,10 +76,23 @@ class TechPolicyDiplomacyButtons(val worldScreen: WorldScreen) : Table(BaseScree
         updateTechButton()
         updatePolicyButton()
         val result = updateDiplomacyButton()
-        if (game.gameInfo!!.isEspionageEnabled())
-            updateEspionageButton()
-        pack()
-        setPosition(10f, worldScreen.topBar.y - height - 15f)
+        if (game.gameInfo!!.isEspionageEnabled()) updateEspionageButton()
+        if (game.settings.skin == "Minimal") {
+            techButtonHolder.isVisible = techButtonHolder.actor != null
+            techButtonHolder.fillX()
+            for (holder in listOf(
+                policyButtonHolder,
+                diplomacyButtonHolder,
+                espionageButtonHolder
+            )) {
+                getCell(holder).padTop(if (holder.actor == null) 0f else 1f)
+            }
+            invalidateHierarchy()
+        }
+        if (parent == null || parent === worldScreen.stage.root) {
+            pack()
+            setPosition(10f, worldScreen.topBar.y - height - 15f)
+        }
         return result
     }
 
@@ -83,23 +100,24 @@ class TechPolicyDiplomacyButtons(val worldScreen: WorldScreen) : Table(BaseScree
         techButtonHolder.touchable = Touchable.disabled
         techButtonHolder.actor = null
         if (worldScreen.gameInfo.ruleSet.technologies.isEmpty() || viewingCiv.cities.isEmpty()) return
+        val tech = viewingCiv.tech
+        val current = tech.currentTechnologyName()
+        val canResearch = tech.canResearchTech()
+        if (current == null && !canResearch && tech.researchedTechnologies.isEmpty()) return
         techButtonHolder.touchable = Touchable.enabled
-
-        if (viewingCiv.tech.currentTechnology() != null) {
-            val currentTech = viewingCiv.tech.currentTechnologyName()!!
-            val innerButton = TechButton(currentTech, viewingCiv.tech)
-            innerButton.setButtonColor(colorFromRGB(7, 46, 43))
-            techButtonHolder.actor = innerButton
-            val turnsToTech = viewingCiv.tech.turnsToTech(currentTech)
-            innerButton.text.setText(currentTech.tr())
-            innerButton.turns.setText(turnsToTech + Fonts.turn)
-        } else {
-            val canResearch = viewingCiv.tech.canResearchTech()
-            if (canResearch || viewingCiv.tech.researchedTechnologies.size != 0) {
-                val text = if (canResearch) "{Pick a tech}!" else "Technologies"
-                pickTechLabel.setText(text.tr())
-                techButtonHolder.actor = pickTechButton
+        val caption = if (canResearch) "{Pick a tech}!" else "Technologies"
+        techButtonHolder.actor = when {
+            game.settings.skin == "Minimal" -> dockButton.apply {
+                label.setText(if (current == null) caption.tr() else "${current.tr()} ${tech.turnsToTech(current)}${Fonts.turn}")
+                fitCommandDock((worldScreen.commandPanelWidth() - 8f) / 2f)
             }
+            current != null -> TechButton(current, tech).apply {
+                setButtonColor(colorFromRGB(7, 46, 43))
+                text.setText(current.tr())
+                turns.setText(tech.turnsToTech(current) + Fonts.turn)
+            }
+
+            else -> pickTechButton.also { pickTechLabel.setText(caption.tr()) }
         }
     }
 
@@ -137,4 +155,5 @@ class TechPolicyDiplomacyButtons(val worldScreen: WorldScreen) : Table(BaseScree
             espionageButtonHolder.actor = espionageButton
         }
     }
+
 }

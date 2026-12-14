@@ -12,6 +12,8 @@ java {
 
 dependencies {
     testImplementation(project(":desktop"))
+    testImplementation(project(":scenario-protocol"))
+    testImplementation(project(":scenario-server"))
 }
 
 tasks {

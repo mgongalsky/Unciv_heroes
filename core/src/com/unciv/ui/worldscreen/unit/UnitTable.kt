@@ -278,38 +278,29 @@ class UnitTable(val worldScreen: WorldScreen) : Table() {
     }
 
     fun tileSelected(selectedTile: TileInfo, forceSelectUnit: MapUnit? = null) {
-
         val previouslySelectedUnit = selectedUnit
         val previousNumberOfSelectedUnits = selectedUnits.size
-
-        // Do not select a different unit or city center if we click on it to swap our current unit to it
-        if (selectedUnitIsSwapping && selectedUnit != null && selectedUnit!!.movement.canUnitSwapTo(selectedTile)) return
-        // Do no select a different unit while in Air Sweep mode
-        if (selectedUnit != null && selectedUnit!!.isPreparingAirSweep()) return
-
+        if (selectedUnitIsSwapping && previouslySelectedUnit?.movement?.canUnitSwapTo(selectedTile) == true) return
+        val military = selectedTile.militaryUnit
+        val civilian = selectedTile.civilianUnit
+        val viewer = worldScreen.viewingCiv
         when {
-            forceSelectUnit != null ->
-                selectUnit(forceSelectUnit)
-            selectedTile.isCityCenter() &&
-                    (selectedTile.getOwner() == worldScreen.viewingCiv || worldScreen.viewingCiv.isSpectator()) ->
+            forceSelectUnit != null -> selectUnit(forceSelectUnit)
+            selectedTile.isCityCenter() && (selectedTile.getOwner() == viewer || viewer.isSpectator()) ->
                 citySelected(selectedTile.getCity()!!)
-            selectedTile.militaryUnit != null &&
-                    (selectedTile.militaryUnit!!.civInfo == worldScreen.viewingCiv || worldScreen.viewingCiv.isSpectator()) &&
-                    selectedTile.militaryUnit!! !in selectedUnits &&
-                    (selectedTile.civilianUnit == null || selectedUnit != selectedTile.civilianUnit) -> // Only select the military unit there if we do not currently have the civilian unit selected
-                selectUnit(selectedTile.militaryUnit!!, Gdx.input.isKeyPressed(Input.Keys.SHIFT_LEFT))
-            selectedTile.civilianUnit != null
-                    && (selectedTile.civilianUnit!!.civInfo == worldScreen.viewingCiv || worldScreen.viewingCiv.isSpectator())
-                    && selectedUnit != selectedTile.civilianUnit ->
-                selectUnit(selectedTile.civilianUnit!!, Gdx.input.isKeyPressed(Input.Keys.SHIFT_LEFT))
+
+            military != null && (military.civInfo == viewer || viewer.isSpectator()) &&
+                    military !in selectedUnits && (civilian == null || selectedUnit != civilian) ->
+                selectUnit(military, Gdx.input.isKeyPressed(Input.Keys.SHIFT_LEFT))
+
+            civilian != null && (civilian.civInfo == viewer || viewer.isSpectator()) && selectedUnit != civilian ->
+                selectUnit(civilian, Gdx.input.isKeyPressed(Input.Keys.SHIFT_LEFT))
+
             selectedTile == previouslySelectedUnit?.currentTile -> {
-                // tapping the same tile again will deselect a unit.
-                // important for single-tap-move to abort moving easily
                 selectUnit()
                 isVisible = false
             }
         }
-
         if (selectedUnit != previouslySelectedUnit || selectedUnits.size != previousNumberOfSelectedUnits)
             selectedUnitHasChanged = true
     }

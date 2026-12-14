@@ -16,35 +16,51 @@ class TradeLogic(val ourCivilization:CivilizationInfo, val otherCivilization: Ci
     val theirAvailableOffers = getAvailableOffers(otherCivilization, ourCivilization)
     val currentTrade = Trade()
 
-    private fun getAvailableOffers(civInfo: CivilizationInfo, otherCivilization: CivilizationInfo): TradeOffersList {
+    /** Рассчитывает предложения по скорости партии участников, включая запуск без открытого экрана. */
+    private fun getAvailableOffers(
+        civInfo: CivilizationInfo,
+        otherCivilization: CivilizationInfo
+    ): TradeOffersList {
         val offers = TradeOffersList()
         if (civInfo.isCityState() && otherCivilization.isCityState()) return offers
+        val speed = civInfo.gameInfo.speed
+        fun offer(name: String, type: TradeType, amount: Int = 1) =
+            TradeOffer(name, type, amount, speed = speed)
         if (civInfo.isAtWarWith(otherCivilization))
-            offers.add(TradeOffer(Constants.peaceTreaty, TradeType.Treaty))
+            offers.add(offer(Constants.peaceTreaty, TradeType.Treaty))
 
         if (!otherCivilization.getDiplomacyManager(civInfo).hasOpenBorders
-                && !otherCivilization.isCityState()
-                && civInfo.hasUnique(UniqueType.EnablesOpenBorders)
-                && otherCivilization.hasUnique(UniqueType.EnablesOpenBorders)) {
-            offers.add(TradeOffer(Constants.openBorders, TradeType.Agreement))
+            && !otherCivilization.isCityState()
+            && civInfo.hasUnique(UniqueType.EnablesOpenBorders)
+            && otherCivilization.hasUnique(UniqueType.EnablesOpenBorders)
+        ) {
+            offers.add(offer(Constants.openBorders, TradeType.Agreement))
         }
 
         for (entry in civInfo.getCivResourcesWithOriginsForTrade()
             .filterNot { it.resource.resourceType == ResourceType.Bonus }
             .filter { it.origin == Constants.tradable }
         ) {
-            val resourceTradeType = if (entry.resource.resourceType == ResourceType.Luxury) TradeType.Luxury_Resource
-            else TradeType.Strategic_Resource
-            offers.add(TradeOffer(entry.resource.name, resourceTradeType, entry.amount))
+            val resourceTradeType =
+                if (entry.resource.resourceType == ResourceType.Luxury) TradeType.Luxury_Resource
+                else TradeType.Strategic_Resource
+            offers.add(offer(entry.resource.name, resourceTradeType, entry.amount))
         }
 
-        offers.add(TradeOffer("Gold", TradeType.Gold, civInfo.gold))
-        offers.add(TradeOffer("Gold per turn", TradeType.Gold_Per_Turn, civInfo.statsForNextTurn.gold.toInt()))
+        offers.add(offer("Gold", TradeType.Gold, civInfo.gold))
+        offers.add(
+            offer(
+                "Gold per turn",
+                TradeType.Gold_Per_Turn,
+                civInfo.statsForNextTurn.gold.toInt()
+            )
+        )
 
         if (!civInfo.isOneCityChallenger() && !otherCivilization.isOneCityChallenger()
-                && !civInfo.isCityState() && !otherCivilization.isCityState()) {
+            && !civInfo.isCityState() && !otherCivilization.isCityState()
+        ) {
             for (city in civInfo.cities.filterNot { it.isCapital() || it.isInResistance() })
-                offers.add(TradeOffer(city.id, TradeType.City))
+                offers.add(offer(city.id, TradeType.City))
         }
 
         val otherCivsWeKnow = civInfo.getKnownCivs()
@@ -54,21 +70,21 @@ class TradeLogic(val ourCivilization:CivilizationInfo, val otherCivilization: Ci
             val civsWeKnowAndTheyDont = otherCivsWeKnow
                 .filter { !otherCivilization.diplomacy.containsKey(it.civName) && !it.isDefeated() }
             for (thirdCiv in civsWeKnowAndTheyDont) {
-                offers.add(TradeOffer(thirdCiv.civName, TradeType.Introduction))
+                offers.add(offer(thirdCiv.civName, TradeType.Introduction))
             }
         }
 
         if (!civInfo.isCityState() && !otherCivilization.isCityState()
-                && !civInfo.gameInfo.ruleSet.modOptions.hasUnique(ModOptionsConstants.diplomaticRelationshipsCannotChange)) {
+            && !civInfo.gameInfo.ruleSet.modOptions.hasUnique(ModOptionsConstants.diplomaticRelationshipsCannotChange)
+        ) {
             val civsWeBothKnow = otherCivsWeKnow
-                    .filter { otherCivilization.diplomacy.containsKey(it.civName) }
+                .filter { otherCivilization.diplomacy.containsKey(it.civName) }
             val civsWeArentAtWarWith = civsWeBothKnow
-                    .filter { civInfo.getDiplomacyManager(it).canDeclareWar() }
+                .filter { civInfo.getDiplomacyManager(it).canDeclareWar() }
             for (thirdCiv in civsWeArentAtWarWith) {
-                offers.add(TradeOffer(thirdCiv.civName, TradeType.WarDeclaration))
+                offers.add(offer(thirdCiv.civName, TradeType.WarDeclaration))
             }
         }
-
         return offers
     }
 
@@ -98,7 +114,7 @@ class TradeLogic(val ourCivilization:CivilizationInfo, val otherCivilization: Ci
                     city.getCenterTile().getUnits().toList().forEach { it.movement.teleportToClosestMoveableTile() }
                     for (tile in city.getTiles()) {
                         for (unit in tile.getUnits().toList()) {
-                            if (!unit.civInfo.canPassThroughTiles(to) && !unit.canEnterForeignTerrain) 
+                            if (!unit.civInfo.canPassThroughTiles(to) && !unit.canEnterForeignTerrain)
                                 unit.movement.teleportToClosestMoveableTile()
                         }
                     }

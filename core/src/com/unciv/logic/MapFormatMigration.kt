@@ -21,6 +21,7 @@ object MapFormatMigration {
                 "This map uses format version [$version], but this game supports only up to [$currentVersion]."
             )
         }
+        if (version == legacyVersion) migrateLegacyArmies(root)
         while (version < currentVersion) {
             when (version) {
                 legacyVersion -> migrateLegacyToVersion1(parameters)
@@ -73,5 +74,26 @@ object MapFormatMigration {
             root.addChild("story", JsonValue(JsonValue.ValueType.nullValue))
         parameters.remove("mapFormatVersion")
         parameters.addChild("mapFormatVersion", JsonValue(5L))
+    }
+
+    /** В ранних картах войска хранились прямо у юнита. Переносим массив целиком вместе с пустыми слотами. */
+    private fun migrateLegacyArmies(root: JsonValue) {
+        val tiles = root.get("tileList") ?: return
+        fun migrateUnit(unit: JsonValue?) {
+            val troops = unit?.get("troops") ?: return
+            if (!troops.isArray || unit.has("army")) return
+            unit.remove("troops")
+            // В старых версиях libGDX удалённый узел может сохранять ссылки на соседние поля юнита.
+            troops.prev = null
+            troops.next = null
+            val army = JsonValue(JsonValue.ValueType.`object`)
+            army.addChild("slots", troops)
+            unit.addChild("army", army)
+        }
+        for (tile in tiles) {
+            migrateUnit(tile.get("militaryUnit"))
+            migrateUnit(tile.get("civilianUnit"))
+            tile.get("airUnits")?.forEach { migrateUnit(it) }
+        }
     }
 }

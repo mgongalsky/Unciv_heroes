@@ -13,7 +13,6 @@ import com.unciv.models.ruleset.unique.UniqueType
 import com.unciv.models.stats.Stat
 import kotlin.math.min
 import kotlin.math.pow
-import kotlin.random.Random
 
 object ReligionAutomation {
 
@@ -209,13 +208,13 @@ object ReligionAutomation {
                     city.workedTiles.contains(tile.position) -> 8
                     tile.getCity() == city -> 5
                     else -> 3
-                } * (Random.nextFloat() * 0.05f + 0.975f)
+                } * (civInfo.gameInfo.decisionRandom.nextFloat() * 0.05f + 0.975f)
             }
 
-            score += beliefBonusForCity(civInfo, belief, city) * (Random.nextFloat() * 0.1f + 0.95f)
+            score += beliefBonusForCity(civInfo, belief, city) * (civInfo.gameInfo.decisionRandom.nextFloat() * 0.1f + 0.95f)
         }
 
-        score += beliefBonusForPlayer(civInfo, belief) * (Random.nextFloat() * 0.3f + 0.85f)
+        score += beliefBonusForPlayer(civInfo, belief) * (civInfo.gameInfo.decisionRandom.nextFloat() * 0.3f + 0.85f)
 
         // All of these Random.nextFloat() don't exist in the original, but I've added them to make things a bit more random.
 

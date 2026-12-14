@@ -45,26 +45,21 @@ object UnitActions {
         val tile = unit.getTile()
         val unitTable = worldScreen.bottomUnitTable
         val actionList = ArrayList<UnitAction>()
-
-        // Add View Hero action first so it's always visible
         addHeroViewActions(actionList, unit, false)
-
-        if (unit.isMoving())
-            actionList += UnitAction(UnitActionType.StopMovement) { unit.action = null }
-        if (unit.isExploring())
-            actionList += UnitAction(UnitActionType.StopExploration) { unit.action = null }
-        if (unit.isAutomated())
-            actionList += UnitAction(UnitActionType.StopAutomation) { unit.action = null }
-
+        if (unit.isMoving()) actionList += UnitAction(UnitActionType.StopMovement) {
+            unit.action = null
+        }
+        if (unit.isExploring()) actionList += UnitAction(UnitActionType.StopExploration) {
+            unit.action = null
+        }
+        if (unit.isAutomated()) actionList += UnitAction(UnitActionType.StopAutomation) {
+            unit.action = null
+        }
         addSleepActions(actionList, unit, false)
         addFortifyActions(actionList, unit, false)
-
         addPromoteAction(unit, actionList)
         addUnitUpgradeAction(unit, actionList)
         addPillageAction(unit, actionList, worldScreen)
-        addParadropAction(unit, actionList)
-        addAirSweepAction(unit, actionList)
-        addSetupAction(unit, actionList)
         addFoundCityAction(unit, actionList, tile)
         addBuildingImprovementsAction(unit, actionList, tile, worldScreen, unitTable)
         addRepairAction(unit, actionList)
@@ -74,11 +69,8 @@ object UnitActions {
         addEnhanceReligionAction(unit, actionList)
         actionList += getImprovementConstructionActions(unit, tile)
         addExplorationActions(unit, actionList)
-
         addWaitAction(unit, actionList, worldScreen)
-
         addToggleActionsAction(unit, actionList, unitTable)
-
         return actionList
     }
 
@@ -170,11 +162,7 @@ object UnitActions {
         if (getFoundCityAction != null) actionList += getFoundCityAction
     }
 
-    /**
-     * Создаёт действие основания: null скрывает его, а action == null оставляет отключённую кнопку.
-     * Доступность и подтверждение обещаний остаются на этой границе; игровые эффекты выполняет CityFounding.
-     * Обработчики по умолчанию работают с UI и настройками, а тесты могут изолировать эти внешние эффекты.
-     */
+    /** Сохраняет исходную команду на время подтверждения. Устаревший ответ не запускает обучение. */
     fun getFoundCityAction(
         unit: MapUnit,
         tile: TileInfo,
@@ -194,27 +182,16 @@ object UnitActions {
             ).open(force = true)
         }
     ): UnitAction? {
-        if (!unit.hasUnique(UniqueType.FoundCity)
-            || tile.isWater || tile.isImpassible()
-        ) return null
-        // Режим одного города запрещает основание после владения исходной столицей, но не создание самого юнита.
-        if (unit.civInfo.isOneCityChallenger() && unit.civInfo.hasEverOwnedOriginalCapital == true) return null
-
-        // Требование Small village относится к человеку; прежние правила AI сохраняются.
-        if (unit.civInfo.isPlayerCivilization() && tile.improvement != "Small village") return null
-
-        if (unit.currentMovement <= 0 ||
-            !tile.canBeSettled()
-        )
+        if (unit.currentTile !== tile || !CityFounding.isAvailable(unit, tile)) return null
+        if (!unit.currentMovement.isFinite() || unit.currentMovement <= 0f || !tile.canBeSettled())
             return UnitAction(UnitActionType.FoundCity, action = null)
 
-        val foundAction = {
-            // Порядок важен: обучение видит мир до основания, а экран обновляется после всех игровых изменений.
-            onFoundingTutorial()
-            CityFounding.complete(unit, tile)
-            onWorldUpdated()
+        val owner = unit.civInfo.civName
+        val adapter = com.unciv.logic.WorldCommandAdapter(unit.civInfo.gameInfo)
+        val command = adapter.foundCity(unit)
+        val foundAction: () -> Unit = {
+            adapter.executeFounding(owner, command, onFoundingTutorial, onWorldUpdated)
         }
-
         if (unit.civInfo.playerType == PlayerType.AI)
             return UnitAction(UnitActionType.FoundCity, action = foundAction)
 
@@ -223,12 +200,7 @@ object UnitActions {
             uncivSound = UncivSound.Chimes,
             action = {
                 val leaders = testPromiseNotToSettle(unit.civInfo, tile)
-                if (leaders == null)
-                    foundAction()
-                else {
-                    // До вызова продолжения из подтверждения город и основатель остаются неизменными.
-                    confirmBrokenPromise(leaders, foundAction)
-                }
+                if (leaders == null) foundAction() else confirmBrokenPromise(leaders, foundAction)
             }
         )
     }
@@ -260,49 +232,6 @@ object UnitActions {
             action = {
                 UncivGame.Current.pushScreen(PromotionPickerScreen(unit))
             }.takeIf { unit.currentMovement > 0 && unit.attacksThisTurn == 0 })
-    }
-
-    private fun addSetupAction(unit: MapUnit, actionList: ArrayList<UnitAction>) {
-        if (!unit.hasUnique(UniqueType.MustSetUp) || unit.isEmbarked()) return
-        val isSetUp = unit.isSetUpForSiege()
-        actionList += UnitAction(UnitActionType.SetUp,
-                isCurrentAction = isSetUp,
-                action = {
-                    unit.action = UnitActionType.SetUp.value
-                    unit.useMovementPoints(1f)
-                }.takeIf { unit.currentMovement > 0 && !isSetUp })
-    }
-
-    private fun addParadropAction(unit: MapUnit, actionList: ArrayList<UnitAction>) {
-        val paradropUniques =
-            unit.getMatchingUniques(UniqueType.MayParadrop)
-        if (!paradropUniques.any() || unit.isEmbarked()) return
-        unit.paradropRange = paradropUniques.maxOfOrNull { it.params[0] }!!.toInt()
-        actionList += UnitAction(UnitActionType.Paradrop,
-            isCurrentAction = unit.isPreparingParadrop(),
-            action = {
-                if (unit.isPreparingParadrop()) unit.action = null
-                else unit.action = UnitActionType.Paradrop.value
-            }.takeIf {
-                unit.currentMovement == unit.getMaxMovement().toFloat() &&
-                        unit.currentTile.isFriendlyTerritory(unit.civInfo) &&
-                        !unit.isEmbarked()
-            })
-    }
-
-    private fun addAirSweepAction(unit: MapUnit, actionList: ArrayList<UnitAction>) {
-        val airsweepUniques =
-            unit.getMatchingUniques(UniqueType.CanAirsweep)
-        if (!airsweepUniques.any()) return
-        actionList += UnitAction(UnitActionType.AirSweep,
-            isCurrentAction = unit.isPreparingAirSweep(),
-            action = {
-                if (unit.isPreparingAirSweep()) unit.action = null
-                else unit.action = UnitActionType.AirSweep.value
-            }.takeIf {
-                unit.canAttack()
-            }
-        )
     }
 
     private fun addPillageAction(unit: MapUnit, actionList: ArrayList<UnitAction>, worldScreen: WorldScreen) {

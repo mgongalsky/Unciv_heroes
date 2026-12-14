@@ -240,16 +240,14 @@ class BaseUnit : RulesetObject(), INonPerpetualConstruction {
         return textList
     }
 
+    /** Подготавливает юнита для проверки размещения или доступности без выдачи номеров партии. */
     fun getMapUnit(civInfo: CivilizationInfo): MapUnit {
-        val unit = MapUnit()
+        val unit = MapUnit(isMonster = true, deferArmy = true)
         unit.name = name
         unit.civInfo = civInfo
         unit.owner = civInfo.civName
-
-        // must be after setting name & civInfo because it sets the baseUnit according to the name
-        // and the civInfo is required for using `hasUnique` when determining its movement options
+        unit.pendingInitialArmy = true
         unit.setTransients(civInfo.gameInfo.ruleSet)
-
         return unit
     }
 
@@ -731,4 +729,45 @@ class BaseUnit : RulesetObject(), INonPerpetualConstruction {
     var antiCavalryDamageBonusPercent: Int = 0
     val isCavalry: Boolean
         get() = this::unitType.isInitialized && unitType == "Mounted"
+
+    /** Создаёт определение для конкретного мира. Ленивые свойства вычисляются заново по его правилам. */
+    internal fun copyForRuleset(target: Ruleset): BaseUnit {
+        val copy = BaseUnit()
+        copy.ruleset = target
+        copy.name = name
+        copy.uniques = ArrayList(uniques)
+        copy.civilopediaText = civilopediaText.toList()
+        copy.cost = cost
+        copy.hurryCostModifier = hurryCostModifier
+        copy.movement = movement
+        copy.strength = strength
+        copy.attackSkill = attackSkill
+        copy.defenceSkill = defenceSkill
+        copy.health = health
+        copy.speed = speed
+        copy.damage = damage
+        copy.rangedStrength = rangedStrength
+        copy.religiousStrength = religiousStrength
+        copy.range = range
+        copy.interceptRange = interceptRange
+        if (this::unitType.isInitialized) copy.unitType = unitType
+        copy.requiredTech = requiredTech
+        copy.requiredResource = requiredResource
+        copy.replacementTextForUniques = replacementTextForUniques
+        copy.promotions = HashSet(promotions)
+        copy.obsoleteTech = obsoleteTech
+        copy.upgradesTo = upgradesTo
+        copy.replaces = replaces
+        copy.uniqueTo = uniqueTo
+        copy.attackSound = attackSound
+        copy.formationHealthPercent = formationHealthPercent
+        copy.formationDamageReductionPercent = formationDamageReductionPercent
+        copy.supportBonusPercent = supportBonusPercent
+        copy.flanking = flanking
+        copy.rangedShot = rangedShot
+        copy.battleCost = battleCost
+        copy.ignoresMovementFormationPenalty = ignoresMovementFormationPenalty
+        copy.antiCavalryDamageBonusPercent = antiCavalryDamageBonusPercent
+        return copy
+    }
 }

@@ -597,6 +597,9 @@ object RulesetCache : HashMap<String,Ruleset>() {
             newRuleset.add(mod)
             newRuleset.mods += mod.name
         }
+        // После применения модов копируем только итоговые определения. Ruleset.add() переносит ссылки
+        // из кэша, а редактор и каждая партия должны разрешать типы юнитов по своим правилам.
+        for (entry in newRuleset.units.entries) entry.setValue(entry.value.copyForRuleset(newRuleset))
         newRuleset.updateBuildingCosts() // only after we've added all the mods can we calculate the building costs
 
         return newRuleset

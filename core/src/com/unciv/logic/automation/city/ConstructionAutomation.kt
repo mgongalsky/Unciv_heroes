@@ -100,12 +100,13 @@ class ConstructionAutomation(val cityConstructions: CityConstructions){
             // Nobody can plan 30 turns ahead, I don't care how cost-efficient you are.
             else relativeCostEffectiveness.minByOrNull { it.remainingWork }!!.choice
 
-        civInfo.addNotification(
-            "Work has started on [$chosenConstruction]",
-            CityAction(cityInfo.location),
-            NotificationIcon.Construction
-        )
-        cityConstructions.currentConstructionFromQueue = chosenConstruction
+        cityConstructions.assignAutomatedProduction(chosenConstruction) {
+            civInfo.addNotification(
+                "Work has started on [$chosenConstruction]",
+                CityAction(cityInfo.location),
+                NotificationIcon.Construction
+            )
+        }
     }
 
     private fun addMilitaryUnitChoice() {

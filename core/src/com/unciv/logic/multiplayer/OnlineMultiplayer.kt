@@ -179,39 +179,25 @@ class OnlineMultiplayer {
         return savedGames.values.firstOrNull { it.preview?.gameId == gameId }
     }
 
-    /**
-     * Resigns from the given multiplayer [game]. Can only resign if it's currently the user's turn,
-     * to ensure that no one else can upload the game in the meantime.
-     *
-     * Fires [MultiplayerGameUpdated]
-     *
-     * @throws FileStorageRateLimitReached if the file storage backend can't handle any additional actions for a time
-     * @throws MultiplayerFileNotFoundException if the file can't be found
-     * @return false if it's not the user's turn and thus resigning did not happen
-     */
+    /** Передаёт начатый ход участника ИИ и публикует обновлённую партию, если ход принадлежит пользователю. */
     suspend fun resign(game: OnlineMultiplayerGame): Boolean {
         val preview = game.preview ?: throw game.error!!
-        // download to work with the latest game state
         val gameInfo = multiplayerFiles.tryDownloadGame(preview.gameId)
         val playerCiv = gameInfo.getCurrentPlayerCivilization()
+        if (!gameInfo.isUsersTurn()) return false
 
-        if (!gameInfo.isUsersTurn()) {
-            return false
-        }
-
-        //Set own civ info to AI
+        // В старой партии без поля фазы определяем начатый ход до смены роли человека.
+        if (gameInfo.turnPhase == null) gameInfo.turnPhase =
+            com.unciv.pure.application.scenario.TurnPhase.ACTIVE
         playerCiv.playerType = PlayerType.AI
         playerCiv.playerId = ""
-
-        //call next turn so turn gets simulated by AI
         gameInfo.nextTurn()
-
-        //Add notification so everyone knows what happened
-        //call for every civ cause AI players are skipped anyway
         for (civ in gameInfo.civilizations) {
-            civ.addNotification("[${playerCiv.civName}] resigned and is now controlled by AI", playerCiv.civName)
+            civ.addNotification(
+                "[${playerCiv.civName}] resigned and is now controlled by AI",
+                playerCiv.civName
+            )
         }
-
         val newPreview = gameInfo.asPreview()
         files.saveGame(newPreview, game.fileHandle)
         multiplayerFiles.tryUploadGame(gameInfo, withPreview = true)

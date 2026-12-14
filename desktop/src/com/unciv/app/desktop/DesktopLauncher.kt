@@ -14,11 +14,9 @@ import com.unciv.json.json
 import com.unciv.logic.SETTINGS_FILE_NAME
 import com.unciv.logic.UncivFiles
 import com.unciv.models.metadata.ScreenSize
-import com.unciv.models.metadata.WindowState
 import com.unciv.ui.utils.Fonts
 import com.unciv.utils.Log
 import com.unciv.utils.debug
-import java.awt.GraphicsEnvironment
 import java.util.*
 import kotlin.concurrent.timer
 import com.unciv.di.gameModule
@@ -55,18 +53,15 @@ internal object DesktopLauncher {
         val settings = UncivFiles.getSettingsForPlatformLaunchers()
         if (settings.isFreshlyCreated) {
             settings.screenSize = ScreenSize.Large // By default we guess that Desktops have larger screens
-            // LibGDX not yet configured, use regular java class
-            val graphicsEnvironment = GraphicsEnvironment.getLocalGraphicsEnvironment()
-            val maximumWindowBounds = graphicsEnvironment.maximumWindowBounds
-            settings.windowState = WindowState(
-                width = maximumWindowBounds.width,
-                height = maximumWindowBounds.height
-            )
-            FileHandle(SETTINGS_FILE_NAME).writeString(json().toJson(settings), false) // so when we later open the game we get fullscreen
+            settings.desktopFullscreen = true
+            FileHandle(SETTINGS_FILE_NAME).writeString(json().toJson(settings), false)
         }
 
-        config.setWindowedMode(settings.windowState.width.coerceAtLeast(120), settings.windowState.height.coerceAtLeast(80))
-
+        if (settings.desktopFullscreen) {
+            config.setFullscreenMode(Lwjgl3ApplicationConfiguration.getDisplayMode())
+        } else {
+            config.setWindowedMode(settings.windowState.width.coerceAtLeast(120), settings.windowState.height.coerceAtLeast(80))
+        }
 
         if (!isRunFromJAR) {
             UniqueDocsWriter().write()

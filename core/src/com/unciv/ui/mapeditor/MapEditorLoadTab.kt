@@ -55,13 +55,18 @@ class MapEditorLoadTab(
         add(buttonTable).row()
     }
 
+    /** Фиксируем выбор до подтверждения. При повторном открытии вкладки список сбрасывает выбранный файл. */
     private fun loadHandler() {
-        if (chosenMap == null) return
+        val file = chosenMap ?: return
         editorScreen.askIfDirty(
             "Do you want to load another map without saving the recent changes?",
             "Load map"
         ) {
-            thread(name = "MapLoader", isDaemon = true, block = this::loaderThread)
+            val progress = Popup(editorScreen).apply {
+                addGoodSizedLabel(Constants.loading)
+                open()
+            }
+            thread(name = "MapLoader", isDaemon = true) { loaderThread(file, progress) }
         }
     }
 
@@ -94,73 +99,75 @@ class MapEditorLoadTab(
         deleteButton.color = if (file != null) Color.SCARLET else Color.BROWN
     }
 
-    fun loaderThread() {
-        var popup: Popup? = null
-        var needPopup = true    // loadMap can fail faster than postRunnable runs
-        Gdx.app.postRunnable {
-            if (!needPopup) return@postRunnable
-            popup = Popup(editorScreen).apply {
-                addGoodSizedLabel(Constants.loading)
-                open()
-            }
-        }
-        try {
-            val map = MapSaver.loadMap(chosenMap!!, checkSizeErrors = false)
-
-            val missingMods = map.mapParameters.mods.filter { it !in RulesetCache }.toMutableList()
-            // [TEMPORARY] conversion of old maps with a base ruleset contained in the mods
-            val newBaseRuleset = map.mapParameters.mods.filter { it !in missingMods }.firstOrNull { RulesetCache[it]!!.modOptions.isBaseRuleset }
-            if (newBaseRuleset != null) map.mapParameters.baseRuleset = newBaseRuleset
-            //
-            if (map.mapParameters.baseRuleset !in RulesetCache) missingMods += map.mapParameters.baseRuleset
-
-            if (missingMods.isNotEmpty()) {
-                Gdx.app.postRunnable {
-                    needPopup = false
-                    popup?.close()
-                    ToastPopup("Missing mods: [${missingMods.joinToString()}]", editorScreen)
-                }
-            } else Gdx.app.postRunnable {
-                Gdx.input.inputProcessor = null // This is to stop ANRs happening here, until the map editor screen sets up.
-                try {
-                    // For deprecated maps, set the base ruleset field if it's still saved in the mods field
-                    val modBaseRuleset = map.mapParameters.mods.firstOrNull { RulesetCache[it]!!.modOptions.isBaseRuleset }
-                    if (modBaseRuleset != null) {
-                        map.mapParameters.baseRuleset = modBaseRuleset
-                        map.mapParameters.mods -= modBaseRuleset
-                    }
-
-                    val ruleset = RulesetCache.getComplexRuleset(map.mapParameters)
-                    val rulesetIncompatibilities = map.getRulesetIncompatibility(ruleset)
-                    if (rulesetIncompatibilities.isNotEmpty()) {
-                        map.removeMissingTerrainModReferences(ruleset)
-                        val message = "{This map has errors:}\n\n" +
-                                rulesetIncompatibilities.sorted().joinToString("\n") { it.tr() } +
-                                "\n\n{The incompatible elements have been removed.}"
-                        ToastPopup(message, editorScreen, 4000L)
-                    }
-
-                    editorScreen.loadMap(map, ruleset)
-                    needPopup = false
-                    popup?.close()
-                } catch (ex: Throwable) {
-                    needPopup = false
-                    popup?.close()
-                    Log.error("Error displaying map \"$chosenMap\"", ex)
-                    Gdx.input.inputProcessor = editorScreen.stage
-                    ToastPopup("Error loading map!", editorScreen)
-                }
-            }
-        } catch (ex: Throwable) {
-            needPopup = false
+    /** В фоне читаем только файл. Проверку правил и изменение сцены выполняем в потоке интерфейса. */
+    private fun loaderThread(file: FileHandle, progress: Popup) {
+        val map = try {
+            MapSaver.loadMap(file, checkSizeErrors = false)
+        } catch (error: Exception) {
             Gdx.app.postRunnable {
-                popup?.close()
-                Log.error("Error loading map \"$chosenMap\"", ex)
-                ToastPopup("{Error loading map!}" +
-                        (if (ex is UncivShowableException) "\n{${ex.message}}" else ""), editorScreen)
+                progress.close()
+                showLoadFailure(file, "Map file", error)
+            }
+            return
+        }
+        Gdx.app.postRunnable {
+            progress.close()
+            if (com.unciv.UncivGame.Current.screen !== editorScreen) return@postRunnable
+            var phase = "Rulesets"
+            try {
+                val parameters = map.mapParameters
+                // В ранних картах базовый набор мог быть записан среди модов.
+                val base =
+                        parameters.mods.firstOrNull { RulesetCache[it]?.modOptions?.isBaseRuleset == true }
+                if (base != null) {
+                    parameters.baseRuleset = base
+                    parameters.mods.remove(base)
+                }
+                val missing =
+                        (parameters.mods + parameters.baseRuleset).filter { it !in RulesetCache }
+                if (missing.isNotEmpty()) {
+                    ToastPopup("Missing mods: [${missing.joinToString()}]", editorScreen)
+                    return@postRunnable
+                }
+                val ruleset = RulesetCache.getComplexRuleset(parameters)
+                phase = "Map Options"
+                val errors = map.getRulesetIncompatibility(ruleset)
+                if (errors.isNotEmpty()) map.removeMissingTerrainModReferences(ruleset)
+                phase = "Map editor"
+                editorScreen.loadMap(map, ruleset)
+                if (errors.isNotEmpty()) {
+                    val message = "{This map has errors:}\n\n" + errors.sorted()
+                        .joinToString("\n") { it.tr() } +
+                            "\n\n{The incompatible elements have been removed.}"
+                    ToastPopup(message, editorScreen, 4000L)
+                }
+            } catch (error: Exception) {
+                Gdx.input.inputProcessor = editorScreen.stage
+                showLoadFailure(file, phase, error)
             }
         }
     }
 
     fun noMapsAvailable() = mapFiles.noMapsAvailable()
+
+    /** Оставляем причину на экране до закрытия. Подробный отчёт копируется только по нажатию пользователя. */
+    private fun showLoadFailure(file: FileHandle, phase: String, error: Exception) {
+        val context = "MapEditor / $phase / ${file.name()}"
+        Log.error(context, error)
+        if (com.unciv.UncivGame.Current.screen !== editorScreen) return
+        val root = generateSequence<Throwable>(error) { it.cause }.take(16).last()
+        val reason = if (error is UncivShowableException) error.message.orEmpty().tr()
+        else root.message.orEmpty().lineSequence().firstOrNull().orEmpty().take(240)
+        val summary = "${file.name()} • ${phase.tr()}\n${root.javaClass.simpleName}\n$reason"
+        Popup(editorScreen).apply {
+            addGoodSizedLabel("Error loading map!").row()
+            // Имя файла и сообщение исключения не должны интерпретироваться как ключи перевода.
+            addGoodSizedLabel("").apply { actor.setText(summary) }.row()
+            addButton("Copy to clipboard") {
+                Gdx.app.clipboard.contents = "$context\n${error.stackTraceToString()}"
+            }.row()
+            addCloseButton()
+            open()
+        }
+    }
 }

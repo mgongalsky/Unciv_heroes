@@ -2,14 +2,14 @@ package com.unciv.pure.domain.army
 
 import com.unciv.pure.domain.troop.Troop
 
-/**
- * Независимый снимок армии для копирования города: новые слоты, войска и изменяемый строй.
- * Существующий контракт ArmyInfo.clone других потребителей этим расширением не меняется.
- */
+/** Независимый снимок армии с отдельными слотами, войсками и изменяемым строем. */
 fun Army.deepCopy(): Army = Army(maxSlots, getAllTroops().map { it?.copyForArmy() }.toTypedArray())
 
-/** Сохраняет ID и текущее боевое состояние войска, но отделяет изменяемые данные копии. */
-private fun Troop.copyForArmy(): Troop = Troop(
+/** При миграции можно заполнить отсутствующие номер и бонус, сохранив текущее боевое состояние. */
+internal fun Troop.copyForArmy(
+    id: Int = this.id,
+    supportBonusPercent: Int = this.supportBonusPercent
+): Troop = Troop(
     unitName = unitName,
     amount = amount,
     speed = speed,
@@ -27,7 +27,6 @@ private fun Troop.copyForArmy(): Troop = Troop(
 ).also {
     // Конструктор может нормализовать строй; снимок должен сохранить точное исходное состояние.
     it.formation = formation.copy()
-    // Эти профили разделяются как значения; изменяемый строй выше скопирован отдельно.
     it.flanking = flanking
     it.rangedShot = rangedShot
     it.ignoresMovementFormationPenalty = ignoresMovementFormationPenalty

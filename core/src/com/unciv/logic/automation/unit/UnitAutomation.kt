@@ -4,9 +4,6 @@ import com.unciv.Constants
 import com.unciv.logic.automation.Automation
 import com.unciv.logic.automation.civilization.NextTurnAutomation
 import com.unciv.logic.battle.Battle
-import com.unciv.logic.battle.BattleDamage
-import com.unciv.logic.battle.CityCombatant
-import com.unciv.logic.battle.ICombatant
 import com.unciv.logic.battle.MapUnitCombatant
 import com.unciv.logic.city.CityInfo
 import com.unciv.logic.civilization.ReligionState
@@ -76,7 +73,7 @@ object UnitAutomation {
         val reachableTilesThisTurn =
                 unit.movement.getDistanceToTiles().keys.filter { isGoodTileForFogBusting(unit, it) }
         if (reachableTilesThisTurn.any()) {
-            unit.movement.headTowards(reachableTilesThisTurn.random()) // Just pick one
+            unit.movement.headTowards(reachableTilesThisTurn.random(unit.civInfo.gameInfo.decisionRandom)) // Just pick one
             return true
         }
 
@@ -109,8 +106,8 @@ object UnitAutomation {
                 .filter { it.value.totalDistance == unit.currentMovement
                         && unit.getDamageFromTerrain(it.key) <= 0 // Don't end turn on damaging terrain for no good reason
                         && (!stayInTerritory || it.key.getOwner() == unit.civInfo) }
-        if (reachableTilesMaxWalkingDistance.any()) unit.movement.moveToTile(reachableTilesMaxWalkingDistance.toList().random().first)
-        else if (reachableTiles.any()) unit.movement.moveToTile(reachableTiles.keys.random())
+        if (reachableTilesMaxWalkingDistance.any()) unit.movement.moveToChosenTile(reachableTilesMaxWalkingDistance.toList().random(unit.civInfo.gameInfo.decisionRandom).first)
+        else if (reachableTiles.any()) unit.movement.moveToChosenTile(reachableTiles.keys.random(unit.civInfo.gameInfo.decisionRandom))
     }
 
     internal fun tryUpgradeUnit(unit: MapUnit): Boolean {
@@ -130,130 +127,74 @@ object UnitAutomation {
         return unit.isDestroyed // a successful upgrade action will destroy this unit
     }
 
+    /** Выполняет действия гражданских юнитов и армий, участвующих в боях на карте. */
     fun automateUnitMoves(unit: MapUnit) {
-        if (unit.civInfo.isBarbarian())
-            throw IllegalStateException("Barbarians is not allowed here.")
-
-        // Might die next turn - move!
+        check(!unit.civInfo.isBarbarian()) { "Barbarians are not allowed here." }
+        if (unit.isDestroyed || unit.baseUnit.movesLikeAirUnits() || unit.baseUnit.isNuclearWeapon()) return
+        if (!unit.isCivilian() && unit.hasUnique(UniqueType.SelfDestructs)) return
         if (unit.health <= unit.getDamageFromTerrain() && tryHealUnit(unit)) return
-
         if (unit.promotions.canBePromoted()) {
             val availablePromotions = unit.promotions.getAvailablePromotions()
-            if (availablePromotions.any())
-                unit.promotions.addPromotion(availablePromotions.toList().random().name)
+            if (availablePromotions.any()) unit.promotions.addPromotion(
+                availablePromotions.toList().random(unit.civInfo.gameInfo.decisionRandom).name
+            )
         }
-
         if (unit.isCivilian()) {
             if (tryRunAwayIfNeccessary(unit)) return
-
-            if (unit.hasUnique(UniqueType.FoundCity))
-                return SpecificUnitAutomation.automateSettlerActions(unit)
-
-            if (unit.hasUniqueToBuildImprovements)
-                return WorkerAutomation.automateWorkerAction(unit)
-
-            if (unit.hasUnique(UniqueType.MayFoundReligion)
-                && unit.civInfo.religionManager.religionState < ReligionState.Religion
-                && unit.civInfo.religionManager.mayFoundReligionAtAll(unit)
+            if (unit.hasUnique(UniqueType.FoundCity)) return SpecificUnitAutomation.automateSettlerActions(
+                unit
             )
-                return SpecificUnitAutomation.foundReligion(unit)
-
-            if (unit.hasUnique(UniqueType.MayEnhanceReligion)
-                && unit.civInfo.religionManager.religionState < ReligionState.EnhancedReligion
-                && unit.civInfo.religionManager.mayEnhanceReligionAtAll(unit)
+            if (unit.hasUniqueToBuildImprovements) return WorkerAutomation.automateWorkerAction(unit)
+            if (unit.hasUnique(UniqueType.MayFoundReligion) &&
+                    unit.civInfo.religionManager.religionState < ReligionState.Religion &&
+                    unit.civInfo.religionManager.mayFoundReligionAtAll(unit)
+            ) return SpecificUnitAutomation.foundReligion(unit)
+            if (unit.hasUnique(UniqueType.MayEnhanceReligion) &&
+                    unit.civInfo.religionManager.religionState < ReligionState.EnhancedReligion &&
+                    unit.civInfo.religionManager.mayEnhanceReligionAtAll(unit)
+            ) return SpecificUnitAutomation.enhanceReligion(unit)
+            if (unit.hasUnique(UniqueType.CreateWaterImprovements)) return SpecificUnitAutomation.automateWorkBoats(
+                unit
             )
-                return SpecificUnitAutomation.enhanceReligion(unit)
-
-            if (unit.hasUnique(UniqueType.CreateWaterImprovements))
-                return SpecificUnitAutomation.automateWorkBoats(unit)
-
-            // We try to add any unit in the capital we can, though that might not always be desirable
-            // For now its a simple option to allow AI to win a science victory again
-            if (unit.hasUnique(UniqueType.AddInCapital))
-                return SpecificUnitAutomation.automateAddInCapital(unit)
-
-            //todo this now supports "Great General"-like mod units not combining 'aura' and citadel
-            // abilities, but not additional capabilities if automation finds no use for those two
+            if (unit.hasUnique(UniqueType.AddInCapital)) return SpecificUnitAutomation.automateAddInCapital(
+                unit
+            )
             if (unit.hasStrengthBonusInRadiusUnique && SpecificUnitAutomation.automateGreatGeneral(
                         unit
                     )
-            )
-                return
-            if (unit.hasCitadelPlacementUnique && SpecificUnitAutomation.automateCitadelPlacer(unit))
-                return
+            ) return
+            if (unit.hasCitadelPlacementUnique && SpecificUnitAutomation.automateCitadelPlacer(unit)) return
             if (unit.hasCitadelPlacementUnique || unit.hasStrengthBonusInRadiusUnique)
                 return SpecificUnitAutomation.automateGreatGeneralFallback(unit)
-
-            if (unit.civInfo.religionManager.maySpreadReligionAtAll(unit))
-                return SpecificUnitAutomation.automateMissionary(unit)
-
-            if (unit.hasUnique(UniqueType.PreventSpreadingReligion) || unit.canDoReligiousAction(Constants.removeHeresy))
+            if (unit.civInfo.religionManager.maySpreadReligionAtAll(unit)) return SpecificUnitAutomation.automateMissionary(
+                unit
+            )
+            if (unit.hasUnique(UniqueType.PreventSpreadingReligion) || unit.canDoReligiousAction(
+                        Constants.removeHeresy
+                    )
+            )
                 return SpecificUnitAutomation.automateInquisitor(unit)
-
             if (unit.hasUnique(UniqueType.ConstructImprovementConsumingUnit))
-            // catch great prophet for civs who can't found/enhance/spread religion
-                return SpecificUnitAutomation.automateImprovementPlacer(unit) // includes great people plus moddable units
-
-            // ToDo: automation of great people skills (may speed up construction, provides a science boost, etc.)
-
-            return // The AI doesn't know how to handle unknown civilian units
+                return SpecificUnitAutomation.automateImprovementPlacer(unit)
+            return
         }
-
-        if (unit.baseUnit.isAirUnit() && unit.canIntercept())
-            return SpecificUnitAutomation.automateFighter(unit)
-
-        if (unit.baseUnit.isAirUnit())
-            return SpecificUnitAutomation.automateBomber(unit)
-
-        if (unit.baseUnit.isNuclearWeapon())
-            return SpecificUnitAutomation.automateNukes(unit)
-
-        if (unit.hasUnique(UniqueType.SelfDestructs))
-            return SpecificUnitAutomation.automateMissile(unit)
-
-        if (tryGoToRuinAndEncampment(unit)) {
-            if (unit.currentMovement == 0f) return
-        }
-
+        if (tryGoToRuinAndEncampment(unit) && unit.currentMovement == 0f) return
         if (tryUpgradeUnit(unit)) return
-
-        // Accompany settlers
         if (tryAccompanySettlerOrGreatPerson(unit)) return
-
         if (tryHeadTowardsSiegedCity(unit)) return
-
-        if (unit.health < 50 && tryHealUnit(unit)) return // do nothing but heal
-
-        // if a embarked melee unit can land and attack next turn, do not attack from water.
+        if (unit.health < 50 && tryHealUnit(unit)) return
         if (BattleHelper.tryDisembarkUnitToAttackPosition(unit)) return
-
-        // if there is an attackable unit in the vicinity, attack!
         if (tryAttacking(unit)) return
-
         if (tryTakeBackCapturedCity(unit)) return
-
         if (tryGarrisoningUnit(unit)) return
-
         if (unit.health < 80 && tryHealUnit(unit)) return
-
-        // move towards the closest reasonably attackable enemy unit within 3 turns of movement (and 5 tiles range)
         if (tryAdvanceTowardsCloseEnemy(unit)) return
-
         if (unit.health < 100 && tryHealUnit(unit)) return
-
-        // Focus all units without a specific target on the enemy city closest to one of our cities
         if (tryHeadTowardsEnemyCity(unit)) return
-
         if (tryHeadTowardsEncampment(unit)) return
-
-        // else, try to go to unreached tiles
         if (tryExplore(unit)) return
-
         if (tryFogBust(unit)) return
-
-        // Idle CS units should wander so they don't obstruct players so much
-        if (unit.civInfo.isCityState())
-            wander(unit, stayInTerritory = true)
+        if (unit.civInfo.isCityState()) wander(unit, stayInTerritory = true)
     }
 
     /** @return true only if the unit has 0 movement left */
@@ -277,72 +218,56 @@ object UnitAutomation {
         return true
     }
 
+    /** Выбирает место лечения с учётом опасной местности и видимых вражеских армий. */
     private fun tryHealUnit(unit: MapUnit): Boolean {
-        if (unit.baseUnit.isRanged() && unit.hasUnique(UniqueType.HealsEvenAfterAction))
-            return false // will heal anyway, and attacks don't hurt
-
+        if (unit.baseUnit.isRanged() && unit.hasUnique(UniqueType.HealsEvenAfterAction)) return false
         if (tryPillageImprovement(unit)) return true
-        val unitDistanceToTiles = unit.movement.getDistanceToTiles()
-        if (unitDistanceToTiles.isEmpty()) return true // can't move, so...
-
-        val currentUnitTile = unit.getTile()
-
-        val nearbyRangedEnemyUnits = unit.currentTile.getTilesInDistance(3)
-                .flatMap { tile -> tile.getUnits().filter { unit.civInfo.isAtWarWith(it.civInfo) } }
-
-        val tilesInRangeOfAttack = nearbyRangedEnemyUnits
-                .flatMap { it.getTile().getTilesInDistance(it.getRange()) }
-
-        val tilesWithinBombardmentRange = unit.currentTile.getTilesInDistance(3)
-                .filter { it.isCityCenter() && it.getCity()!!.civInfo.isAtWarWith(unit.civInfo) }
-                .flatMap { it.getTilesInDistance(it.getCity()!!.range) }
-
-        val tilesWithTerrainDamage = unit.currentTile.getTilesInDistance(3)
-                .filter { unit.getDamageFromTerrain(it) > 0 }
-
-        val dangerousTiles = (tilesInRangeOfAttack + tilesWithinBombardmentRange + tilesWithTerrainDamage).toHashSet()
-
-
-        val viableTilesForHealing = unitDistanceToTiles.keys
-                .filter { it !in dangerousTiles && unit.movement.canMoveTo(it) }
-        val tilesByHealingRate = viableTilesForHealing.groupBy { unit.rankTileForHealing(it) }
-
-        if (tilesByHealingRate.keys.all { it == 0 }) { // We can't heal here at all! We're probably embarked
+        val reach = unit.movement.getDistanceToTiles()
+        if (reach.isEmpty()) return true
+        val origin = unit.currentTile
+        val civ = unit.civInfo
+        val threatened = origin.getTilesInDistance(3)
+            .filter { it in civ.viewableTiles }
+            .mapNotNull { it.militaryUnit }
+            .filter { enemy ->
+                enemy.civInfo !== civ && (enemy.isMonster || civ.isAtWarWith(enemy.civInfo)) &&
+                        (!enemy.isInvisible(civ) || enemy.currentTile in civ.viewableInvisibleUnitsTiles) &&
+                        enemy.army.getAllTroops().any { it != null && it.currentAmount > 0 }
+            }
+            .flatMap { it.currentTile.getTilesInDistance(1) }.toHashSet()
+        val tilesByHealingRate = reach.keys
+            .filter {
+                it !in threatened && unit.getDamageFromTerrain(it) <= 0 && unit.movement.canMoveTo(
+                    it
+                )
+            }
+            .groupBy { unit.rankTileForHealing(it) }
+        if (tilesByHealingRate.keys.all { it == 0 }) {
             if (!unit.baseUnit.movesLikeAirUnits()) {
-                val reachableCityTile = unit.civInfo.cities.asSequence()
-                    .map { it.getCenterTile() }
-                    .sortedBy { it.aerialDistanceTo(unit.currentTile) }
-                    .firstOrNull { unit.movement.canReach(it) }
-                if (reachableCityTile != null) unit.movement.headTowards(reachableCityTile)
-                else wander(unit)
+                val city = civ.cities.asSequence().map { it.getCenterTile() }
+                    .sortedBy { it.aerialDistanceTo(origin) }
+                    .firstOrNull {
+                        it !in threatened && unit.getDamageFromTerrain(it) <= 0 && unit.movement.canReach(
+                            it
+                        )
+                    }
+                if (city != null) unit.movement.headTowards(city) else wander(unit)
                 return true
             }
-            // Try to get closer to an empty city
-            val emptyCities = unit.civInfo.cities.asSequence()
-                .map { it.getCenterTile() }
-                .filter { unit.movement.canMoveTo(it) }
-            if (emptyCities.none()) return false // Nowhere to move to heal
-
-            val nextTileToMove = unitDistanceToTiles.keys
-                .filter { unit.movement.canMoveTo(it) }
-                .minByOrNull { tile ->
-                    emptyCities.minOf { city ->
-                        city.aerialDistanceTo(tile)
-                    }
-                } ?: return false
-
-            unit.movement.moveToTile(nextTileToMove)
-            return true
+            val emptyCities =
+                    civ.cities.map { it.getCenterTile() }.filter { unit.movement.canMoveTo(it) }
+            if (emptyCities.isEmpty()) return false
+            val next = reach.keys.filter { unit.movement.canMoveTo(it) }
+                .minByOrNull { tile -> emptyCities.minOf { it.aerialDistanceTo(tile) } }
+                ?: return false
+            return unit.movement.moveToChosenTile(next)
         }
-
-        val bestTilesForHealing = tilesByHealingRate.maxByOrNull { it.key }!!.value
-        val bestTileForHealing = bestTilesForHealing.maxByOrNull { it.getDefensiveBonus() }!!
-        val bestTileForHealingRank = unit.rankTileForHealing(bestTileForHealing)
-
-        if (currentUnitTile != bestTileForHealing
-                && bestTileForHealingRank > unit.rankTileForHealing(currentUnitTile) - unit.getDamageFromTerrain())
-            unit.movement.moveToTile(bestTileForHealing)
-
+        val best = tilesByHealingRate.maxByOrNull { it.key }?.value
+            ?.maxByOrNull { it.getDefensiveBonus() } ?: return false
+        if (origin != best && (origin in threatened ||
+                        unit.rankTileForHealing(best) > unit.rankTileForHealing(origin) - unit.getDamageFromTerrain()) &&
+                !unit.movement.moveToChosenTile(best)
+        ) return false
         unit.fortifyIfCan()
         return true
     }
@@ -358,59 +283,40 @@ object UnitAutomation {
 
         if (tilesThatCanWalkToAndThenPillage.isEmpty()) return false
         val tileToPillage = tilesThatCanWalkToAndThenPillage.maxByOrNull { it.getDefensiveBonus() }!!
-        if (unit.getTile() != tileToPillage)
-            unit.movement.moveToTile(tileToPillage)
+        if (unit.getTile() != tileToPillage && !unit.movement.moveToChosenTile(tileToPillage)) return false
 
         UnitActions.getPillageAction(unit)?.action?.invoke()
         return unit.currentMovement == 0f
     }
 
-    fun getBombardTargets(city: CityInfo): Sequence<TileInfo> =
-            city.getCenterTile().getTilesInDistance(city.range)
-                    .filter { BattleHelper.containsAttackableEnemy(it, CityCombatant(city)) }
-
-    /** Move towards the closest attackable enemy of the [unit].
-     *
-     *  Limited by [CLOSE_ENEMY_TURNS_AWAY_LIMIT] and [CLOSE_ENEMY_TILES_AWAY_LIMIT].
-     *  Tiles attack from which would result in instant death of the [unit] are ignored. */
+    /** Выбирает безопасную клетку подхода к видимому противнику с посильной армией. */
     private fun tryAdvanceTowardsCloseEnemy(unit: MapUnit): Boolean {
-        // this can be sped up if we check each layer separately
-        val unitDistanceToTiles = unit.movement.getDistanceToTilesWithinTurn(
-                unit.getTile().position,
-                unit.getMaxMovement() * CLOSE_ENEMY_TURNS_AWAY_LIMIT
+        val origin = unit.currentTile
+        val reach = unit.movement.getDistanceToTilesWithinTurn(
+            origin.position, unit.getMaxMovement() * CLOSE_ENEMY_TURNS_AWAY_LIMIT
         )
-        var closeEnemies = BattleHelper.getAttackableEnemies(
-            unit,
-            unitDistanceToTiles,
-            tilesToCheck = unit.getTile().getTilesInDistance(CLOSE_ENEMY_TILES_AWAY_LIMIT).toList()
-        ).filter { attackableTile ->
-            val defender = Battle.getMapCombatantOfTile(attackableTile.tileToAttack)
-            if (defender == null) {
-                //println("No valid defender found for tile: ${attackableTile.tileToAttack.position}")
-                return@filter false
+        val candidates = BattleHelper.getAttackableEnemies(
+            unit, reach,
+            tilesToCheck = origin.getTilesInDistance(CLOSE_ENEMY_TILES_AWAY_LIMIT).toList()
+        )
+        val decisions = hashMapOf<TileInfo, Boolean>()
+        val closest = candidates.asSequence()
+            .filter { it.tileToAttackFrom !== origin && unit.getDamageFromTerrain(it.tileToAttackFrom) <= 0 }
+            .filter { candidate ->
+                decisions.getOrPut(candidate.tileToAttack) {
+                    com.unciv.logic.battle.WorldBattleThreat.shouldAttack(
+                        unit,
+                        candidate.tileToAttack
+                    )
+                }
             }
-
-            // Calculate if attacking would be safe (unit won't be 1-shot)
-            val damageToAttacker = BattleDamage.calculateDamageToAttacker(
-                MapUnitCombatant(unit),
-                defender
-            ) + unit.getDamageFromTerrain(attackableTile.tileToAttackFrom)
-
-            // Only keep enemies that don't 1-shot the attacker
-            damageToAttacker < unit.health
-        }
-
-        if (unit.baseUnit.isRanged())
-            closeEnemies = closeEnemies.filterNot { it.tileToAttack.isCityCenter() && it.tileToAttack.getCity()!!.health == 1 }
-
-        val closestEnemy = closeEnemies.filter { unit.getDamageFromTerrain(it.tileToAttackFrom) <= 0 }  // Don't attack from a mountain
-                                        .minByOrNull { it.tileToAttack.aerialDistanceTo(unit.getTile()) }
-
-        if (closestEnemy != null) {
-            unit.movement.headTowards(closestEnemy.tileToAttackFrom)
-            return true
-        }
-        return false
+            .minWithOrNull(compareBy<com.unciv.models.AttackableTile> {
+                it.tileToAttack.aerialDistanceTo(origin)
+            }.thenByDescending { it.movementLeftAfterMovingToAttackTile }
+                .thenBy { it.tileToAttack.position.x }.thenBy { it.tileToAttack.position.y })
+            ?: return false
+        unit.movement.headTowards(closest.tileToAttackFrom)
+        return unit.currentTile !== origin
     }
 
     private fun tryAccompanySettlerOrGreatPerson(unit: MapUnit): Boolean {
@@ -448,81 +354,51 @@ object UnitAutomation {
         return unit.currentMovement == 0f
     }
 
+    /** Выбирает видимый вражеский город, к которому армия может подойти для тактического боя. */
     fun tryHeadTowardsEnemyCity(unit: MapUnit): Boolean {
-        if (unit.civInfo.cities.isEmpty()) return false
-
-        // only focus on *attacking* 1 enemy at a time otherwise you'll lose on both fronts
-
-        val enemies = unit.civInfo.getKnownCivs()
-            .filter { unit.civInfo.isAtWarWith(it) && it.cities.isNotEmpty() }
-
-        val closestEnemyCity = enemies
-            .mapNotNull { NextTurnAutomation.getClosestCities(unit.civInfo, it) }
-            .minByOrNull { it.aerialDistance }?.city2
-          ?: return false // no attackable cities found
-
-        // Our main attack target is the closest city, but we're fine with deviating from that a bit
-        var enemyCitiesByPriority = closestEnemyCity.civInfo.cities
-            .associateWith { it.getCenterTile().aerialDistanceTo(closestEnemyCity.getCenterTile()) }
-            .filterNot { it.value > 10 } // anything 10 tiles away from the target is irrelevant
-            .asSequence().sortedBy { it.value }.map { it.key } // sort the list by closeness to target - least is best!
-
-        if (unit.baseUnit.isRanged()) // ranged units don't harm capturable cities, waste of a turn
-            enemyCitiesByPriority = enemyCitiesByPriority.filterNot { it.health == 1 }
-
-        val closestReachableEnemyCity = enemyCitiesByPriority
-                .firstOrNull { unit.movement.canReach(it.getCenterTile()) }
-
-        if (closestReachableEnemyCity != null) {
-            return headTowardsEnemyCity(unit, closestReachableEnemyCity.getCenterTile())
+        if (unit.isDestroyed || !unit.canAttack() || unit.isCivilian() ||
+                unit.hasUnique(com.unciv.models.ruleset.unique.UniqueType.CannotAttack) ||
+                unit.army.getAllTroops().none { it != null && it.currentAmount > 0 }
+        ) return false
+        val civ = unit.civInfo
+        val origin = unit.currentTile
+        val attacker = com.unciv.logic.battle.MapUnitCombatant(unit)
+        val targets = civ.getKnownCivs().asSequence()
+            .filter { civ.isAtWarWith(it) }
+            .flatMap { it.cities.asSequence() }
+            .map { it.getCenterTile() }
+            .filter {
+                it in civ.viewableTiles && BattleHelper.containsAttackableEnemy(
+                    it,
+                    attacker
+                )
+            }
+            .sortedWith(compareBy<TileInfo> { it.aerialDistanceTo(origin) }
+                .thenBy { it.position.x }.thenBy { it.position.y })
+        for (target in targets) {
+            if (!com.unciv.logic.battle.WorldBattleThreat.shouldAttack(unit, target)) continue
+            if (origin.aerialDistanceTo(target) == 1) return false
+            if (headTowardsEnemyCity(unit, target)) return true
         }
         return false
     }
 
 
+    /** Подводит героя к свободной соседней клетке, исключая опасную местность и сам центр города. */
     private fun headTowardsEnemyCity(unit: MapUnit, closestReachableEnemyCity: TileInfo): Boolean {
-        val unitDistanceToTiles = unit.movement.getDistanceToTiles()
-        val unitRange = unit.getRange()
-
-        if (unitRange > 2) { // long-ranged unit, should never be in a bombardable position
-            val tilesInBombardRange = closestReachableEnemyCity.getTilesInDistance(2).toSet()
-            val tileToMoveTo =
-                    unitDistanceToTiles.asSequence()
-                            .filter {
-                                it.key.aerialDistanceTo(closestReachableEnemyCity) <=
-                                        unitRange && it.key !in tilesInBombardRange
-                                        && unit.getDamageFromTerrain(it.key) <= 0 // Don't set up on a mountain
-                            }
-                        .minByOrNull { it.value.totalDistance }?.key
-
-            // move into position far away enough that the bombard doesn't hurt
-            if (tileToMoveTo != null) {
-                unit.movement.headTowards(tileToMoveTo)
-                return true
-            }
-            return false
-        }
-
-        val numberOfUnitsAroundCity = closestReachableEnemyCity.getTilesInDistance(4)
-                .count { it.militaryUnit != null && it.militaryUnit!!.civInfo == unit.civInfo }
-
-        if (numberOfUnitsAroundCity < 3) {
-            // don't head straight to the city, try to head to landing grounds -
-            // this is against tha AI's brilliant plan of having everyone embarked and attacking via sea when unnecessary.
-            val tileToHeadTo = closestReachableEnemyCity.getTilesInDistanceRange(3..4)
-                    .filter { it.isLand && unit.getDamageFromTerrain(it) <= 0 } // Don't head for hurty terrain
-                    .sortedBy { it.aerialDistanceTo(unit.currentTile) }
-                    .firstOrNull { (unit.movement.canMoveTo(it) || it == unit.currentTile) && unit.movement.canReach(it) }
-
-            if (tileToHeadTo != null) { // no need to worry, keep going as the movement alg. says
-                unit.movement.headTowards(tileToHeadTo)
-            }
-            return true
-        }
-
-        unit.movement.headTowards(closestReachableEnemyCity) // go for it!
-
-        return true
+        val origin = unit.currentTile
+        val approach = closestReachableEnemyCity.getTilesInDistance(1).asSequence()
+            .filter { it.aerialDistanceTo(closestReachableEnemyCity) == 1 && it !== origin }
+            .filter { unit.getDamageFromTerrain(it) <= 0 && unit.movement.canMoveTo(it) }
+            .sortedWith(compareBy<TileInfo> { it.aerialDistanceTo(origin) }
+                .thenBy { it.position.x }.thenBy { it.position.y })
+            .firstOrNull { unit.movement.canReach(it) } ?: return false
+        val destination = unit.movement.getTileToMoveToThisTurn(approach) ?: return false
+        if (destination === origin || destination === closestReachableEnemyCity ||
+                unit.getDamageFromTerrain(destination) > 0 || !unit.movement.canMoveTo(destination)
+        ) return false
+        unit.movement.headTowards(approach)
+        return unit.currentTile !== origin
     }
 
     fun tryEnterOwnClosestCity(unit: MapUnit): Boolean {
@@ -534,38 +410,6 @@ object UnitAutomation {
 
         unit.movement.headTowards(closestCity.getCenterTile())
         return true
-    }
-
-    fun tryBombardEnemy(city: CityInfo): Boolean {
-        if (!city.canBombard()) return false
-        val enemy = chooseBombardTarget(city)
-            ?: return false
-        Battle.attack(CityCombatant(city), enemy)
-        return true
-    }
-
-    private fun chooseBombardTarget(city: CityInfo): ICombatant? {
-        var targets = getBombardTargets(city).map { Battle.getMapCombatantOfTile(it)!! }
-        if (targets.none()) return null
-
-        val siegeUnits = targets
-                .filter { it is MapUnitCombatant && it.unit.baseUnit.isProbablySiegeUnit() }
-        val nonEmbarkedSiege = siegeUnits.filter { it is MapUnitCombatant && !it.unit.isEmbarked() }
-        if (nonEmbarkedSiege.any()) targets = nonEmbarkedSiege
-        else if (siegeUnits.any()) targets = siegeUnits
-        else {
-            val rangedUnits = targets
-                    .filter { it.isRanged() }
-            if (rangedUnits.any()) targets = rangedUnits
-        }
-
-        val hitsToKill = targets.associateWith { it.getHealth().toFloat() / BattleDamage.calculateDamageToDefender(
-            CityCombatant(city),
-            it
-        ).toFloat().coerceAtLeast(1f) }
-        val target = hitsToKill.filter { it.value <= 1 }.maxByOrNull { it.key.getAttackingStrength() }?.key
-        if (target != null) return target
-        return hitsToKill.minByOrNull { it.value }?.key
     }
 
     private fun tryTakeBackCapturedCity(unit: MapUnit): Boolean {
@@ -662,7 +506,7 @@ object UnitAutomation {
         val enterableCity = reachableTiles.keys
             .firstOrNull { it.isCityCenter() && unit.movement.canMoveTo(it) }
         if (enterableCity != null) {
-            unit.movement.moveToTile(enterableCity)
+            unit.movement.moveToChosenTile(enterableCity)
             return
         }
         val defensiveUnit = reachableTiles.keys
@@ -670,14 +514,14 @@ object UnitAutomation {
                 it.militaryUnit != null && it.militaryUnit!!.civInfo == unit.civInfo && it.civilianUnit == null
             }
         if (defensiveUnit != null) {
-            unit.movement.moveToTile(defensiveUnit)
+            unit.movement.moveToChosenTile(defensiveUnit)
             return
         }
         val tileFurthestFromEnemy = reachableTiles.keys
             .filter { unit.movement.canMoveTo(it) && unit.getDamageFromTerrain(it) < unit.health }
             .maxByOrNull { countDistanceToClosestEnemy(unit, it) }
             ?: return // can't move anywhere!
-        unit.movement.moveToTile(tileFurthestFromEnemy)
+        unit.movement.moveToChosenTile(tileFurthestFromEnemy)
     }
 
 

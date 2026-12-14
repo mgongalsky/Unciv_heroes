@@ -107,17 +107,7 @@ class ArmyManager(
         }
     }
 
-    /**
-     * Splits a troop into two separate slots within the same or different armies.
-     * The newly created troop will receive the hero reference from the target army.
-     *
-     * @param sourceArmy The army containing the troop to split.
-     * @param sourceIndex The index of the troop to split in the source army.
-     * @param targetArmy The army where the split portion will be placed.
-     * @param targetIndex The index in the target army where the split portion will go.
-     * @param finalFirstTroopCount The final number of units that should remain in the source troop.
-     * @return True if the split was successful, false otherwise.
-     */
+    /** При разделении новый отряд получает ID мира назначения. Проверки и создание предшествуют изменению исходного слота. */
     fun splitTroop(
         sourceArmy: ArmyInfo,
         sourceIndex: Int,
@@ -126,34 +116,25 @@ class ArmyManager(
         finalFirstTroopCount: Int
     ): Boolean {
         val sourceTroop = sourceArmy.getTroopAt(sourceIndex) ?: return false
-
-        // Validate the final count for the source troop
+        if (targetIndex !in 0 until targetArmy.maxSlots) return false
         if (finalFirstTroopCount < 0 || finalFirstTroopCount >= sourceTroop.amount) return false
-
         val targetTroop = targetArmy.getTroopAt(targetIndex)
         val splitAmount = sourceTroop.amount - finalFirstTroopCount
-
         if (targetTroop == null) {
-            // Update the source troop count
+            val world = targetArmy.sessionWorld ?: sourceArmy.sessionWorld
+            val source =
+                world?.let { com.unciv.pure.domain.troop.RulesetTroopDefinitionSource(it.ruleSet) }
+                    ?: troopDefinitionSource
+            val newTroop =
+                TroopFactory.create(sourceTroop.unitName, splitAmount, source, world?.sessionIds)
             sourceTroop.amount = finalFirstTroopCount
             sourceArmy.setTroopAt(sourceIndex, sourceTroop)
-
-            // Create a new troop for the target slot with the split amount,
-            // passing along civInfo and setting hero from targetArmy.
-            val newTroop = TroopFactory.create(sourceTroop.unitName, splitAmount, troopDefinitionSource)
             targetArmy.setTroopAt(targetIndex, newTroop)
         } else if (targetTroop.unitName == sourceTroop.unitName) {
-            // Combine with the existing troop in the target slot.
             targetTroop.amount += splitAmount
             sourceTroop.amount = finalFirstTroopCount
-            if (sourceTroop.amount == 0) {
-                sourceArmy.removeTroopAt(sourceIndex)
-            }
-            // Update target troop's hero reference (if needed).
-            //targetTroop.hero = targetArmy.hero
-        } else {
-            return false // Invalid target: different troop types.
-        }
+            if (sourceTroop.amount == 0) sourceArmy.removeTroopAt(sourceIndex)
+        } else return false
         return true
     }
 }

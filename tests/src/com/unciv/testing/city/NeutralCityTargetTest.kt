@@ -24,7 +24,7 @@ class NeutralCityTargetTest {
         setTransients()
     }
 
-    /** Цель доступна только с соседних клеток; сам поиск не начинает бой и не меняет город. */
+    /** Цель доступна только с соседних клеток. Сам поиск не начинает бой и не меняет город. */
     @Test
     fun neutralTargetUsesOnlyAdjacentApproachesWithoutChangingOwnership() {
         val previousInput = Gdx.input
@@ -35,7 +35,12 @@ class NeutralCityTargetTest {
                 val city = city(fixture)
                 val hero = fixture.civilization.placeUnitNearTile(Vector2(3f, 0f), "Warrior")!!
                 hero.army = ArmyInfo(fixture.civilization, 2).apply { addUnits("Spearman", 10) }
+                fixture.civilization.updateViewableTiles()
                 val center = city.getCenterTile()
+                assertTrue(
+                    "Герой должен видеть соседний город",
+                    center in fixture.civilization.viewableTiles
+                )
                 assertTrue(BattleHelper.containsAttackableEnemy(center, MapUnitCombatant(hero)))
                 val targets = BattleHelper.getAttackableEnemies(
                     hero, hero.movement.getDistanceToTiles(), tilesToCheck = listOf(center)
@@ -68,6 +73,44 @@ class NeutralCityTargetTest {
                     hero, hero.movement.getDistanceToTiles(), tilesToCheck = listOf(city.getCenterTile())
                 ).none { it.tileToAttack == city.getCenterTile() })
                 assertNull(city.ownerOrNull)
+            }
+        } finally {
+            Gdx.input = previousInput
+        }
+    }
+
+    /** Явный список клеток ограничивает поиск и не раскрывает гарнизон под туманом войны. */
+    @Test
+    fun explicitTargetsCannotRevealHiddenGarrison() {
+        val previousInput = Gdx.input
+        Gdx.input = MockInput()
+        try {
+            CityTestFixture().use { fixture ->
+                fixture.foundCity()
+                val city = city(fixture)
+                val hero = fixture.civilization.placeUnitNearTile(Vector2(3f, 0f), "Warrior")!!
+                hero.army = ArmyInfo(fixture.civilization, 2).apply { addUnits("Spearman", 10) }
+                fixture.civilization.updateViewableTiles()
+                val center = city.getCenterTile()
+                val reach = hero.movement.getDistanceToTiles()
+                fun targets() = BattleHelper.getAttackableEnemies(
+                    hero,
+                    reach,
+                    tilesToCheck = listOf(center),
+                    stayOnTile = true
+                )
+                assertTrue(
+                    "Видимый гарнизон должен быть доступен с текущей клетки",
+                    targets().any { it.tileToAttack == center })
+                val movement = hero.currentMovement
+                val attacks = hero.attacksThisTurn
+                fixture.civilization.viewableTiles = fixture.civilization.viewableTiles - center
+                assertTrue(targets().isEmpty())
+                assertNull(com.unciv.logic.battle.WorldBattleThreat.assess(hero, center))
+                assertEquals(movement, hero.currentMovement, 0f)
+                assertEquals(attacks, hero.attacksThisTurn)
+                assertNull(city.ownerOrNull)
+                assertEquals(1, city.garrisonInfo.getTroopAt(0)!!.currentAmount)
             }
         } finally {
             Gdx.input = previousInput

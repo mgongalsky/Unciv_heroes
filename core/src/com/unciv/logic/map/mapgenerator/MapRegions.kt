@@ -29,7 +29,7 @@ import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.random.Random
 
-class MapRegions (val ruleset: Ruleset){
+class MapRegions(val ruleset: Ruleset, private val regionRandom: Random) {
     companion object {
         val minimumFoodForRing = mapOf(1 to 1, 2 to 4, 3 to 4)
         val minimumProdForRing = mapOf(1 to 0, 2 to 0, 3 to 2)
@@ -364,7 +364,7 @@ class MapRegions (val ruleset: Ruleset){
 
         // Finally assign the remaining civs randomly
         for (civ in randomCivs) {
-            val startRegion = unpickedRegions.random()
+            val startRegion = unpickedRegions.random(regionRandom)
             assignCivToRegion(civ, startRegion)
             unpickedRegions.remove(startRegion)
         }
@@ -532,7 +532,7 @@ class MapRegions (val ruleset: Ruleset){
         if (innerProduction == 0 || (innerProduction < 2 && outerProduction < 8) || (minorCiv && innerProduction < 4)) {
             val hillSpot = startTile.neighbors
                     .filter { it.isLand && it.terrainFeatures.isEmpty() && !it.isAdjacentTo(Constants.freshWater) && !it.isImpassible() }
-                    .toList().randomOrNull()
+                    .toList().randomOrNull(regionRandom)
             val hillEquivalent = ruleset.terrains.values
                     .firstOrNull { it.type == TerrainType.TerrainFeature && it.production >= 2 && !it.hasUnique(UniqueType.RareFeature) }?.name
             if (hillSpot != null && hillEquivalent != null) {
@@ -542,7 +542,7 @@ class MapRegions (val ruleset: Ruleset){
 
         // Place Strategic Balance Resources
         if (tileMap.mapParameters.mapResources == MapResources.strategicBalance) {
-            val candidateTiles = startTile.getTilesInDistanceRange(1..2).shuffled() + startTile.getTilesAtDistance(3).shuffled()
+            val candidateTiles = startTile.getTilesInDistanceRange(1..2).shuffled(regionRandom) + startTile.getTilesAtDistance(3).shuffled(regionRandom)
             for (resource in ruleset.tileResources.values.filter { it.hasUnique(UniqueType.StrategicBalanceResource) }) {
                 if (tryAddingResourceToTiles(resource, 1, candidateTiles, majorDeposit = true) == 0) {
                     // Fallback mode - force placement, even on an otherwise inappropriate terrain. Do still respect water and impassible tiles!
@@ -563,8 +563,8 @@ class MapRegions (val ruleset: Ruleset){
                 it.resourceType == ResourceType.Strategic &&
                         (it.revealedBy == null ||
                         ruleset.technologies[it.revealedBy]!!.era() in earlyEras)
-            }.shuffled()
-            val candidateTiles = startTile.getTilesAtDistance(2).shuffled()
+            }.shuffled(regionRandom)
+            val candidateTiles = startTile.getTilesAtDistance(2).shuffled(regionRandom)
             for (resource in validResources) {
                 if (tryAddingResourceToTiles(resource, 1, candidateTiles, majorDeposit = false) > 0)
                     break
@@ -614,7 +614,7 @@ class MapRegions (val ruleset: Ruleset){
                     .filter { it.isLand && !it.isImpassible() && it.terrainFeatures.isEmpty() && it.resource == null }
             val candidateOuterSpots = startTile.getTilesAtDistance(2)
                     .filter { it.isLand && !it.isImpassible() && it.terrainFeatures.isEmpty() && it.resource == null }
-            val spot = candidateInnerSpots.shuffled().firstOrNull() ?: candidateOuterSpots.shuffled().firstOrNull()
+            val spot = candidateInnerSpots.shuffled(regionRandom).firstOrNull() ?: candidateOuterSpots.shuffled(regionRandom).firstOrNull()
             if (twoFoodTerrain != null && spot != null) {
                 spot.baseTerrain = twoFoodTerrain
             } else
@@ -636,7 +636,7 @@ class MapRegions (val ruleset: Ruleset){
         // Start with list of candidate plots sorted in ring order 1,2,3
         val candidatePlots = startTile.getTilesInDistanceRange(1..rangeForBonuses)
                 .filter { it.resource == null && oasisEquivalent !in it.terrainFeatureObjects }
-                .shuffled().sortedBy { it.aerialDistanceTo(startTile) }.toMutableList()
+                .shuffled(regionRandom).sortedBy { it.aerialDistanceTo(startTile) }.toMutableList()
 
         // Place food bonuses (and oases) as able
         while (bonusesNeeded > 0 && candidatePlots.isNotEmpty()) {
@@ -657,7 +657,7 @@ class MapRegions (val ruleset: Ruleset){
                     plot.addTerrainFeature(oasisEquivalent!!.name)
                     canPlaceOasis = false
                 } else {
-                    plot.setTileResource(validBonuses.random())
+                    plot.setTileResource(validBonuses.random(regionRandom), rng = regionRandom)
                 }
 
                 if (plot.aerialDistanceTo(startTile) == 1) {
@@ -696,12 +696,12 @@ class MapRegions (val ruleset: Ruleset){
 
         if(stoneTypeBonuses.isNotEmpty()) {
             while (stoneNeeded > 0 && grassTypePlots.isNotEmpty()) {
-                val plot = grassTypePlots.random()
+                val plot = grassTypePlots.random(regionRandom)
                 grassTypePlots.remove(plot)
 
                 if (plot.resource != null) continue
 
-                val bonusToPlace = stoneTypeBonuses.filter { plot.getLastTerrain().name in it.terrainsCanBeFoundOn }.randomOrNull()
+                val bonusToPlace = stoneTypeBonuses.filter { plot.getLastTerrain().name in it.terrainsCanBeFoundOn }.randomOrNull(regionRandom)
                 if (bonusToPlace != null) {
                     plot.resource = bonusToPlace.name
                     stoneNeeded--
@@ -910,8 +910,8 @@ class MapRegions (val ruleset: Ruleset){
                 val weightingUnique = it.getMatchingUniques(UniqueType.ResourceWeighting, regionConditional).firstOrNull()
                 val relativeWeight = if (weightingUnique == null) 1f else weightingUnique.params[0].toFloat()
                 relativeWeight / (1f + amountRegionsWithLuxury[it.name]!!)
-            }.shuffled()
-            region.luxury = candidateLuxuries.randomWeighted(modifiedWeights).name
+            }.shuffled(regionRandom)
+            region.luxury = candidateLuxuries.randomWeighted(modifiedWeights, regionRandom).name
             amountRegionsWithLuxury[region.luxury!!] = amountRegionsWithLuxury[region.luxury]!! + 1
         }
 
@@ -930,7 +930,7 @@ class MapRegions (val ruleset: Ruleset){
                 else
                     weightingUnique.params[0].toFloat()
             }
-            val luxury = candidateLuxuries.randomWeighted(weights).name
+            val luxury = candidateLuxuries.randomWeighted(weights, regionRandom).name
             cityStateLuxuries.add(luxury)
             amountRegionsWithLuxury[luxury] = 1
         }
@@ -938,7 +938,7 @@ class MapRegions (val ruleset: Ruleset){
         // Assign some resources as random placement.
         val remainingLuxuries = assignableLuxuries.filter {
             amountRegionsWithLuxury[it.name] == 0
-        }.map { it.name }.shuffled()
+        }.map { it.name }.shuffled(regionRandom)
         randomLuxuries.addAll(remainingLuxuries.drop(targetDisabledLuxuries))
     }
 
@@ -962,7 +962,7 @@ class MapRegions (val ruleset: Ruleset){
             minorCivRatio > 1.35f   -> 1
             else                    -> 0
         }
-        val unassignedCivs = civs.shuffled().toMutableList()
+        val unassignedCivs = civs.shuffled(regionRandom).toMutableList()
         if (minorCivPerRegion > 0) {
             regions.forEach {
                 val civsToAssign = unassignedCivs.take(minorCivPerRegion)
@@ -1051,7 +1051,7 @@ class MapRegions (val ruleset: Ruleset){
         tryPlaceMinorCivsInTiles(civAssignedToUninhabited, tileMap, uninhabitedHinterland)
         // Fallback to a random region for civs that couldn't be placed in the wilderness
         for (unplacedCiv in civAssignedToUninhabited) {
-            regions.random().assignedMinorCivs.add(unplacedCiv)
+            regions.random(regionRandom).assignedMinorCivs.add(unplacedCiv)
         }
 
         // Now place the ones assigned to specific regions.
@@ -1065,7 +1065,7 @@ class MapRegions (val ruleset: Ruleset){
      *  Will modify both [civsToPlace] and [tileList] as it goes! */
     private fun tryPlaceMinorCivsInTiles(civsToPlace: MutableList<CivilizationInfo>, tileMap: TileMap, tileList: MutableList<TileInfo>) {
         while (tileList.isNotEmpty() && civsToPlace.isNotEmpty()) {
-            val chosenTile = tileList.random()
+            val chosenTile = tileList.random(regionRandom)
             tileList.remove(chosenTile)
             val data = tileData[chosenTile.position]!!
             // If the randomly chosen tile is too close to a player or a city state, discard it
@@ -1108,12 +1108,12 @@ class MapRegions (val ruleset: Ruleset){
             val luxuryToPlace = ruleset.tileResources[region.luxury] ?: continue
             // First check 2 inner rings
             val firstPass = tileMap[region.startPosition!!].getTilesInDistanceRange(1..2)
-                    .shuffled().sortedBy { it.getTileFertility(false) } // Check bad tiles first
+                    .shuffled(regionRandom).sortedBy { it.getTileFertility(false) } // Check bad tiles first
             targetLuxuries -= tryAddingResourceToTiles(luxuryToPlace, targetLuxuries, firstPass, 0.5f) // Skip every 2nd tile on first pass
 
             if (targetLuxuries > 0) {
                 val secondPass = firstPass + tileMap[region.startPosition!!].getTilesAtDistance(3)
-                        .shuffled().sortedBy { it.getTileFertility(false) } // Check bad tiles first
+                        .shuffled(regionRandom).sortedBy { it.getTileFertility(false) } // Check bad tiles first
                 targetLuxuries -= tryAddingResourceToTiles(luxuryToPlace, targetLuxuries, secondPass)
             }
             if (targetLuxuries > 0) {
@@ -1132,10 +1132,10 @@ class MapRegions (val ruleset: Ruleset){
             // 75% probability that we first attempt to place a "city state" luxury, then a random or regional one
             // 25% probability of going the other way around
             val globalLuxuries = if (region?.luxury != null) randomLuxuries + listOf(region.luxury) else randomLuxuries
-            val candidateLuxuries = if (Random.nextInt(100) >= 25)
-                cityStateLuxuries.shuffled() + globalLuxuries.shuffled()
+            val candidateLuxuries = if (regionRandom.nextInt(100) >= 25)
+                cityStateLuxuries.shuffled(regionRandom) + globalLuxuries.shuffled(regionRandom)
             else
-                globalLuxuries.shuffled() + cityStateLuxuries.shuffled()
+                globalLuxuries.shuffled(regionRandom) + cityStateLuxuries.shuffled(regionRandom)
             // Now try adding one until we are successful
             for (luxury in candidateLuxuries) {
                 if (tryAddingResourceToTiles(ruleset.tileResources[luxury]!!, 1, tilesToCheck) > 0) break
@@ -1155,10 +1155,10 @@ class MapRegions (val ruleset: Ruleset){
             val resource = ruleset.tileResources[region.luxury] ?: continue
             if (isWaterOnlyResource(resource))
                 tryAddingResourceToTiles(resource, regionTargetNumber,
-                        tileMap.getTilesInRectangle(region.rect).filter { it.isWater && it.neighbors.any { neighbor -> neighbor.getContinent() == region.continentID } }.shuffled(),
+                        tileMap.getTilesInRectangle(region.rect).filter { it.isWater && it.neighbors.any { neighbor -> neighbor.getContinent() == region.continentID } }.shuffled(regionRandom),
                         0.4f, true, 4, 2)
             else
-                tryAddingResourceToTiles(resource, regionTargetNumber, region.tiles.asSequence().shuffled(), 0.4f,
+                tryAddingResourceToTiles(resource, regionTargetNumber, region.tiles.asSequence().shuffled(regionRandom), 0.4f,
                     true, 4, 2)
         }
         // Fourth add random luxuries
@@ -1170,10 +1170,10 @@ class MapRegions (val ruleset: Ruleset){
                 else -> 100
             }
             targetRandomLuxuries /= 100
-            targetRandomLuxuries += Random.nextInt(regions.size) // Add random number based on number of civs
+            targetRandomLuxuries += regionRandom.nextInt(regions.size) // Add random number based on number of civs
             val minimumRandomLuxuries = tileData.size.toFloat().pow(0.2f).toInt() // Approximately
-            val worldTiles = tileMap.values.asSequence().shuffled()
-            for ((index, luxury) in randomLuxuries.shuffled().withIndex()) {
+            val worldTiles = tileMap.values.asSequence().shuffled(regionRandom)
+            for ((index, luxury) in randomLuxuries.shuffled(regionRandom).withIndex()) {
                 val targetForThisLuxury = if (randomLuxuries.size > 8) targetRandomLuxuries / 10
                     else {
                     val minimum = max(3, minimumRandomLuxuries - index)
@@ -1194,11 +1194,11 @@ class MapRegions (val ruleset: Ruleset){
         if (tileMap.mapParameters.mapResources != MapResources.sparse) {
             for (region in regions) {
                 val tilesToCheck = tileMap[region.startPosition!!].getTilesInDistanceRange(1..2)
-                val candidateLuxuries = randomLuxuries.shuffled().toMutableList()
+                val candidateLuxuries = randomLuxuries.shuffled(regionRandom).toMutableList()
                 if (tileMap.mapParameters.mapResources != MapResources.strategicBalance)
-                    candidateLuxuries += specialLuxuries.shuffled().map { it.name } // Include marble!
-                candidateLuxuries += cityStateLuxuries.shuffled()
-                candidateLuxuries += regions.mapNotNull { it.luxury }.shuffled()
+                    candidateLuxuries += specialLuxuries.shuffled(regionRandom).map { it.name } // Include marble!
+                candidateLuxuries += cityStateLuxuries.shuffled(regionRandom)
+                candidateLuxuries += regions.mapNotNull { it.luxury }.shuffled(regionRandom)
                 for (luxury in candidateLuxuries) {
                     if (tryAddingResourceToTiles(ruleset.tileResources[luxury]!!, 1, tilesToCheck) > 0) {
                         if (placedSpecials.containsKey(luxury)) // Keep track of marble-type specials as they may be placed now.
@@ -1216,7 +1216,7 @@ class MapRegions (val ruleset: Ruleset){
                 else -> (regions.size * 0.75f).toInt()
             }
             val numberToPlace = max(2, targetNumber - placedSpecials[special.name]!!)
-            tryAddingResourceToTiles(special, numberToPlace, tileMap.values.asSequence().shuffled(), 1f,
+            tryAddingResourceToTiles(special, numberToPlace, tileMap.values.asSequence().shuffled(regionRandom), 1f,
                     true, 6, 0)
         }
     }
@@ -1251,7 +1251,7 @@ class MapRegions (val ruleset: Ruleset){
             else -> 1f
         }
         val landList = ArrayList<TileInfo>() // For minor deposits
-        val ruleLists = HashMap<Unique, MutableList<TileInfo>>() // For rule-based generation
+        val ruleLists = LinkedHashMap<Unique, MutableList<TileInfo>>() // For rule-based generation
 
         // Figure out which rules (sets of conditionals) need lists built
         for (resource in ruleset.tileResources.values.filter {
@@ -1286,7 +1286,7 @@ class MapRegions (val ruleset: Ruleset){
             }
         }
         // Now go through the entire map to build lists
-        for (tile in tileMap.values.asSequence().shuffled()) {
+        for (tile in tileMap.values.asSequence().shuffled(regionRandom)) {
             val terrainCondition = StateForConditionals(attackedTile = tile, region = regions.firstOrNull { tile in it.tiles })
             if (tile.getBaseTerrain().hasUnique(UniqueType.BlocksResources, terrainCondition))
                 continue // Don't count snow hills
@@ -1317,7 +1317,7 @@ class MapRegions (val ruleset: Ruleset){
                     ruleset.eras[ruleset.technologies[it.revealedBy]!!.era()]!!.eraNumber >= lastEra / 2
         }
         for (cityStateLocation in tileMap.startingLocationsByNation.filterKeys { ruleset.nations[it]!!.isCityState() }.values.map { it.first() }) {
-            val resourceToPlace = modernOptions.random()
+            val resourceToPlace = modernOptions.random(regionRandom)
             totalPlaced[resourceToPlace] =
                     totalPlaced[resourceToPlace]!! + tryAddingResourceToTiles(resourceToPlace, 1, cityStateLocation.getTilesInDistanceRange(1..3))
         }
@@ -1344,9 +1344,9 @@ class MapRegions (val ruleset: Ruleset){
             if (weightings.sum() <= 0) {
                 continue
             }
-            val resourceToPlace = strategicResources.randomWeighted(weightings)
+            val resourceToPlace = strategicResources.randomWeighted(weightings, regionRandom)
             tile.setTileResource(resourceToPlace, majorDeposit = false)
-            placeImpact(ImpactType.Strategic, tile, Random.nextInt(2) + Random.nextInt(2))
+            placeImpact(ImpactType.Strategic, tile, regionRandom.nextInt(2) + regionRandom.nextInt(2))
             totalPlaced[resourceToPlace] = totalPlaced[resourceToPlace]!! + 1
             minorDepositsAdded++
             if (minorDepositsAdded >= minorDepositsToAdd)
@@ -1366,7 +1366,7 @@ class MapRegions (val ruleset: Ruleset){
             val extraNeeded = min(2, regions.size - totalPlaced[resource]!!)
             if (extraNeeded > 0) {
                 if (isWaterOnlyResource(resource))
-                    tryAddingResourceToTiles(resource, extraNeeded, tileMap.values.asSequence().filter { it.isWater }.shuffled(), respectImpacts = true)
+                    tryAddingResourceToTiles(resource, extraNeeded, tileMap.values.asSequence().filter { it.isWater }.shuffled(regionRandom), respectImpacts = true)
                 else
                     tryAddingResourceToTiles(resource, extraNeeded, landList.asSequence(), respectImpacts = true)
             }
@@ -1392,7 +1392,7 @@ class MapRegions (val ruleset: Ruleset){
             if(fallbackBonuses && resource.resourceType == ResourceType.Bonus) {
                 // Since we haven't been able to generate any rule-based lists, just generate new ones on the fly
                 // Increase impact to avoid clustering since there is no terrain type stratification.
-                val fallbackList = tileMap.values.filter { it.getLastTerrain().name in resource.terrainsCanBeFoundOn }.shuffled()
+                val fallbackList = tileMap.values.filter { it.getLastTerrain().name in resource.terrainsCanBeFoundOn }.shuffled(regionRandom)
                 placeResourcesInTiles((20 * bonusMultiplier).toInt(), fallbackList, listOf(resource), 2 + extraImpact, 2 + extraImpact, false)
             }
         }
@@ -1408,15 +1408,15 @@ class MapRegions (val ruleset: Ruleset){
                 val possibleResources =
                     ruleset.tileResources.values.filter { it.resourceType == ResourceType.Bonus && terrain in it.terrainsCanBeFoundOn }
                 if (possibleResources.isEmpty()) continue
-                possibleResources.random()
+                possibleResources.random(regionRandom)
             }
-            val candidateTiles = tileMap[region.startPosition!!].getTilesAtDistance(3).shuffled()
+            val candidateTiles = tileMap[region.startPosition!!].getTilesAtDistance(3).shuffled(regionRandom)
             val amount = if (resourceUnique != null) 2 else 1 // Place an extra if the region type requests it
             if (tryAddingResourceToTiles(resource, amount, candidateTiles) == 0) {
                 // We couldn't place any, try adding a fish instead
                 val fishyBonus = ruleset.tileResources.values.filter { it.resourceType == ResourceType.Bonus &&
                     it.terrainsCanBeFoundOn.any { terrainName -> ruleset.terrains[terrainName]!!.type == TerrainType.Water } }
-                        .randomOrNull()
+                        .randomOrNull(regionRandom)
                 if (fishyBonus != null)
                     tryAddingResourceToTiles(fishyBonus, 1, candidateTiles)
             }
@@ -1451,11 +1451,11 @@ class MapRegions (val ruleset: Ruleset){
             ) {
                 if (ratioProgress >= 1f &&
                         !(respectImpacts && tileData[tile.position]!!.impacts.containsKey(impactType))) {
-                    tile.setTileResource(resource, majorDeposit)
+                    tile.setTileResource(resource, majorDeposit, rng = regionRandom)
                     ratioProgress -= 1f
                     amountAdded++
                     if (baseImpact + randomImpact >= 0)
-                        placeImpact(impactType, tile, baseImpact + Random.nextInt(randomImpact + 1))
+                        placeImpact(impactType, tile, baseImpact + regionRandom.nextInt(randomImpact + 1))
                     if (amountAdded >= amount) break
                 }
                 ratioProgress += ratio
@@ -1524,9 +1524,9 @@ class MapRegions (val ruleset: Ruleset){
                 fallbackTiles.add(tile) // Taken but might be a viable fallback tile
             } else {
                 // Add a resource to the tile
-                val resourceToPlace = resourceOptions.randomWeighted(weightings)
-                tile.setTileResource(resourceToPlace, majorDeposit)
-                placeImpact(impactType, tile, baseImpact + Random.nextInt(randomImpact + 1))
+                val resourceToPlace = resourceOptions.randomWeighted(weightings, regionRandom)
+                tile.setTileResource(resourceToPlace, majorDeposit, rng = regionRandom)
+                placeImpact(impactType, tile, baseImpact + regionRandom.nextInt(randomImpact + 1))
                 amountPlaced++
                 detailedPlaced[resourceToPlace] = detailedPlaced[resourceToPlace]!! + 1
                 if (amountPlaced >= amountToPlace) {
@@ -1539,9 +1539,9 @@ class MapRegions (val ruleset: Ruleset){
             // Sorry, we do need to re-sort the list for every pass since new impacts are made with every placement
             val bestTile = fallbackTiles.minByOrNull { tileData[it.position]!!.impacts[impactType]!! }!!
             fallbackTiles.remove(bestTile)
-            val resourceToPlace = resourceOptions.randomWeighted(weightings)
-            bestTile.setTileResource(resourceToPlace, majorDeposit)
-            placeImpact(impactType, bestTile, baseImpact + Random.nextInt(randomImpact + 1))
+            val resourceToPlace = resourceOptions.randomWeighted(weightings, regionRandom)
+            bestTile.setTileResource(resourceToPlace, majorDeposit, rng = regionRandom)
+            placeImpact(impactType, bestTile, baseImpact + regionRandom.nextInt(randomImpact + 1))
             amountPlaced++
             detailedPlaced[resourceToPlace] = detailedPlaced[resourceToPlace]!! + 1
         }
@@ -1669,7 +1669,7 @@ class MapRegions (val ruleset: Ruleset){
 }
 
 class Region (val tileMap: TileMap, val rect: Rectangle, val continentID: Int = -1) {
-    val tiles = HashSet<TileInfo>()
+    val tiles = LinkedHashSet<TileInfo>()
     val terrainCounts = HashMap<String, Int>()
     var totalFertility = 0
     var type = "Hybrid" // being an undefined or indeterminate type

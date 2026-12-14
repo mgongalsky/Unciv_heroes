@@ -81,11 +81,19 @@ class ConstructionInfoTable(val cityScreen: CityScreen): Table() {
         }
     }
 
-    private fun updateSelectedConstructionTable(construction: IConstruction) {
+    /** Встроенная карточка использует прокрутку страницы и сохраняет штатные действия проекта. */
+    internal fun embeddedContent(construction: IConstruction, width: Float): Table {
+        selectedConstructionTable.remove()
+        selectedConstructionTable.clear()
+        updateSelectedConstructionTable(construction, width)
+        return selectedConstructionTable
+    }
+
+    private fun updateSelectedConstructionTable(construction: IConstruction, embeddedWidth: Float? = null) {
         val city = cityScreen.city
         val cityConstructions = city.cityConstructions
         val royal = UncivGame.Current.settings.skin == "Minimal"
-        val contentWidth = if (royal) {
+        val contentWidth = if (embeddedWidth != null) (embeddedWidth - 16f).coerceAtLeast(1f) else if (royal) {
             val panelWidth = (cityScreen.stage.width / 4f).coerceAtLeast(260f)
                 .coerceAtMost(cityScreen.stage.width - 10f)
             (panelWidth - 108f).coerceAtLeast(1f)
@@ -99,12 +107,11 @@ class ConstructionInfoTable(val cityScreen: CityScreen): Table() {
         }
         if (royal) {
             background = null
-            selectedConstructionTable.background =
-                com.unciv.ui.utils.RoyalPanelDrawable(BaseScreen.skin)
+            selectedConstructionTable.background = if (embeddedWidth != null) null
+                else com.unciv.ui.utils.RoyalPanelDrawable(BaseScreen.skin)
         }
-
         selectedConstructionTable.run {
-            if (royal) pad(52f).padTop(58f) else pad(10f)
+            if (embeddedWidth != null) pad(8f) else if (royal) pad(52f).padTop(58f) else pad(10f)
             val portrait = ImageGetter.getPortraitImage(construction.name, 50f).apply {
                 val link = (construction as? IRulesetObject)?.makeLink() ?: return@apply
                 if (link.isEmpty()) return@apply
@@ -115,7 +122,6 @@ class ConstructionInfoTable(val cityScreen: CityScreen): Table() {
             }
             val portraitCell = add(portrait).pad(5f)
             if (royal) portraitCell.colspan(2).row()
-
             var buildingText = construction.name.tr()
             val specialConstruction =
                 PerpetualConstruction.perpetualConstructionsMap[construction.name]
@@ -125,7 +131,6 @@ class ConstructionInfoTable(val cityScreen: CityScreen): Table() {
             val titleCell = add(title)
             if (royal) titleCell.colspan(2).width(contentWidth)
             titleCell.row()
-
             val description = when (construction) {
                 is BaseUnit -> construction.getDescription(city)
                 is Building -> construction.getDescription(city, true)
@@ -138,7 +143,6 @@ class ConstructionInfoTable(val cityScreen: CityScreen): Table() {
             val descriptionLabel = textLabel(description)
             descriptionLabel.wrap = true
             add(descriptionLabel).colspan(2).width(contentWidth)
-
             if (construction is Building && cityConstructions.isBuilt(construction.name)
                 && construction.isSellable()
             ) {
@@ -167,9 +171,8 @@ class ConstructionInfoTable(val cityScreen: CityScreen): Table() {
                 }
                 if (cityScreen.city.hasSoldBuildingThisTurn && !cityScreen.city.civInfo.gameInfo.gameParameters.godMode
                     || cityScreen.city.isPuppet
-                    || !UncivGame.Current.worldScreen!!.isPlayersTurn || !cityScreen.canChangeState
-                )
-                    sellBuildingButton.disable()
+                    || !cityScreen.isPlayersTurn || !cityScreen.canChangeState
+                ) sellBuildingButton.disable()
             }
         }
     }

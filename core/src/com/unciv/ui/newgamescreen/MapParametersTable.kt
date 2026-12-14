@@ -143,12 +143,10 @@ class MapParametersTable(
             textFieldFilter = DigitsOnlyFilter()
         }
         customMapSizeRadius.onChange {
-            mapParameters.mapSize = MapSizeNew(customMapSizeRadius.text.toIntOrNull() ?: 0 )
+            mapParameters.mapSize = MapSizeNew(customMapSizeRadius.text.toIntOrNull() ?: 0)
         }
         hexagonalSizeTable.add("{Radius}:".toLabel()).grow().left()
         hexagonalSizeTable.add(customMapSizeRadius).right().row()
-        hexagonalSizeTable.add("Anything above 40 may work very slowly on Android!".toLabel(Color.RED)
-            .apply { wrap=true }).width(prefWidth).colspan(hexagonalSizeTable.columns)
     }
 
     private fun addRectangularSizeTable() {

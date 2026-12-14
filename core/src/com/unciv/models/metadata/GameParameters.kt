@@ -42,13 +42,13 @@ class GameParameters : IsPartOfGameInfoSerialization { // Default values are the
 
     var maxTurns = 500
 
-    /** Копирует параметры без потери флагов; список игроков сохраняет прежний контракт общей ссылки на элементы. */
+    /** Копирует настройки с отдельными объектами игроков и коллекциями выбора побед и модов. */
     fun clone(): GameParameters {
         val parameters = GameParameters()
         parameters.difficulty = difficulty
         parameters.speed = speed
         parameters.gameSpeed = gameSpeed
-        parameters.players = ArrayList(players)
+        parameters.players = players.mapTo(ArrayList(players.size)) { it.copy() }
         parameters.numberOfCityStates = numberOfCityStates
         parameters.noCityRazing = noCityRazing
         parameters.noBarbarians = noBarbarians

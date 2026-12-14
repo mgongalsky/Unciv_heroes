@@ -104,16 +104,16 @@ open class CityInfo : IsPartOfGameInfoSerialization, Json.Serializable {
     val ownerOrNull: CivilizationInfo?
         get() = if (state.ownership is CityOwnership.Player) civInfo else null
 
-    /**
-     * Привязывает уже нейтральный город к миру без основания, регистрации или создания цивилизации.
-     * Принадлежность должна быть назначена заранее; привязка также снимает владельца у адаптера гарнизона.
-     */
+    /** Привязывает нейтральный город и его гарнизон к миру без создания фиктивной цивилизации. */
     fun bindNeutralWorld(game: GameInfo) {
         require(state.ownership == CityOwnership.Neutral) { "City $id is not neutral" }
         check(worldAdapter == null || worldAdapter === game) { "City $id belongs to another world" }
         worldAdapter = game
         ownerAdapter = null
-        garrisonAdapter?.setTransients(null, null)
+        garrisonAdapter?.let {
+            it.setTransients(null, null)
+            it.neutralWorld = game
+        }
     }
 
     /**
@@ -223,10 +223,7 @@ open class CityInfo : IsPartOfGameInfoSerialization, Json.Serializable {
     @Transient
     private var garrisonAdapter: ArmyInfo? = null
 
-    /**
-     * Адаптер старых игровых сервисов над той же Army, которая хранится в CityState.
-     * При замене Army адаптер пересоздаётся вокруг нового объекта, без копирования войск в параллельное хранилище.
-     */
+    /** Адаптер использует единственную армию CityState. Нейтральный гарнизон получает правила и номера через мир города. */
     var garrisonInfo: ArmyInfo
         get() {
             val army = state.garrison
@@ -235,12 +232,14 @@ open class CityInfo : IsPartOfGameInfoSerialization, Json.Serializable {
             if (current != null && current.army === army) return current
             return ArmyInfo(ownerOrNull, army.maxSlots, army).also {
                 it.hero = current?.hero
+                it.neutralWorld = worldAdapter
                 garrisonAdapter = it
             }
         }
         set(value) {
             state.garrison = value.army
             garrisonAdapter = value
+            value.neutralWorld = worldAdapter
             ownerAdapter?.let { value.setTransients(civInfo, null) }
         }
 
@@ -442,7 +441,6 @@ open class CityInfo : IsPartOfGameInfoSerialization, Json.Serializable {
         return toReturn
     }
 
-    fun canBombard() = !attackedThisTurn && !isInResistance()
     fun getCenterTile(): TileInfo = centerTileInfo
     fun getTiles(): Sequence<TileInfo> = tiles.asSequence().map { tileMap[it] }
     fun getWorkableTiles() = tilesInRange.asSequence().filter { it.getOwner() == civInfo }
@@ -754,7 +752,7 @@ open class CityInfo : IsPartOfGameInfoSerialization, Json.Serializable {
         // Seed resource demand countdown
         if(demandedResource == "" && !hasFlag(CityFlags.ResourceDemand)) {
             setFlag(CityFlags.ResourceDemand,
-                    (if (isCapital()) 25 else 15) + Random().nextInt(10))
+                    (if (isCapital()) 25 else 15) + civInfo.gameInfo.decisionRandom.nextInt(10))
         }
 
         // Auto-supply visiting hero if enabled
@@ -945,14 +943,14 @@ open class CityInfo : IsPartOfGameInfoSerialization, Json.Serializable {
             getCenterTile().getTilesInDistance(3).none { nearTile -> nearTile.resource == it.name } // Not in this city's radius
         }
 
-        val chosenResource = candidates.randomOrNull()
+        val chosenResource = candidates.randomOrNull(civInfo.gameInfo.decisionRandom)
         /* What if we had a WLTKD before but now the player has every resource in the game? We can't
            pick a new resource, so the resource will stay stay the same and the city will demand it
            again even if the player still has it. But we shouldn't punish success. */
         if (chosenResource != null)
             demandedResource = chosenResource.name
         if (demandedResource == "") // Failed to get a valid resource, try again some time later
-            setFlag(CityFlags.ResourceDemand, 15 + Random().nextInt(10))
+            setFlag(CityFlags.ResourceDemand, 15 + civInfo.gameInfo.decisionRandom.nextInt(10))
         else
             civInfo.addNotification("[$name] demands [$demandedResource]!", location, NotificationIcon.City, "ResourceIcons/$demandedResource")
     }

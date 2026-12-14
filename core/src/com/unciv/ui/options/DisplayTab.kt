@@ -7,6 +7,7 @@ import com.badlogic.gdx.scenes.scene2d.ui.Table
 import com.badlogic.gdx.utils.Array
 import com.unciv.UncivGame
 import com.unciv.models.metadata.GameSettings
+import com.unciv.models.metadata.WindowState
 import com.unciv.models.metadata.ScreenSize
 import com.unciv.models.skins.SkinCache
 import com.unciv.models.tilesets.TileSetCache
@@ -17,6 +18,7 @@ import com.unciv.ui.utils.UncivSlider
 import com.unciv.ui.utils.WrappableLabel
 import com.unciv.ui.utils.extensions.brighten
 import com.unciv.ui.utils.extensions.onChange
+import com.unciv.ui.utils.extensions.toCheckBox
 import com.unciv.ui.utils.extensions.toLabel
 
 private val resolutionArray = com.badlogic.gdx.utils.Array(arrayOf("750x500", "900x600", "1050x700", "1200x800", "1500x1000"))
@@ -43,6 +45,16 @@ fun displayTab(
 
     addUnitIconAlphaSlider(this, settings, optionsPopup)
 
+    val graphics = Gdx.graphics
+    if (Gdx.app.type == com.badlogic.gdx.Application.ApplicationType.Desktop && graphics.supportsDisplayModeChange()) {
+        val toggle = "".toCheckBox(graphics.isFullscreen)
+        optionsPopup.addControlRow(this, "Fullscreen", toggle)
+        toggle.onChange { event ->
+            if (applyDesktopFullscreen(settings, toggle.isChecked)) settings.save()
+            else event?.cancel()
+        }
+    }
+
     addScreenSizeSelectBox(this, settings, optionsPopup, onChange)
 
     addTileSetSelectBox(this, settings, optionsPopup, onChange)
@@ -68,6 +80,23 @@ fun displayTab(
     }
     descriptionCell.row()
 
+}
+
+/** Переключает режим текущего монитора и запоминает размер окна после успешного перехода. */
+fun applyDesktopFullscreen(settings: GameSettings, enabled: Boolean): Boolean {
+    val graphics = Gdx.graphics
+    if (graphics.isFullscreen != enabled) {
+        if (enabled) {
+            val window = WindowState(graphics.width, graphics.height)
+            if (!graphics.setFullscreenMode(graphics.getDisplayMode(graphics.monitor))) return false
+            settings.windowState = window
+        } else {
+            val window = settings.windowState
+            if (!graphics.setWindowedMode(window.width.coerceAtLeast(120), window.height.coerceAtLeast(80))) return false
+        }
+    }
+    settings.desktopFullscreen = graphics.isFullscreen
+    return settings.desktopFullscreen == enabled
 }
 
 private fun addMinimapSizeSlider(table: Table, settings: GameSettings, optionsPopup: OptionsPopup) {

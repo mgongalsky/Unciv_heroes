@@ -4,9 +4,6 @@ import com.unciv.Constants
 import com.unciv.logic.automation.Automation
 import com.unciv.logic.automation.ThreatLevel
 import com.unciv.logic.automation.unit.UnitAutomation
-import com.unciv.logic.battle.BattleDamage
-import com.unciv.logic.battle.CityCombatant
-import com.unciv.logic.battle.MapUnitCombatant
 import com.unciv.logic.city.CityInfo
 import com.unciv.logic.city.INonPerpetualConstruction
 import com.unciv.logic.city.PerpetualConstruction
@@ -47,7 +44,7 @@ import kotlin.math.min
 
 object NextTurnAutomation {
 
-    /** Выполняет фазы AI до победы; завершённые игровые операции не прерываются посередине. */
+    /** Выполняет фазы ИИ до победы, завершая начатые игровые операции. */
     fun automateCivMoves(civInfo: CivilizationInfo) {
         if (civInfo.gameInfo.shouldStopForVictory) return
         if (civInfo.isBarbarian()) return BarbarianAutomation(civInfo).automate()
@@ -72,7 +69,6 @@ object NextTurnAutomation {
             civInfo.cityStateFunctions.updateDiplomaticRelationshipForCityState()
         }
         chooseTechToResearch(civInfo)
-        automateCityBombardment(civInfo)
         if (civInfo.gameInfo.shouldStopForVictory) return
         useGold(civInfo)
         if (!civInfo.isCityState()) {
@@ -408,11 +404,11 @@ object NextTurnAutomation {
             //Do not consider advanced techs if only one tech left in cheapest group
             val techToResearch: Technology =
                 if (cheapestTechs.size == 1 || costs.size == 1) {
-                    cheapestTechs.random()
+                    cheapestTechs.random(civInfo.gameInfo.decisionRandom)
                 } else {
                     //Choose randomly between cheapest and second cheapest group
                     val techsAdvanced = techsGroups[costs[1]]!!
-                    (cheapestTechs + techsAdvanced).random()
+                    (cheapestTechs + techsAdvanced).random(civInfo.gameInfo.decisionRandom)
                 }
 
             civInfo.tech.techsToResearch.add(techToResearch.name)
@@ -479,11 +475,11 @@ object NextTurnAutomation {
             // The candidate closest to completion, hence the target branch
             val targetBranch = candidateCompletionMap.filterValues { value ->
                 value == maxCompletion
-            }.keys.random()
+            }.keys.random(civInfo.gameInfo.decisionRandom)
 
             val policyToAdopt: Policy =
                 if (civInfo.policies.isAdoptable(targetBranch)) targetBranch
-                else targetBranch.policies.filter { civInfo.policies.isAdoptable(it) }.random()
+                else targetBranch.policies.filter { civInfo.policies.isAdoptable(it) }.random(civInfo.gameInfo.decisionRandom)
 
             civInfo.policies.adopt(policyToAdopt)
         }
@@ -515,7 +511,7 @@ object NextTurnAutomation {
                         && it.requiresResource(resource)
                         && it.isSellable()
                         && it.name !in civInfo.civConstructions.getFreeBuildings(city.id) }
-                    .randomOrNull()
+                    .randomOrNull(civInfo.gameInfo.decisionRandom)
                 if (buildingToSell != null) {
                     city.sellBuilding(buildingToSell.name)
                     break
@@ -553,7 +549,7 @@ object NextTurnAutomation {
             .filterNot { civInfo.gameInfo.religions.values.map { religion -> religion.name }.contains(it) }
         val religionIcon =
             if (civInfo.nation.favoredReligion in availableReligionIcons) civInfo.nation.favoredReligion
-            else availableReligionIcons.randomOrNull()
+            else availableReligionIcons.randomOrNull(civInfo.gameInfo.decisionRandom)
                 ?: return // Wait what? How did we pass the checking when using a great prophet but not this?
         val chosenBeliefs = chooseBeliefs(civInfo, civInfo.religionManager.getBeliefsToChooseAtFounding()).toList()
         civInfo.religionManager.chooseBeliefs(chosenBeliefs, religionIcon, religionIcon)
@@ -667,31 +663,36 @@ object NextTurnAutomation {
                 .sortedByDescending { it.getDiplomacyManager(civInfo).relationshipLevel() }
         for (civ in civsThatWeCanDeclareFriendshipWith) {
             // Default setting is 5, this will be changed according to different civ.
-            if ((1..10).random() <= 5)
+            if ((1..10).random(civInfo.gameInfo.decisionRandom) <= 5)
                 civInfo.getDiplomacyManager(civ).signDeclarationOfFriendship()
         }
     }
 
+    /** Предлагает совместное исследование с длительностью сделки из текущей партии. */
     private fun offerResearchAgreement(civInfo: CivilizationInfo) {
-        if (!civInfo.canSignResearchAgreement()) return // don't waste your time
-
-        val canSignResearchAgreementCiv = civInfo.getKnownCivs()
-                .asSequence()
-                .filter {
-                    civInfo.canSignResearchAgreementsWith(it)
-                            && !civInfo.getDiplomacyManager(it).hasFlag(DiplomacyFlags.DeclinedResearchAgreement)
-                }
-                .sortedByDescending { it.statsForNextTurn.science }
-
-        for (otherCiv in canSignResearchAgreementCiv) {
-            // Default setting is 5, this will be changed according to different civ.
-            if ((1..10).random() > 5) continue
+        if (!civInfo.canSignResearchAgreement()) return
+        val candidates = civInfo.getKnownCivs().asSequence()
+            .filter {
+                civInfo.canSignResearchAgreementsWith(it) &&
+                        !civInfo.getDiplomacyManager(it)
+                            .hasFlag(DiplomacyFlags.DeclinedResearchAgreement)
+            }
+            .sortedByDescending { it.statsForNextTurn.science }
+        for (otherCiv in candidates) {
+            if ((1..10).random(civInfo.gameInfo.decisionRandom) > 5) continue
             val tradeLogic = TradeLogic(civInfo, otherCiv)
-            val cost = civInfo.getResearchAgreementCost()
-            tradeLogic.currentTrade.ourOffers.add(TradeOffer(Constants.researchAgreement, TradeType.Treaty, cost))
-            tradeLogic.currentTrade.theirOffers.add(TradeOffer(Constants.researchAgreement, TradeType.Treaty, cost))
-
-            otherCiv.tradeRequests.add(TradeRequest(civInfo.civName, tradeLogic.currentTrade.reverse()))
+            val agreement = TradeOffer(
+                Constants.researchAgreement, TradeType.Treaty,
+                civInfo.getResearchAgreementCost(), speed = civInfo.gameInfo.speed
+            )
+            tradeLogic.currentTrade.ourOffers.add(agreement)
+            tradeLogic.currentTrade.theirOffers.add(agreement.copy())
+            otherCiv.tradeRequests.add(
+                TradeRequest(
+                    civInfo.civName,
+                    tradeLogic.currentTrade.reverse()
+                )
+            )
         }
     }
 
@@ -723,139 +724,129 @@ object NextTurnAutomation {
             civInfo.getDiplomacyManager(civWithBestMotivationToAttack.first).declareWar()
     }
 
+    /** Учитывает возможность победить видимый гарнизон, достижимость цели и отношения сторон. */
     private fun motivationToAttack(civInfo: CivilizationInfo, otherCiv: CivilizationInfo): Int {
         val closestCities = getClosestCities(civInfo, otherCiv) ?: return 0
-        val baseForce = 30f
-
-        val ourCombatStrength = civInfo.getStatForRanking(RankingType.Force).toFloat() + baseForce
-        var theirCombatStrength = otherCiv.getStatForRanking(RankingType.Force).toFloat() + baseForce
-
-        //for city-states, also consider their protectors
-        if (otherCiv.isCityState() and otherCiv.getProtectorCivs().isNotEmpty()) {
-            theirCombatStrength += otherCiv.getProtectorCivs().filterNot { it == civInfo }.sumOf{it.getStatForRanking(RankingType.Force)}
-        }
-
-        if (theirCombatStrength > ourCombatStrength) return 0
-
         val ourCity = closestCities.city1
         val theirCity = closestCities.city2
-
-        if (civInfo.getCivUnits().filter { it.isMilitary() }.none {
-                val damageRecievedWhenAttacking =
-                    BattleDamage.calculateDamageToAttacker(
-                        MapUnitCombatant(it),
-                        CityCombatant(theirCity)
-                    )
-                damageRecievedWhenAttacking < 100
-            })
-                return 0 // You don't have any units that can attack this city without dying, don't declare war.
-
+        val target = theirCity.getCenterTile()
+        if (target !in civInfo.viewableTiles) return 0
+        val baseForce = 30f
+        val ourCombatStrength = civInfo.getStatForRanking(RankingType.Force).toFloat() + baseForce
+        var theirCombatStrength =
+                otherCiv.getStatForRanking(RankingType.Force).toFloat() + baseForce
+        if (otherCiv.isCityState()) {
+            theirCombatStrength += otherCiv.getProtectorCivs().filterNot { it == civInfo }
+                .sumOf { it.getStatForRanking(RankingType.Force) }
+        }
+        if (theirCombatStrength > ourCombatStrength) return 0
+        val hasArmy = civInfo.getCivUnits().any { unit ->
+            unit.isMilitary() && !unit.isDestroyed && !unit.baseUnit.movesLikeAirUnits() &&
+                    !unit.hasUnique(com.unciv.models.ruleset.unique.UniqueType.CannotAttack) &&
+                    com.unciv.logic.battle.WorldBattleThreat.shouldAttack(unit, target)
+        }
+        if (!hasArmy) return 0
         fun isTileCanMoveThrough(tileInfo: TileInfo): Boolean {
             val owner = tileInfo.getOwner()
-            return !tileInfo.isImpassible()
-                    && (owner == otherCiv || owner == null || civInfo.canPassThroughTiles(owner))
+            return !tileInfo.isImpassible() &&
+                    (owner == otherCiv || owner == null || civInfo.canPassThroughTiles(owner))
         }
 
-        val reachableEnemyCitiesBfs = BFS(civInfo.getCapital()!!.getCenterTile()) { isTileCanMoveThrough(it) }
-        reachableEnemyCitiesBfs.stepToEnd()
-        val reachableEnemyCities = otherCiv.cities.filter { reachableEnemyCitiesBfs.hasReachedTile(it.getCenterTile()) }
-        if (reachableEnemyCities.isEmpty()) return 0 // Can't even reach the enemy city, no point in war.
-
-
+        val capital = civInfo.getCapital() ?: return 0
+        val reachableEnemyCitiesBfs = BFS(capital.getCenterTile()) { isTileCanMoveThrough(it) }
+        reachableEnemyCitiesBfs.stepUntilDestination(target)
+        if (!reachableEnemyCitiesBfs.hasReachedTile(target)) return 0
         val modifierMap = HashMap<String, Int>()
         val combatStrengthRatio = ourCombatStrength / theirCombatStrength
-        val combatStrengthModifier = when {
+        modifierMap["Relative combat strength"] = when {
             combatStrengthRatio > 3f -> 30
             combatStrengthRatio > 2.5f -> 25
             combatStrengthRatio > 2f -> 20
             combatStrengthRatio > 1.5f -> 10
             else -> 0
         }
-        modifierMap["Relative combat strength"] = combatStrengthModifier
-
-
-        if (closestCities.aerialDistance > 7)
-            modifierMap["Far away cities"] = -10
-
-        val landPathBFS = BFS(ourCity.getCenterTile()) {
-            it.isLand && isTileCanMoveThrough(it)
-        }
-
-        landPathBFS.stepUntilDestination(theirCity.getCenterTile())
-        if (!landPathBFS.hasReachedTile(theirCity.getCenterTile()))
-            modifierMap["No land path"] = -10
-
+        if (closestCities.aerialDistance > 7) modifierMap["Far away cities"] = -10
+        val landPathBFS = BFS(ourCity.getCenterTile()) { it.isLand && isTileCanMoveThrough(it) }
+        landPathBFS.stepUntilDestination(target)
+        if (!landPathBFS.hasReachedTile(target)) modifierMap["No land path"] = -10
         val diplomacyManager = civInfo.getDiplomacyManager(otherCiv)
-        if (diplomacyManager.hasFlag(DiplomacyFlags.ResearchAgreement))
-            modifierMap["Research Agreement"] = -5
-
-        if (diplomacyManager.hasFlag(DiplomacyFlags.DeclarationOfFriendship))
-            modifierMap["Declaration of Friendship"] = -10
-
-        val relationshipModifier = when (diplomacyManager.relationshipLevel()) {
+        if (diplomacyManager.hasFlag(DiplomacyFlags.ResearchAgreement)) modifierMap["Research Agreement"] =
+                -5
+        if (diplomacyManager.hasFlag(DiplomacyFlags.DeclarationOfFriendship)) modifierMap["Declaration of Friendship"] =
+                -10
+        modifierMap["Relationship"] = when (diplomacyManager.relationshipLevel()) {
             RelationshipLevel.Unforgivable -> 10
             RelationshipLevel.Enemy -> 5
-            RelationshipLevel.Ally -> -5 // this is so that ally + DoF is not too unbalanced -
-            // still possible for AI to declare war for isolated city
+            RelationshipLevel.Ally -> -5
             else -> 0
         }
-        modifierMap["Relationship"] = relationshipModifier
-
-        if (diplomacyManager.resourcesFromTrade().any { it.amount > 0 })
-            modifierMap["Receiving trade resources"] = -5
-
-        if (theirCity.getTiles().none { tile -> tile.neighbors.any { it.getOwner() == theirCity.civInfo && it.getCity() != theirCity } })
+        if (diplomacyManager.resourcesFromTrade()
+                    .any { it.amount > 0 }
+        ) modifierMap["Receiving trade resources"] = -5
+        if (theirCity.getTiles()
+                    .none { tile -> tile.neighbors.any { it.getOwner() == theirCity.civInfo && it.getCity() != theirCity } }
+        )
             modifierMap["Isolated city"] = 15
-
         if (otherCiv.isCityState()) {
             modifierMap["City-state"] = -20
-            if (otherCiv.getAllyCiv() == civInfo.civName)
-                modifierMap["Allied City-state"] = -20 // There had better be a DAMN good reason
+            if (otherCiv.getAllyCiv() == civInfo.civName) modifierMap["Allied City-state"] = -20
         }
-
         return modifierMap.values.sum()
     }
 
 
+    /** Формирует мирный договор и возможную выплату по правилам партии участников. */
     private fun offerPeaceTreaty(civInfo: CivilizationInfo) {
         if (!civInfo.isAtWar() || civInfo.cities.isEmpty() || civInfo.diplomacy.isEmpty()) return
-
-        val enemiesCiv = civInfo.diplomacy.filter { it.value.diplomaticStatus == DiplomaticStatus.War }
-                .map { it.value.otherCiv() }
-                .filterNot { it == civInfo || it.isBarbarian() || it.cities.isEmpty() }
-                .filter { !civInfo.getDiplomacyManager(it).hasFlag(DiplomacyFlags.DeclinedPeace) }
-                // Don't allow AIs to offer peace to city states allied with their enemies
-                .filterNot { it.isCityState() && it.getAllyCiv() != null && civInfo.isAtWarWith(civInfo.gameInfo.getCivilization(it.getAllyCiv()!!)) }
-                // ignore civs that we have already offered peace this turn as a counteroffer to another civ's peace offer
-                .filter { it.tradeRequests.none { tradeRequest -> tradeRequest.requestingCiv == civInfo.civName && tradeRequest.trade.isPeaceTreaty() } }
-
+        val enemiesCiv =
+                civInfo.diplomacy.filter { it.value.diplomaticStatus == DiplomaticStatus.War }
+                    .map { it.value.otherCiv() }
+                    .filterNot { it == civInfo || it.isBarbarian() || it.cities.isEmpty() }
+                    .filter {
+                        !civInfo.getDiplomacyManager(it).hasFlag(DiplomacyFlags.DeclinedPeace)
+                    }
+                    .filterNot {
+                        it.isCityState() && it.getAllyCiv() != null && civInfo.isAtWarWith(
+                            civInfo.gameInfo.getCivilization(it.getAllyCiv()!!)
+                        )
+                    }
+                    .filter { it.tradeRequests.none { request -> request.requestingCiv == civInfo.civName && request.trade.isPeaceTreaty() } }
+        val speed = civInfo.gameInfo.speed
         for (enemy in enemiesCiv) {
-            val motivationToAttack = motivationToAttack(civInfo, enemy)
-            if (motivationToAttack >= 10) continue // We can still fight. Refuse peace.
-
-            // pay for peace
+            if (motivationToAttack(civInfo, enemy) >= 10) continue
             val tradeLogic = TradeLogic(civInfo, enemy)
-
-            tradeLogic.currentTrade.ourOffers.add(TradeOffer(Constants.peaceTreaty, TradeType.Treaty))
-            tradeLogic.currentTrade.theirOffers.add(TradeOffer(Constants.peaceTreaty, TradeType.Treaty))
-
+            val treaty = TradeOffer(Constants.peaceTreaty, TradeType.Treaty, speed = speed)
+            tradeLogic.currentTrade.ourOffers.add(treaty)
+            tradeLogic.currentTrade.theirOffers.add(treaty.copy())
             if (civInfo.gold > 0) {
-                var moneyWeNeedToPay = -TradeEvaluation().evaluatePeaceCostForThem(civInfo, enemy)
-                if (moneyWeNeedToPay > civInfo.gold) { // we need to make up for this somehow...
-                    moneyWeNeedToPay = civInfo.gold
-                }
-                if (moneyWeNeedToPay > 0) {
-                    tradeLogic.currentTrade.ourOffers.add(TradeOffer("Gold".tr(), TradeType.Gold, moneyWeNeedToPay))
+                val payment =
+                        (-TradeEvaluation().evaluatePeaceCostForThem(civInfo, enemy)).coerceAtMost(
+                            civInfo.gold
+                        )
+                if (payment > 0) {
+                    tradeLogic.currentTrade.ourOffers.add(
+                        TradeOffer(
+                            "Gold",
+                            TradeType.Gold,
+                            payment,
+                            speed = speed
+                        )
+                    )
                 }
             }
-
-            enemy.tradeRequests.add(TradeRequest(civInfo.civName, tradeLogic.currentTrade.reverse()))
+            enemy.tradeRequests.add(
+                TradeRequest(
+                    civInfo.civName,
+                    tradeLogic.currentTrade.reverse()
+                )
+            )
         }
     }
 
 
-    /** Заканчивает текущую операцию юнита, но не запускает следующий юнит после победы. */
+    /** Выбирает полевые юниты после основания столицы и прекращает автоматизацию при победе. */
     private fun automateUnits(civInfo: CivilizationInfo) {
+        foundInitialCapital(civInfo)
         val sortedUnits = civInfo.getCivUnits().sortedBy { unit ->
             when {
                 unit.baseUnit.isAirUnit() -> 2
@@ -869,10 +860,6 @@ object NextTurnAutomation {
             if (civInfo.gameInfo.shouldStopForVictory) break
             UnitAutomation.automateUnitMoves(unit)
         }
-    }
-
-    private fun automateCityBombardment(civInfo: CivilizationInfo) {
-        for (city in civInfo.cities) UnitAutomation.tryBombardEnemy(city)
     }
 
     private fun reassignWorkedTiles(civInfo: CivilizationInfo) {
@@ -907,7 +894,7 @@ object NextTurnAutomation {
 
             val bestCity = civInfo.cities.filterNot { it.isPuppet }.maxByOrNull { it.cityStats.currentCityStats.production }!!
             if (bestCity.cityConstructions.builtBuildings.size > 1) // 2 buildings or more, otherwise focus on self first
-                bestCity.cityConstructions.currentConstructionFromQueue = settlerUnits.minByOrNull { it.cost }!!.name
+                bestCity.cityConstructions.assignAutomatedProduction(settlerUnits.minByOrNull { it.cost }!!.name)
         }
     }
 
@@ -924,7 +911,7 @@ object NextTurnAutomation {
                 }
 
             if (highestOpinion == null) null
-            else knownMajorCivs.filter { civInfo.getDiplomacyManager(it).opinionOfOtherCiv() == highestOpinion}.random().civName
+            else knownMajorCivs.filter { civInfo.getDiplomacyManager(it).opinionOfOtherCiv() == highestOpinion}.random(civInfo.gameInfo.decisionRandom).civName
 
         } else {
             civInfo.getAllyCiv()
@@ -1003,5 +990,30 @@ object NextTurnAutomation {
                         civ1city.getCenterTile().aerialDistanceTo(civ2city.getCenterTile()))
 
         return cityDistances.minByOrNull { it.aerialDistance }!!
+    }
+
+    /** На обычной карте один военный основатель создаёт первую столицу, второй остаётся в поле. */
+    private fun foundInitialCapital(civInfo: CivilizationInfo) {
+        val game = civInfo.gameInfo
+        if (game.turns != 0 || !civInfo.isMajorCiv() || civInfo.playerType != com.unciv.logic.civilization.PlayerType.AI ||
+                civInfo.cities.isNotEmpty() || civInfo.hasEverOwnedOriginalCapital == true
+        ) return
+        val map = game.tileMap
+        if (map.mapParameters.name.isNotEmpty() || map.scenarioPlayerSlots.isNotEmpty() ||
+                map.scenarioHeroes.isNotEmpty() || map.scenarioCities.isNotEmpty() ||
+                map.scenarioVictorySettings != null || map.story != null
+        ) return
+        val military = civInfo.getCivUnits().filter { unit ->
+            !unit.isDestroyed && !unit.isCivilian() && !unit.baseUnit.movesLikeAirUnits() && !unit.isTransported
+        }.toList()
+        if (military.size < 2) return
+        val founder = military.filter { unit ->
+            val owner = unit.currentTile.getOwner()
+            (owner == null || owner === civInfo) && com.unciv.logic.city.CityFounding.canFoundHere(
+                unit
+            )
+        }.minByOrNull { it.id } ?: return
+        val adapter = com.unciv.logic.WorldCommandAdapter(game)
+        adapter.execute(civInfo.civName, adapter.foundCity(founder))
     }
 }

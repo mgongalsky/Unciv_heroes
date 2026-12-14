@@ -43,6 +43,33 @@ class StoryWorldEffectsTest {
         }
     }
 
+    /** Два подготовленных эффекта получают разные номера в порядке применения, без расхода при подготовке. */
+    @Test
+    fun preparedArmyAndGarrisonAllocateIdsOnPublication() {
+        CityTestFixture().use { fixture ->
+            val city = fixture.foundCity()
+            val game = fixture.game
+            val before = game.sessionIds.copy()
+            val event = StoryEvent(ownerName = fixture.civilization.civName)
+            val spawn = StoryWorldEffects.prepare(game, PendingStoryEffect(
+                1, StoryEffect(StoryEffectKind.SpawnArmy, amount = 7, position = CityPosition(2f, 0f), unitName = "Spearman"), event
+            ))
+            val replace = StoryWorldEffects.prepare(game, PendingStoryEffect(
+                2, StoryEffect(StoryEffectKind.SetGarrison, amount = 4, reference = city.id, unitName = "Archer"), event
+            ))
+            assertEquals(before.lastUnit, game.sessionIds.lastUnit)
+            assertEquals(before.lastTroop, game.sessionIds.lastTroop)
+            replace()
+            assertEquals(before.lastTroop + 1, requireNotNull(city.garrisonInfo.getTroopAt(0)).id)
+            assertEquals(before.lastUnit, game.sessionIds.lastUnit)
+            spawn()
+            val unit = requireNotNull(game.tileMap[Vector2(2f, 0f)].militaryUnit)
+            assertEquals(before.lastUnit + 1, unit.id)
+            assertEquals(before.lastTroop + 2, unit.army.getAllTroops().filterNotNull().single().id)
+            assertEquals(before.lastTroop + 2, game.sessionIds.lastTroop)
+        }
+    }
+
     /** Невозможное размещение не уничтожает существующего юнита и не публикует нового. */
     @Test
     fun occupiedArmyPositionIsRejectedWithoutMutation() {

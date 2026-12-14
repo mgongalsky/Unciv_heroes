@@ -20,7 +20,6 @@ class CityFixtureIsolationTest {
         val fields = listOf(
             UncivGame::class.java to "Current",
             MapUnit::class.java to "_monsterCivInfo",
-            MapUnit::class.java to "currID",
             GameConstants::class.java to "_testData",
             ArmyInfo::class.java to "_defaultMaxSlots",
             TroopFactory::class.java to "nextId"

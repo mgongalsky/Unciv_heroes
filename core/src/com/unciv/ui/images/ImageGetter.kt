@@ -176,8 +176,23 @@ object ImageGetter {
         return ImageWithCustomSize(getDrawable(fileName))
     }
 
+    /** Комплектные показатели и песочные часы Minimal сохраняют прежние размеры раскладки. */
     fun getDrawable(fileName: String?): TextureRegionDrawable {
-        return textureRegionDrawables[fileName] ?: textureRegionDrawables[whiteDotLocation]!!
+        val original =
+                textureRegionDrawables[fileName] ?: textureRegionDrawables[whiteDotLocation]!!
+        val resource = when {
+            fileName == "EmojiIcons/Turn" -> "Turn"
+            fileName?.startsWith("StatIcons/") == true -> fileName.removePrefix("StatIcons/")
+            else -> null
+        }
+        if (resource != null) {
+            HeroicResourceIcons.drawable(resource)?.let { replacement ->
+                return TextureRegionDrawable(replacement).apply {
+                    setMinSize(original.minWidth, original.minHeight)
+                }
+            }
+        }
+        return original
     }
 
     fun getNinePatch(fileName: String?, tintColor: Color? = null): NinePatchDrawable {

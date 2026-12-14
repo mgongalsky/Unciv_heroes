@@ -17,6 +17,7 @@ import com.unciv.pure.domain.troop.Troop
 import com.unciv.pure.domain.troop.TroopFactory
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
+import com.unciv.pure.domain.army.copyForArmy
 
 open class ArmyInfo(
     civInfo: CivilizationInfo? = null,
@@ -27,9 +28,18 @@ open class ArmyInfo(
     @Transient
     private var ownerAdapter: CivilizationInfo? = civInfo
 
+    /** У нейтрального гарнизона есть мир без владельца. Связь восстанавливается вместе с городом. */
+    @Transient
+    internal var neutralWorld: com.unciv.logic.GameInfo? = null
+
     /** null означает армию без владельца, например нейтральный гарнизон; скрытая цивилизация не создаётся. */
     val ownerOrNull: CivilizationInfo?
         get() = ownerAdapter
+
+    /** Автономные армии и временные объекты редактора не расходуют номера игрового мира. */
+    internal val sessionWorld: com.unciv.logic.GameInfo?
+        get() = ownerOrNull?.gameInfo?.takeUnless { it === CivilizationInfo.monsterGameInfo }
+            ?: neutralWorld
 
     /** Обязательный доступ для старых сервисов игрока; для нейтральной армии нужно использовать ownerOrNull. */
     var civInfo: CivilizationInfo
@@ -56,6 +66,11 @@ open class ArmyInfo(
     @delegate:Transient
     private val troopSource: ITroopDefinitionSource by inject()
 
+    /** Уже привязанная армия читает определения своего мира даже после запуска другой партии. */
+    private val definitions: ITroopDefinitionSource
+        get() = sessionWorld?.let { com.unciv.pure.domain.troop.RulesetTroopDefinitionSource(it.ruleSet) }
+            ?: troopSource
+
     private val troops get() = army.getAllTroops()
 
     @Transient
@@ -81,18 +96,26 @@ open class ArmyInfo(
     }
 
     private fun initializeTroops(initialTroops: Array<out Pair<String, Int>>) {
+        val source = definitions
+        val ids = sessionWorld?.sessionIds
         for ((index, troop) in initialTroops.withIndex()) {
             if (index >= maxSlots) break
-            troops[index] = TroopFactory.create(troop.first, troop.second, troopSource)
+            troops[index] = TroopFactory.create(troop.first, troop.second, source, ids)
         }
         for (index in initialTroops.size until maxSlots) troops[index] = null
     }
 
     fun fillArmy(unitName: String, totalCount: Int) =
-            FillArmyUseCase.execute(this, unitName, totalCount, troopSource)
+            FillArmyUseCase.execute(
+                this,
+                unitName,
+                totalCount,
+                definitions,
+                sessionWorld?.sessionIds
+            )
 
     fun addUnits(unitName: String, amount: Int): Boolean =
-            AddUnitsUseCase.execute(this, unitName, amount, troopSource)
+            AddUnitsUseCase.execute(this, unitName, amount, definitions, sessionWorld?.sessionIds)
 
     fun calculateFoodMaintenance(isInCity: Boolean): Float =
             CalculateArmyFoodMaintenanceUseCase.execute(this, isInCity)
@@ -127,55 +150,32 @@ open class ArmyInfo(
         json.writeArrayEnd()
     }
 
+    /** Читает сохранённые значения до загрузки правил. Номера партии на этом этапе ещё неизвестны. */
     override fun read(json: Json, jsonData: JsonValue) {
-        val slotArray = jsonData.get("slots") ?: return
-        for (i in 0 until maxSlots) {
-            val troopData = if (i < slotArray.size) slotArray.get(i) else null
-            troops[i] = when {
-                troopData == null || !troopData.has("amount") -> null
-                troopData.has("speed") -> {
-                    // Restore missing capabilities without replacing saved combat state.
-                    if (!troopData.has("supportBonusPercent")) {
-                        val unitName = troopData.getString("unitName", "Spearman")
-                        troopData.addChild(
-                            "supportBonusPercent",
-                            JsonValue(
-                                troopSource.getSupportBonusPercent(unitName).coerceAtLeast(0)
-                                    .toLong()
-                            )
+        val slots = jsonData.get("slots") ?: return
+        val fields = mutableMapOf<Int, Set<String>>()
+        savedFields = fields
+        for (index in troops.indices) {
+            val data = if (index < slots.size) slots.get(index) else null
+            if (data == null || !data.has("amount")) {
+                troops[index] = null
+                continue
+            }
+            fields[index] = data.mapTo(HashSet()) { it.name }
+            val troop =
+                    if (data.has("speed") || data.has("maxHealth") || data.has("currentHealth")) {
+                        json.readValue(Troop::class.java, data)
+                    } else {
+                        TroopFactory.createWithId(
+                            data.getInt("id", 0), data.getString("unitName", "Spearman"),
+                            data.getInt("amount", 0), troopSource
                         )
                     }
-                    json.readValue(Troop::class.java, troopData).also {
-                        if (!troopData.has("flanking")) {
-                            it.flanking = troopSource.getFlankingProfile(it.unitName)
-                        }
-                        if (!troopData.has("rangedShot")) {
-                            it.rangedShot = troopSource.getRangedShotProfile(it.unitName)
-                        }
-                        if (!troopData.has("ignoresMovementFormationPenalty")) {
-                            it.ignoresMovementFormationPenalty =
-                                    troopSource.ignoresMovementFormationPenalty(it.unitName)
-                        }
-                        if (!troopData.has("isCavalry")) {
-                            it.isCavalry = troopSource.isCavalry(it.unitName)
-                        }
-                        if (!troopData.has("antiCavalryDamageBonusPercent")) {
-                            it.antiCavalryDamageBonusPercent =
-                                    troopSource.getAntiCavalryDamageBonusPercent(it.unitName)
-                        }
-                        require(it.antiCavalryDamageBonusPercent >= 0) {
-                            "Negative anti-cavalry damage bonus for ${it.unitName}"
-                        }
-                        it.restoreFormationIfMissing()
-                    }
-                }
-
-                else -> {
-                    val unitName = troopData.getString("unitName", "Spearman")
-                    val amount = troopData.getInt("amount", 0)
-                    TroopFactory.create(unitName, amount, troopSource)
-                }
+            require(troop.antiCavalryDamageBonusPercent >= 0) {
+                "Negative anti-cavalry damage bonus for ${troop.unitName}"
             }
+            troop.restoreFormationIfMissing()
+            troops[index] = troop
         }
     }
 
@@ -190,4 +190,44 @@ open class ArmyInfo(
     }
     override fun getBattleMorale(): Int = hero?.morale ?: 0
     override fun getBattleLuck(): Int = hero?.luck ?: 1
+
+    /** Только до привязки правил. Не удерживаем дерево JSON всей партии через родительские ссылки слота. */
+    @Transient
+    private var savedFields: MutableMap<Int, Set<String>>? = null
+
+    /** Дополняет старые слоты правилами карты. В партии вызывается после резервирования всех известных ID. */
+    internal fun restoreSlots(
+        source: ITroopDefinitionSource,
+        ids: com.unciv.pure.domain.scenario.SessionIds? = null
+    ) {
+        for (index in troops.indices) {
+            val troop = troops[index] ?: continue
+            val id = if (troop.id <= 0 && ids != null) ids.nextTroop() else troop.id
+            val fields = savedFields?.get(index)
+            if (fields == null) {
+                if (id != troop.id) troops[index] = troop.copyForArmy(id)
+                continue
+            }
+            val name = troop.unitName
+            if ("speed" !in fields && "maxHealth" !in fields && "currentHealth" !in fields) {
+                troops[index] = TroopFactory.createWithId(id, name, troop.amount, source)
+                continue
+            }
+            val support = if ("supportBonusPercent" in fields) troop.supportBonusPercent
+            else source.getSupportBonusPercent(name).coerceAtLeast(0)
+            val restored = if (id == troop.id && support == troop.supportBonusPercent) troop
+            else troop.copyForArmy(id, support)
+            if ("flanking" !in fields) restored.flanking = source.getFlankingProfile(name)
+            if ("rangedShot" !in fields) restored.rangedShot = source.getRangedShotProfile(name)
+            if ("ignoresMovementFormationPenalty" !in fields)
+                restored.ignoresMovementFormationPenalty =
+                        source.ignoresMovementFormationPenalty(name)
+            if ("isCavalry" !in fields) restored.isCavalry = source.isCavalry(name)
+            if ("antiCavalryDamageBonusPercent" !in fields)
+                restored.antiCavalryDamageBonusPercent =
+                        source.getAntiCavalryDamageBonusPercent(name)
+            troops[index] = restored
+        }
+        savedFields = null
+    }
 }

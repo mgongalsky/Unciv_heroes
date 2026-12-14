@@ -51,7 +51,9 @@ class AIBattlePolicy(
             target = preferredEnemyTile.toPoint(),
             attackFrom = attackTile.toPoint()
         )
-        val moveTarget = findBestMoveTarget(troop, preferredEnemyTile) ?: return null
+        // Заблокированный отряд завершает действие обычной командой пропуска.
+        val moveTarget =
+                findBestMoveTarget(troop, preferredEnemyTile) ?: return BattleCommand.Skip(troop.id)
         return BattleCommand.Move(troop.id, moveTarget.toPoint())
     }
 
@@ -92,9 +94,14 @@ class AIBattlePolicy(
         ).firstOrNull()
     }
 
-    private fun findBestMoveTarget(troop: Troop, targetTile: IBattleTile): IBattleTile? =
-            battleManager.getReachableTiles(troop).minWithOrNull(
+    /** Поиск пути включает начало маршрута и занятые клетки. Для шага подходят только свободные. */
+    private fun findBestMoveTarget(troop: Troop, targetTile: IBattleTile): IBattleTile? {
+        val current = battleManager.getTroopTile(troop) ?: return null
+        return battleManager.getReachableTiles(troop).asSequence()
+            .filter { it != current && battleManager.isTileFree(it) }
+            .minWithOrNull(
                 compareBy<IBattleTile> { HexMath.getDistance(it.position, targetTile.position) }
                     .thenByDescending { battleManager.getSupportBonusPercent(troop, it) }
             )
+    }
 }

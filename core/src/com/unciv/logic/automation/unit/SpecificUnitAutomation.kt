@@ -2,9 +2,7 @@
 
 import com.unciv.Constants
 import com.unciv.logic.automation.Automation
-import com.unciv.logic.battle.Battle
 import com.unciv.logic.battle.GreatGeneralImplementation
-import com.unciv.logic.battle.MapUnitCombatant
 import com.unciv.logic.city.CityInfo
 import com.unciv.logic.civilization.CivilizationInfo
 import com.unciv.logic.civilization.diplomacy.DiplomacyFlags
@@ -148,97 +146,94 @@ object SpecificUnitAutomation {
         return rank
     }
 
+    /** Выбирает место для города и выдаёт команду с фактической позиции после подхода. */
     fun automateSettlerActions(unit: MapUnit) {
-        val modConstants = unit.civInfo.gameInfo.ruleSet.modOptions.constants
-        if (unit.getTile().militaryUnit == null     // Don't move until you're accompanied by a military unit
-            && !unit.civInfo.isCityState()          // ..unless you're a city state that was unable to settle its city on turn 1
-            && unit.getDamageFromTerrain() < unit.health) return    // Also make sure we won't die waiting
+        val civ = unit.civInfo
+        val game = civ.gameInfo
+        val modConstants = game.ruleSet.modOptions.constants
+        if (unit.getTile().militaryUnit == null && !civ.isCityState() && unit.getDamageFromTerrain() < unit.health) return
+
+        fun foundHere() {
+            val adapter = com.unciv.logic.WorldCommandAdapter(game)
+            adapter.execute(civ.civName, adapter.foundCity(unit))
+        }
 
         val tilesNearCities = sequence {
-            for (city in unit.civInfo.gameInfo.getCities()) {
+            for (city in game.getCities()) {
                 val center = city.getCenterTile()
                 val cityOwner = city.ownerOrNull
-                if (cityOwner != null && unit.civInfo.knows(cityOwner) &&
-                    // If the CITY OWNER knows that the UNIT OWNER agreed not to settle near them
-                    cityOwner.getDiplomacyManager(unit.civInfo).hasFlag(DiplomacyFlags.AgreedToNotSettleNearUs)
+                if (cityOwner != null && civ.knows(cityOwner) &&
+                        cityOwner.getDiplomacyManager(civ)
+                            .hasFlag(DiplomacyFlags.AgreedToNotSettleNearUs)
                 ) {
                     yieldAll(center.getTilesInDistance(6))
                     continue
                 }
-                yieldAll(center.getTilesInDistance(modConstants.minimalCityDistance)
-                    .filter { it.getContinent() == center.getContinent() }
-                )
-                yieldAll(center.getTilesInDistance(modConstants.minimalCityDistanceOnDifferentContinents)
-                    .filter { it.getContinent() != center.getContinent() }
-                )
+                yieldAll(
+                    center.getTilesInDistance(modConstants.minimalCityDistance)
+                        .filter { it.getContinent() == center.getContinent() })
+                yieldAll(
+                    center.getTilesInDistance(modConstants.minimalCityDistanceOnDifferentContinents)
+                        .filter { it.getContinent() != center.getContinent() })
             }
         }.toSet()
-
-        // This is to improve performance - instead of ranking each tile in the area up to 19 times, do it once.
         val nearbyTileRankings = unit.getTile().getTilesInDistance(7)
-                .associateBy({ it }, { Automation.rankTile(it, unit.civInfo) })
+            .associateBy({ it }, { Automation.rankTile(it, civ) })
+        val distanceFromHome = if (civ.cities.isEmpty()) 0
+        else civ.cities.minOf { it.getCenterTile().aerialDistanceTo(unit.getTile()) }
+        val range = max(1, min(5, 8 - distanceFromHome))
+        val possibleCityLocations = unit.getTile().getTilesInDistance(range).filter {
+            val tileOwner = it.getOwner()
+            it.isLand && !it.isImpassible() && (tileOwner == null || tileOwner == civ) &&
+                    (unit.currentTile == it || unit.movement.canMoveTo(it)) && it !in tilesNearCities
+        }.toList()
+        val luxuryResourcesInCivArea = civ.cities.asSequence()
+            .flatMap { it.getTiles().asSequence() }.filter { it.resource != null }
+            .map { it.tileResource }.filter { it.resourceType == ResourceType.Luxury }.distinct()
 
-        val distanceFromHome = if (unit.civInfo.cities.isEmpty()) 0
-            else unit.civInfo.cities.minOf { it.getCenterTile().aerialDistanceTo(unit.getTile()) }
-        val range = max(1, min(5, 8 - distanceFromHome)) // Restrict vision when far from home to avoid death marches
-
-        val possibleCityLocations = unit.getTile().getTilesInDistance(range)
-                .filter {
-                    val tileOwner = it.getOwner()
-                    it.isLand && !it.isImpassible() && (tileOwner == null || tileOwner == unit.civInfo) // don't allow settler to settle inside other civ's territory
-                            && (unit.currentTile == it || unit.movement.canMoveTo(it))
-                            && it !in tilesNearCities
-                }.toList()
-
-        val luxuryResourcesInCivArea = unit.civInfo.cities.asSequence()
-                .flatMap { it.getTiles().asSequence() }.filter { it.resource != null }
-                .map { it.tileResource }.filter { it.resourceType == ResourceType.Luxury }
-                .distinct()
-
-        if (unit.civInfo.gameInfo.turns == 0) {   // Special case, we want AI to settle in place on turn 1.
-            val foundCityAction = UnitActions.getFoundCityAction(unit, unit.getTile())
-            // Depending on era and difficulty we might start with more than one settler. In that case settle the one with the best location
-            val otherSettlers = unit.civInfo.getCivUnits().filter { it.currentMovement > 0 && it.baseUnit == unit.baseUnit }
-            if(foundCityAction?.action != null &&
-                    otherSettlers.none {
-                        rankTileAsCityCenter(it.getTile(), nearbyTileRankings, emptySequence()) > rankTileAsCityCenter(unit.getTile(), nearbyTileRankings, emptySequence())
-                    } ) {
-                foundCityAction.action.invoke()
+        if (game.turns == 0 && com.unciv.logic.city.CityFounding.canFoundHere(unit)) {
+            val otherSettlers = civ.getCivUnits()
+                .filter { it.currentMovement > 0 && it.baseUnit == unit.baseUnit }
+            val here = rankTileAsCityCenter(unit.getTile(), nearbyTileRankings, emptySequence())
+            if (otherSettlers.none {
+                        rankTileAsCityCenter(
+                            it.getTile(),
+                            nearbyTileRankings,
+                            emptySequence()
+                        ) > here
+                    }) {
+                foundHere()
                 return
             }
         }
 
-        val citiesByRanking = possibleCityLocations
-                .map { Pair(it, rankTileAsCityCenter(it, nearbyTileRankings, luxuryResourcesInCivArea)) }
-                .sortedByDescending { it.second }.toList()
-
-        // It's possible that we'll see a tile "over the sea" that's better than the tiles close by, but that's not a reason to abandon the close tiles!
-        // Also this lead to some routing problems, see https://github.com/yairm210/Unciv/issues/3653
-        val bestCityLocation: TileInfo? = citiesByRanking.firstOrNull {
-            val pathSize = unit.movement.getShortestPath(it.first).size
-            return@firstOrNull pathSize in 1..3
-        }?.first
-
-        if (bestCityLocation == null) { // We got a badass over here, all tiles within 5 are taken?
-            // Try to move towards the frontier
-            val frontierCity = unit.civInfo.cities.maxByOrNull { it.getFrontierScore() }
-            if (frontierCity != null && frontierCity.getFrontierScore() > 0  && unit.movement.canReach(frontierCity.getCenterTile()))
+        val bestCityLocation = possibleCityLocations
+            .map { it to rankTileAsCityCenter(it, nearbyTileRankings, luxuryResourcesInCivArea) }
+            .sortedByDescending { it.second }
+            .firstOrNull { unit.movement.getShortestPath(it.first).size in 1..3 }?.first
+        if (bestCityLocation == null) {
+            val frontierCity = civ.cities.maxByOrNull { it.getFrontierScore() }
+            if (frontierCity != null && frontierCity.getFrontierScore() > 0 && unit.movement.canReach(
+                        frontierCity.getCenterTile()
+                    )
+            )
                 unit.movement.headTowards(frontierCity.getCenterTile())
-            if (UnitAutomation.tryExplore(unit)) return // try to find new areas
-            UnitAutomation.wander(unit) // go around aimlessly
+            if (UnitAutomation.tryExplore(unit)) return
+            UnitAutomation.wander(unit)
             return
         }
-
-        val foundCityAction = UnitActions.getFoundCityAction(unit, bestCityLocation)
-        if (foundCityAction?.action == null) { // this means either currentMove == 0 or city within 3 tiles
-            if (unit.currentMovement > 0) // therefore, city within 3 tiles
-                throw Exception("City within distance")
-            return
-        }
-
+        if (unit.currentMovement <= 0f || !com.unciv.logic.city.CityFounding.isAvailable(
+                    unit,
+                    bestCityLocation
+                ) ||
+                !bestCityLocation.canBeSettled()
+        ) return
         unit.movement.headTowards(bestCityLocation)
-        if (unit.getTile() == bestCityLocation && unit.currentMovement > 0)
-            foundCityAction.action.invoke()
+        if (!unit.isDestroyed && unit.currentTile === bestCityLocation && com.unciv.logic.city.CityFounding.canFoundHere(
+                    unit
+                )
+        )
+            foundHere()
     }
 
     fun automateImprovementPlacer(unit: MapUnit) {
@@ -415,134 +410,6 @@ object SpecificUnitAutomation {
             // Don't go if it takes too long
             .filter { it.getCenterTile().aerialDistanceTo(unit.currentTile) <= 20 }
             .maxByOrNull { it.religion.getPressureDeficit(unit.civInfo.religionManager.religion?.name) }
-    }
-
-    fun automateFighter(unit: MapUnit) {
-        val tilesInRange = unit.currentTile.getTilesInDistance(unit.getRange())
-        val enemyAirUnitsInRange = tilesInRange
-                .flatMap { it.airUnits.asSequence() }.filter { it.civInfo.isAtWarWith(unit.civInfo) }
-
-        if (enemyAirUnitsInRange.any()) return // we need to be on standby in case they attack
-
-        if (BattleHelper.tryAttackNearbyEnemy(unit)) return
-
-        if (tryRelocateToCitiesWithEnemyNearBy(unit)) return
-
-        val pathsToCities = unit.movement.getAerialPathsToCities()
-        if (pathsToCities.isEmpty()) return // can't actually move anywhere else
-
-        val citiesByNearbyAirUnits = pathsToCities.keys
-                .groupBy { key ->
-                    key.getTilesInDistance(unit.getMaxMovementForAirUnits())
-                            .count {
-                                val firstAirUnit = it.airUnits.firstOrNull()
-                                firstAirUnit != null && firstAirUnit.civInfo.isAtWarWith(unit.civInfo)
-                            }
-                }
-
-        if (citiesByNearbyAirUnits.keys.any { it != 0 }) {
-            val citiesWithMostNeedOfAirUnits = citiesByNearbyAirUnits.maxByOrNull { it.key }!!.value
-            //todo: maybe group by size and choose highest priority within the same size turns
-            val chosenCity = citiesWithMostNeedOfAirUnits.minByOrNull { pathsToCities.getValue(it).size }!! // city with min path = least turns to get there
-            val firstStepInPath = pathsToCities.getValue(chosenCity).first()
-            unit.movement.moveToTile(firstStepInPath)
-            return
-        }
-
-        // no city needs fighters to defend, so let's attack stuff from the closest possible location
-        tryMoveToCitiesToAerialAttackFrom(pathsToCities, unit)
-
-    }
-
-    fun automateBomber(unit: MapUnit) {
-        if (BattleHelper.tryAttackNearbyEnemy(unit)) return
-
-        if (tryRelocateToCitiesWithEnemyNearBy(unit)) return
-
-        val pathsToCities = unit.movement.getAerialPathsToCities()
-        if (pathsToCities.isEmpty()) return // can't actually move anywhere else
-        tryMoveToCitiesToAerialAttackFrom(pathsToCities, unit)
-    }
-
-    private fun tryMoveToCitiesToAerialAttackFrom(pathsToCities: HashMap<TileInfo, ArrayList<TileInfo>>, airUnit: MapUnit) {
-        val citiesThatCanAttackFrom = pathsToCities.keys
-            .filter { destinationCity ->
-                destinationCity != airUnit.currentTile
-                        && destinationCity.getTilesInDistance(airUnit.getRange())
-                    .any { BattleHelper.containsAttackableEnemy(it, MapUnitCombatant(airUnit)) }
-            }
-        if (citiesThatCanAttackFrom.isEmpty()) return
-
-        //todo: this logic looks similar to some parts of automateFighter, maybe pull out common code
-        //todo: maybe group by size and choose highest priority within the same size turns
-        val closestCityThatCanAttackFrom =
-            citiesThatCanAttackFrom.minByOrNull { pathsToCities[it]!!.size }!!
-        val firstStepInPath = pathsToCities[closestCityThatCanAttackFrom]!!.first()
-        airUnit.movement.moveToTile(firstStepInPath)
-    }
-
-    fun automateNukes(unit: MapUnit) {
-        val tilesInRange = unit.currentTile.getTilesInDistance(unit.getRange())
-        for (tile in tilesInRange) {
-            // For now AI will only use nukes against cities because in all honesty that's the best use for them.
-            if (tile.isCityCenter() && tile.getOwner()!!.isAtWarWith(unit.civInfo) && Battle.mayUseNuke(MapUnitCombatant(unit), tile)) {
-                val blastRadius = unit.getMatchingUniques(UniqueType.BlastRadius)
-                    .firstOrNull()?.params?.get(0)?.toInt() ?: 2
-                val tilesInBlastRadius = tile.getTilesInDistance(blastRadius)
-                val civsInBlastRadius = tilesInBlastRadius.mapNotNull { it.getOwner() } +
-                        tilesInBlastRadius.mapNotNull { it.getFirstUnit()?.civInfo }
-                // Don't nuke if it means we will be declaring war on someone!
-                if (civsInBlastRadius.none { it != unit.civInfo && !it.isAtWarWith(unit.civInfo) }) {
-                    Battle.NUKE(MapUnitCombatant(unit), tile)
-                    return
-                }
-            }
-        }
-        tryRelocateToNearbyAttackableCities(unit)
-    }
-
-    // This really needs to be changed, to have better targeting for missiles
-    fun automateMissile(unit: MapUnit) {
-        if (BattleHelper.tryAttackNearbyEnemy(unit)) return
-        tryRelocateToNearbyAttackableCities(unit)
-    }
-
-    private fun tryRelocateToNearbyAttackableCities(unit: MapUnit) {
-        val tilesInRange = unit.currentTile.getTilesInDistance(unit.getRange())
-        val immediatelyReachableCities = tilesInRange
-            .filter { unit.movement.canMoveTo(it) }
-
-        for (city in immediatelyReachableCities) if (city.getTilesInDistance(unit.getRange())
-                .any { it.isCityCenter() && it.getOwner()!!.isAtWarWith(unit.civInfo) }
-        ) {
-            unit.movement.moveToTile(city)
-            return
-        }
-
-        if (unit.baseUnit.isAirUnit()) {
-            val pathsToCities = unit.movement.getAerialPathsToCities()
-            if (pathsToCities.isEmpty()) return // can't actually move anywhere else
-            tryMoveToCitiesToAerialAttackFrom(pathsToCities, unit)
-        } else UnitAutomation.tryHeadTowardsEnemyCity(unit)
-    }
-
-    private fun tryRelocateToCitiesWithEnemyNearBy(unit: MapUnit): Boolean {
-        val immediatelyReachableCitiesAndCarriers = unit.currentTile
-                .getTilesInDistance(unit.getMaxMovementForAirUnits()).filter { unit.movement.canMoveTo(it) }
-
-        for (city in immediatelyReachableCitiesAndCarriers) {
-            if (city.getTilesInDistance(unit.getRange())
-                            .any {
-                                BattleHelper.containsAttackableEnemy(
-                                    it,
-                                    MapUnitCombatant(unit)
-                                )
-                            }) {
-                unit.movement.moveToTile(city)
-                return true
-            }
-        }
-        return false
     }
 
     fun foundReligion(unit: MapUnit) {

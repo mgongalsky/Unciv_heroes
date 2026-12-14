@@ -22,7 +22,9 @@ class CityCombatant(val city: CityInfo) : ICombatant {
     override fun getName(): String = city.name
     override fun isDefeated(): Boolean = city.health == 1
     override fun isInvisible(to: CivilizationInfo): Boolean = false
-    override fun canAttack(): Boolean = city.canBombard()
+
+    /** Город участвует в тактическом бою только как защищаемая цель. */
+    override fun canAttack(): Boolean = false
     override fun matchesCategory(category: String) = category == "City" || category == "All"
     override fun getAttackSound() = UncivSound.Bombard
 

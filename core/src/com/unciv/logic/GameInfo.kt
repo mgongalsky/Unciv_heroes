@@ -15,7 +15,6 @@ import com.unciv.logic.BackwardCompatibility.migrateBarbarianCamps
 import com.unciv.logic.BackwardCompatibility.removeMissingModReferences
 import com.unciv.logic.GameInfo.Companion.CURRENT_COMPATIBILITY_NUMBER
 import com.unciv.logic.GameInfo.Companion.FIRST_WITHOUT
-import com.unciv.logic.automation.civilization.NextTurnAutomation
 import com.unciv.logic.city.WorldCityRegistry
 import com.unciv.logic.city.CityInfo
 import com.unciv.logic.civilization.CivilizationInfo
@@ -34,15 +33,9 @@ import com.unciv.models.ruleset.Ruleset
 import com.unciv.models.ruleset.RulesetCache
 import com.unciv.models.ruleset.Speed
 import com.unciv.models.ruleset.unique.UniqueType
-import com.unciv.pure.domain.supply.NoSupplyMechanic
-import com.unciv.pure.domain.supply.RealSupplyMechanic
-import com.unciv.pure.domain.supply.SupplyMechanic
 import com.unciv.ui.audio.MusicMood
 import com.unciv.ui.audio.MusicTrackChooserFlags
-import com.unciv.utils.debug
 import java.util.*
-import org.koin.core.context.loadKoinModules
-import org.koin.dsl.module
 
 
 /**
@@ -103,8 +96,14 @@ class GameInfo : IsPartOfGameInfoSerialization, HasGameInfoSerializationVersion,
     var turns = 0
     var oneMoreTurnMode = false
     var currentPlayer = ""
+
+    /** Отсутствующее поле старой партии интерпретируется по участнику и результату победы. */
+    var turnPhase: com.unciv.pure.application.scenario.TurnPhase? = null
     var currentTurnStartTime = 0L
     var gameId = UUID.randomUUID().toString() // random string
+
+    /** Последние выданные номера этой партии сохраняются даже после удаления юнита или отряда. */
+    var sessionIds = com.unciv.pure.domain.scenario.SessionIds()
 
     // Maps a civ to the civ they voted for
     var diplomaticVictoryVotesCast = HashMap<String, String>()
@@ -235,9 +234,11 @@ class GameInfo : IsPartOfGameInfoSerialization, HasGameInfoSerializationVersion,
         }
     }
 
-    /** Копирует мир, результат партии и сюжетный прогресс; gameParameters сохраняет прежний контракт общей ссылки. */
+    /** Снимок сохраняет личность партии, фазу хода, позицию генератора и собственные последовательности номеров. */
     fun clone(): GameInfo {
         val toReturn = GameInfo()
+        toReturn.sessionIds = sessionIds.copy()
+        toReturn.scenarioRandomState = scenarioRandomState?.copy()
         toReturn.tileMap = tileMap.clone()
         toReturn.civilizations.addAll(civilizations.map { it.clone() })
         // Города игроков скопированы с цивилизациями, нейтральные восстанавливаем отдельно.
@@ -249,10 +250,13 @@ class GameInfo : IsPartOfGameInfoSerialization, HasGameInfoSerializationVersion,
         toReturn.barbarians = barbarians.clone()
         toReturn.religions.putAll(religions.map { Pair(it.key, it.value.clone()) })
         toReturn.currentPlayer = currentPlayer
+        toReturn.turnPhase = turnPhase
+        // Команды содержат только неизменяемые значения. У копии собственный список.
+        toReturn.worldCommandHistory.addAll(worldCommandHistory)
         toReturn.currentTurnStartTime = currentTurnStartTime
         toReturn.turns = turns
         toReturn.difficulty = difficulty
-        toReturn.gameParameters = gameParameters
+        toReturn.gameParameters = gameParameters.clone()
         toReturn.gameId = gameId
         toReturn.diplomaticVictoryVotesCast.putAll(diplomaticVictoryVotesCast)
         toReturn.oneMoreTurnMode = oneMoreTurnMode
@@ -363,72 +367,51 @@ class GameInfo : IsPartOfGameInfoSerialization, HasGameInfoSerializationVersion,
     //endregion
     //region State changing functions
 
-    /** Выполняет цепочку ходов до человека либо сохраняемого результата победы; сюжетная очередь удерживает текущий ход. */
-    fun nextTurn() {
-        if (com.unciv.logic.story.StoryRuntime.isBlocked(this)) return
-        if (shouldStopForVictory) {
-            simulateUntilWin = false
-            return
-        }
-        val previousHumanPlayer = getCurrentPlayerCivilization()
-        var thisPlayer = previousHumanPlayer
-        var currentPlayerIndex = civilizations.indexOf(thisPlayer)
-        // После остановки на победе AI его ход уже начат: продолжение не восстанавливает движение повторно.
-        var resumeStartedAiTurn =
-                victoryWinner.isNotEmpty() && oneMoreTurnMode && thisPlayer.playerType == PlayerType.AI
+    /** Фиксирует ожидаемое состояние до фонового копирования мира. */
+    fun endTurnCommand() = GameTurnAdapter(this).let {
+        com.unciv.pure.application.scenario.EndTurn(
+            it.index,
+            it.round,
+            it.phase
+        )
+    }
 
-        fun endTurn() {
-            thisPlayer.endTurn()
-            currentPlayerIndex = (currentPlayerIndex + 1) % civilizations.size
-            if (currentPlayerIndex == 0) {
-                turns++
-                for (city in getCities().filter { it.state.ownership == CityOwnership.Neutral }) city.completeNeutralRound()
-                if (UncivGame.Current.simulateUntilTurnForDebug != 0) debug(
-                    "Starting simulation of turn %s", turns
-                )
-            }
-            thisPlayer = civilizations[currentPlayerIndex]
+    /** Передаёт ход общему исполнителю и сообщает причину остановки. */
+    fun nextTurn(command: com.unciv.pure.application.scenario.EndTurn = endTurnCommand()): com.unciv.pure.application.scenario.TurnStop =
+            GameTurnAdapter(this).nextTurn(command)
+
+    /** Запускает автоматические ходы до абсолютной границы раунда или исчерпания переданного бюджета. */
+    fun simulateUntil(
+        roundLimit: Int,
+        budget: com.unciv.pure.application.scenario.SimulationBudget? = null
+    ): com.unciv.pure.application.scenario.TurnStop {
+        require(roundLimit >= 0)
+        val previous = simulateUntilWin
+        val previousBudget = simulationBudget
+        val activeBudget = previousBudget ?: budget
+        try {
+            simulateUntilWin = true
+            simulationBudget = activeBudget
+            return com.unciv.pure.application.scenario.TurnSession(GameTurnAdapter(this))
+                .runUntil(roundLimit, activeBudget)
+        } finally {
+            simulationBudget = previousBudget
+            simulateUntilWin = previous
         }
-        if (thisPlayer.isPlayerCivilization()) endTurn()
-        while (thisPlayer.playerType == PlayerType.AI
-                || turns < UncivGame.Current.simulateUntilTurnForDebug
-                || turns < simulateMaxTurns && simulateUntilWin
-                || gameParameters.isOnlineMultiplayer && (thisPlayer.isDefeated() ||
-                        thisPlayer.isSpectator() && thisPlayer.playerId != UncivGame.Current.settings.multiplayer.userId)
-        ) {
-            if (!resumeStartedAiTurn) thisPlayer.startTurn()
-            resumeStartedAiTurn = false
-            if (!thisPlayer.isDefeated() || thisPlayer.isBarbarian()) {
-                NextTurnAutomation.automateCivMoves(thisPlayer)
-                thisPlayer.victoryManager.hasWon()
-                if (shouldStopForVictory) {
-                    currentPlayer = thisPlayer.civName
-                    currentPlayerCiv = thisPlayer
-                    currentTurnStartTime = System.currentTimeMillis()
-                    simulateUntilWin = false
-                    return
-                }
-                if (thisPlayer.isBarbarian() && !gameParameters.noBarbarians) barbarians.updateEncampments()
-            }
-            endTurn()
-        }
-        if (turns == UncivGame.Current.simulateUntilTurnForDebug) UncivGame.Current.simulateUntilTurnForDebug =
-                0
+    }
+
+    /** Сервер выполняет игровые эффекты передачи хода без обращения к музыкальному контроллеру клиента. */
+    internal fun onTurnHandOver(playMusic: Boolean = true) {
         currentTurnStartTime = System.currentTimeMillis()
-        currentPlayer = thisPlayer.civName
-        currentPlayerCiv = getCivilization(currentPlayer)
-        thisPlayer.startTurn()
-        // Чужое человеческое вступление не блокирует предыдущего игрока; очередь создаётся на своём ходу.
         com.unciv.logic.story.StoryRuntime.startParticipant(this, currentPlayer)
         if (currentPlayerCiv.isSpectator()) currentPlayerCiv.popupAlerts.clear()
-        if (turns % 10 == 0)
-            UncivGame.Current.musicController.chooseTrack(
-                currentPlayerCiv.civName,
-                MusicMood.peaceOrWar(currentPlayerCiv.isAtWar()),
-                MusicTrackChooserFlags.setNextTurn
-            )
+        if (playMusic && turns % 10 == 0) UncivGame.Current.musicController.chooseTrack(
+            currentPlayerCiv.civName,
+            MusicMood.peaceOrWar(currentPlayerCiv.isAtWar()),
+            MusicTrackChooserFlags.setNextTurn
+        )
         visitableUpdater()
-        notifyOfCloseEnemyUnits(thisPlayer)
+        notifyOfCloseEnemyUnits(currentPlayerCiv)
     }
 
     /** Update counters in all regular visitables when finishing turn*/
@@ -451,36 +434,17 @@ class GameInfo : IsPartOfGameInfoSerialization, HasGameInfoSerializationVersion,
 
     }
 
+    /** Предупреждает о замеченных противниках внутри границ и рядом с территорией игрока. */
     private fun notifyOfCloseEnemyUnits(thisPlayer: CivilizationInfo) {
-        val viewableInvisibleTiles = thisPlayer.viewableInvisibleUnitsTiles.map { it.position }
-        val enemyUnitsCloseToTerritory = thisPlayer.viewableTiles
-            .filter {
-                it.militaryUnit != null && it.militaryUnit!!.civInfo != thisPlayer
-                        && thisPlayer.isAtWarWith(it.militaryUnit!!.civInfo)
-                        && (it.getOwner() == thisPlayer || it.neighbors.any { neighbor -> neighbor.getOwner() == thisPlayer }
-                        && (!it.militaryUnit!!.isInvisible(thisPlayer) || viewableInvisibleTiles.contains(it.position)))
-            }
-
-        // enemy units IN our territory
-        addEnemyUnitNotification(
-            thisPlayer,
-            enemyUnitsCloseToTerritory.filter { it.getOwner() == thisPlayer },
-            "in"
-        )
-        // enemy units NEAR our territory
-        addEnemyUnitNotification(
-            thisPlayer,
-            enemyUnitsCloseToTerritory.filter { it.getOwner() != thisPlayer },
-            "near"
-        )
-
-        addBombardNotification(
-            thisPlayer,
-            thisPlayer.cities.filter { city ->
-                city.canBombard() &&
-                        enemyUnitsCloseToTerritory.any { tile -> tile.aerialDistanceTo(city.getCenterTile()) <= city.range }
-            }
-        )
+        val nearby = thisPlayer.viewableTiles.filter { tile ->
+            val enemy = tile.militaryUnit ?: return@filter false
+            enemy.civInfo != thisPlayer && thisPlayer.isAtWarWith(enemy.civInfo) &&
+                    (!enemy.isInvisible(thisPlayer) || tile in thisPlayer.viewableInvisibleUnitsTiles) &&
+                    (tile.getOwner() == thisPlayer || tile.neighbors.any { it.getOwner() == thisPlayer })
+        }
+        val (inside, outside) = nearby.partition { it.getOwner() == thisPlayer }
+        addEnemyUnitNotification(thisPlayer, inside, "in")
+        addEnemyUnitNotification(thisPlayer, outside, "near")
     }
 
     fun getEnabledVictories() = ruleSet.victories.filter { !it.value.hiddenInVictoryScreen && gameParameters.victoryTypes.contains(it.key) }
@@ -505,16 +469,6 @@ class GameInfo : IsPartOfGameInfoSerialization, HasGameInfoSerializationVersion,
         } else {
             val positions = tiles.asSequence().map { it.position }
             thisPlayer.addNotification("[${tiles.size}] enemy units were spotted $inOrNear our territory", LocationAction(positions), NotificationIcon.War)
-        }
-    }
-
-    private fun addBombardNotification(thisPlayer: CivilizationInfo, cities: List<CityInfo>) {
-        if (cities.size < 3) {
-            for (city in cities)
-                thisPlayer.addNotification("Your city [${city.name}] can bombard the enemy!", city.location, NotificationIcon.City, NotificationIcon.Crosshair)
-        } else {
-            val positions = cities.asSequence().map { it.location }
-            thisPlayer.addNotification("[${cities.size}] of your cities can bombard the enemy!", LocationAction(positions), NotificationIcon.City, NotificationIcon.Crosshair)
         }
     }
 
@@ -581,55 +535,53 @@ class GameInfo : IsPartOfGameInfoSerialization, HasGameInfoSerializationVersion,
         return true
     }
 
-    fun loadRulesetForMap(){
+    /** Загружает правила этой партии и восстанавливает ссылки без замены зависимостей приложения. */
+    fun loadRulesetForMap() {
         tileMap.gameInfo = this
-
-        // [TEMPORARY] Convert old saves to newer ones by moving base rulesets from the mod list to the base ruleset field
-        val baseRulesetInMods = gameParameters.mods.firstOrNull { RulesetCache[it]?.modOptions?.isBaseRuleset == true }
+        val baseRulesetInMods =
+                gameParameters.mods.firstOrNull { RulesetCache[it]?.modOptions?.isBaseRuleset == true }
         if (baseRulesetInMods != null) {
             gameParameters.baseRuleset = baseRulesetInMods
-            gameParameters.mods = LinkedHashSet(gameParameters.mods.filter { it != baseRulesetInMods })
+            gameParameters.mods =
+                    LinkedHashSet(gameParameters.mods.filter { it != baseRulesetInMods })
         }
         barbarians.migrateBarbarianCamps()
-
         ruleSet = RulesetCache.getComplexRuleset(gameParameters)
-
-        loadKoinModules(module {
-            single { ruleSet }
-            single<SupplyMechanic> { RealSupplyMechanic() }
-            //single<SupplyMechanic> { NoSupplyMechanic() }
-        })
-
-        // any mod the saved game lists that is currently not installed causes null pointer
-        // exceptions in this routine unless it contained no new objects or was very simple.
-        // Player's fault, so better complain early:
         val missingMods = (gameParameters.mods + gameParameters.baseRuleset)
             .filterNot { it in ruleSet.mods }
             .joinToString(limit = 120) { it }
-        if (missingMods.isNotEmpty()) {
-            throw MissingModsException(missingMods)
-        }
+        if (missingMods.isNotEmpty()) throw MissingModsException(missingMods)
 
         removeMissingModReferences()
-
         convertOldGameSpeed()
-
-        for (baseUnit in ruleSet.units.values)
-            baseUnit.ruleset = ruleSet
-
-
-
-
     }
 
-    /** Проверяет сохранённые города и восстанавливает внешние связи в порядке зависимостей мира, карты и цивилизаций. */
-    fun setTransients() {
-        // Геометрию проверяем до разметки карты; определения — сразу после загрузки выбранных правил.
-        CitySaveValidation.validateTerritory(getCities().toList(), tileMap)
+    /** Сначала резервирует номера всего мира, включая историю посещений, затем восстанавливает старые слоты. */
+    private fun restoreSessionIds() {
+        val armies = mutableListOf<com.unciv.logic.army.ArmyInfo>()
+        for (city in getCities()) if (city.state.garrison != null) armies.add(city.garrisonInfo)
+        val missing = mutableListOf<com.unciv.logic.map.MapUnit>()
+        for (tile in tileMap.values) {
+            tile.visitable?.visitedHeroesIDs?.forEach(sessionIds::reserveUnit)
+            for (unit in tile.getUnits()) {
+                if (unit.id > 0) sessionIds.reserveUnit(unit.id) else missing.add(unit)
+                armies.add(unit.army)
+            }
+        }
+        for (army in armies) for (troop in army.getAllTroops()) {
+            if (troop != null) sessionIds.reserveTroop(troop.id)
+        }
+        for (unit in missing) unit.id = sessionIds.nextUnit()
+        val source = com.unciv.pure.domain.troop.RulesetTroopDefinitionSource(ruleSet)
+        for (army in armies) army.restoreSlots(source, sessionIds)
+    }
 
-        // Загружаем правила тем же путём, который доступен редактору без полной инициализации партии.
+    /** Проверяет сохранённые города и восстанавливает связи мира до расчёта видимости и ресурсов. */
+    fun setTransients() {
+        CitySaveValidation.validateTerritory(getCities().toList(), tileMap)
         loadRulesetForMap()
         CitySaveValidation.validateDefinitions(getCities().toList(), ruleSet)
+        restoreSessionIds()
 
         // Юнитам при восстановлении карты уже нужны нации владельцев и дипломатические свойства.
         for (civInfo in civilizations) civInfo.gameInfo = this
@@ -640,21 +592,21 @@ class GameInfo : IsPartOfGameInfoSerialization, HasGameInfoSerializationVersion,
                 diplomacyManager.updateHasOpenBorders()
             }
         }
-
         tileMap.setTransients(ruleSet)
-
-        if (currentPlayer == "") currentPlayer =
-                civilizations.first { it.isPlayerCivilization() }.civName
+        // Нации уже восстановлены, поэтому можно отделить крупный ИИ от служебных цивилизаций.
+        currentPlayer = com.unciv.pure.application.scenario.SessionParticipants.activePlayer(
+            civilizations.map {
+                com.unciv.pure.application.scenario.SessionParticipant(
+                    it.civName, it.isPlayerCivilization(), it.isMajorCiv()
+                )
+            }, currentPlayer
+        )
         currentPlayerCiv = getCivilization(currentPlayer)
-
         difficultyObject = ruleSet.difficulties[difficulty]!!
-
         speed = ruleSet.speeds[gameParameters.speed]!!
-
         for (religion in religions.values) religion.setTransients(this)
 
-
-        // Нейтральные города восстанавливаются явно: ни одна цивилизация не обойдёт их в своём setTransients.
+        // Нейтральные города не входят в списки цивилизаций.
         for (city in getCities().filter { it.state.ownership == CityOwnership.Neutral })
             city.setTransients()
         for (civInfo in civilizations) civInfo.setTransients()
@@ -662,52 +614,35 @@ class GameInfo : IsPartOfGameInfoSerialization, HasGameInfoSerializationVersion,
             civInfo.thingsToFocusOnForVictory =
                     civInfo.getPreferredVictoryTypeObject()?.getThingsToFocus(civInfo) ?: setOf()
         }
-        // Принадлежность городских клеток уже восстановлена; теперь можно пересчитать дороги вне владений игроков.
         tileMap.setNeutralTransients()
-
         convertFortify()
-
         for (civInfo in sequence {
-            // Ресурсы городов-государств влияют на счастье крупных цивилизаций, поэтому обновляются первыми.
+            // Ресурсы городов-государств влияют на счастье крупных цивилизаций.
             yieldAll(civilizations.filter { it.isCityState() })
             yieldAll(civilizations.filter { !it.isCityState() })
         }) {
-            for (unit in civInfo.getCivUnits())
-                unit.updateVisibleTiles(false) // Все юниты уже назначены владельцам и получили игровые связи.
-            civInfo.updateSightAndResources() // Один общий пересчёт вместо повторения для каждого юнита.
-
-            // Торговые связи зависят от городов всех владельцев; их можно считать только после общего восстановления.
+            for (unit in civInfo.getCivUnits()) unit.updateVisibleTiles(false)
+            civInfo.updateSightAndResources()
             civInfo.initialSetCitiesConnectedToCapitalTransients()
-
             for (cityInfo in civInfo.cities) cityInfo.cityStats.updateCityHappiness(
                 cityInfo.cityConstructions.getStats()
             )
-
             for (cityInfo in civInfo.cities) {
-                // Если очередь пуста, возвращаем обычный выбор производства для города игрока.
-                // Неизвестные определения теперь отклоняются выше, без удаления сохранённого прогресса.
                 if (cityInfo.cityConstructions.constructionQueue.isEmpty())
                     cityInfo.cityConstructions.chooseNextConstruction()
-
-                // Устаревший запрос ресурса можно сбросить, если такого ресурса больше нет в правилах.
                 if (!ruleSet.tileResources.containsKey(cityInfo.demandedResource))
                     cityInfo.demandedResource = ""
-
                 cityInfo.cityStats.update()
             }
-
             if (civInfo.hasEverOwnedOriginalCapital == null) {
                 civInfo.hasEverOwnedOriginalCapital = civInfo.cities.any { it.isOriginalCapital }
             }
         }
-
         spaceResources.clear()
         spaceResources.addAll(ruleSet.buildings.values.filter { it.hasUnique(UniqueType.SpaceshipPart) }
             .flatMap { it.getResourceRequirements().keys })
         spaceResources.addAll(ruleSet.victories.values.flatMap { it.requiredSpaceshipParts })
-
         barbarians.setTransients(this)
-
         guaranteeUnitPromotions()
     }
 
@@ -746,6 +681,55 @@ class GameInfo : IsPartOfGameInfoSerialization, HasGameInfoSerializationVersion,
 
     /** Решение отменить текущую отложенную атаку сохраняется до обработки её продолжения. */
     var storyAttackCancelled = false
+
+    /** Наблюдатель текущей партии доступен фоновым действиям и не переносится в сохранения и копии. */
+    @Transient
+    @Volatile
+    internal var onPickupCollected: ((com.unciv.pure.application.visitable.PickupCollected) -> Unit)? =
+            null
+        private set
+
+    /** Подключает наблюдателя текущего экрана. Закрытие старой подписки не затрагивает новый экран. */
+    fun observePickups(observer: (com.unciv.pure.application.visitable.PickupCollected) -> Unit): java.io.Closeable {
+        val subscription: (com.unciv.pure.application.visitable.PickupCollected) -> Unit =
+                { observer(it) }
+        onPickupCollected = subscription
+        return java.io.Closeable {
+            if (onPickupCollected === subscription) onPickupCollected = null
+        }
+    }
+
+    /** Принятые команды карты в порядке исполнения. Размер истории задаёт ревизию, у старых партий она нулевая. */
+    internal var worldCommandHistory =
+            arrayListOf<com.unciv.pure.application.scenario.WorldCommand>()
+
+    /** Исключает повторный вход из обработчика события. В снимке нет выполняющегося вызова. */
+    @Transient
+    internal val worldCommandRunning = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /** В старых сохранениях поле отсутствует. Поток создаётся после привязки карты. */
+    private var scenarioRandomState: com.unciv.pure.domain.scenario.ScenarioRandom? = null
+
+    /** Поток решений участников принадлежит конкретной партии и сохраняет позицию между ходами. */
+    val decisionRandom: com.unciv.pure.domain.scenario.ScenarioRandom
+        get() = scenarioRandomState
+            ?: com.unciv.pure.domain.scenario.ScenarioRandom(tileMap.mapParameters.seed).also {
+                scenarioRandomState = it
+            }
+
+    /** Бюджет действует только во время вызова симуляции и не попадает в сохранение или копию. */
+    @Transient
+    internal var simulationBudget: com.unciv.pure.application.scenario.SimulationBudget? = null
+        private set
+
+    /** Проверка воспроизведения действует только на исполняющем мире и не сериализуется. */
+    @Transient
+    internal var simulationTrace: com.unciv.pure.application.scenario.SimulationTrace? = null
+
+    /** Сервер подставляет обработчик на время команды, включая продолжение атаки после сюжетного ответа. */
+    @Transient
+    internal var scenarioBattleHandler: ((com.unciv.logic.battle.MapUnitCombatant, com.unciv.logic.battle.ICombatant) -> Unit)? =
+            null
 }
 
 /**

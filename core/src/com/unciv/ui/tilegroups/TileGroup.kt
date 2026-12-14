@@ -282,23 +282,20 @@ open class TileGroup(
         if (viewingCiv == null && !showEntireMap) return tileSetStrings.hexagonList
 
         val baseHexagon = listOf(tileSetStrings.hexagon)
-
-//        val baseHexagon = if (tileSetStrings.tileSetConfig.useColorAsBaseTerrain)
-  //          listOf(tileSetStrings.hexagon)
-    //    else listOf()
-
         if (tileInfo.naturalWonder != null)
             return if (tileSetStrings.tileSetConfig.useSummaryImages) baseHexagon + tileSetStrings.naturalWonder
-            else baseHexagon + tileSetStrings.orFallback{ getTile(tileInfo.naturalWonder!!) }
+            else baseHexagon + tileSetStrings.orFallback { getTile(tileInfo.naturalWonder!!) }
 
         val shownImprovement = getShownImprovement(viewingCiv)
-        val shouldShowImprovement = shownImprovement != null && UncivGame.Current.settings.showPixelImprovements && !tileInfo.isItemBeingCollected
+        val shouldShowImprovement =
+            shownImprovement != null && UncivGame.Current.settings.showPixelImprovements
 
-        val shouldShowResource = UncivGame.Current.settings.showPixelImprovements && tileInfo.resource != null &&
-                (showEntireMap || viewingCiv == null || tileInfo.hasViewableResource(viewingCiv))
+        val shouldShowResource =
+            UncivGame.Current.settings.showPixelImprovements && tileInfo.resource != null &&
+                    (showEntireMap || viewingCiv == null || tileInfo.hasViewableResource(viewingCiv))
 
         val resourceAndImprovementSequence = sequence {
-            if (shouldShowResource)  yield(tileInfo.resource!!)
+            if (shouldShowResource) yield(tileInfo.resource!!)
             if (shouldShowImprovement) yield(shownImprovement!!)
         }
 
@@ -307,9 +304,16 @@ open class TileGroup(
         val allTogetherLocation = tileSetStrings.getTile(allTogether)
 
         return when {
-            tileSetStrings.tileSetConfig.ruleVariants[allTogether] != null -> baseHexagon + tileSetStrings.tileSetConfig.ruleVariants[allTogether]!!.map { tileSetStrings.getTile(it) }
+            tileSetStrings.tileSetConfig.ruleVariants[allTogether] != null -> baseHexagon + tileSetStrings.tileSetConfig.ruleVariants[allTogether]!!.map {
+                tileSetStrings.getTile(
+                    it
+                )
+            }
+
             ImageGetter.imageExists(allTogetherLocation) -> baseHexagon + allTogetherLocation
-            else -> baseHexagon + getTerrainImageLocations(terrainImages) + getImprovementAndResourceImages(resourceAndImprovementSequence)
+            else -> baseHexagon + getTerrainImageLocations(terrainImages) + getImprovementAndResourceImages(
+                resourceAndImprovementSequence
+            )
         }
     }
 

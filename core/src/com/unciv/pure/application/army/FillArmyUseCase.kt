@@ -3,23 +3,26 @@ package com.unciv.pure.application.army
 import com.unciv.pure.domain.army.IArmy
 import com.unciv.pure.domain.troop.ITroopDefinitionSource
 import com.unciv.pure.domain.troop.TroopFactory
+import com.unciv.pure.domain.scenario.SessionIds
 
 object FillArmyUseCase {
-    fun execute(army: IArmy, unitName: String, totalCount: Int, source: ITroopDefinitionSource) {
-        if (totalCount <= 0 || unitName.isBlank()) {
-            throw IllegalArgumentException("Invalid unit name or total count")
+    /** Готовит всю расстановку до замены прежней армии. Ошибка определения отряда не расходует номера партии. */
+    fun execute(
+        army: IArmy,
+        unitName: String,
+        totalCount: Int,
+        source: ITroopDefinitionSource,
+        ids: SessionIds? = null
+    ) {
+        require(totalCount > 0 && unitName.isNotBlank()) { "Invalid unit name or total count" }
+        val size = army.getAllTroops().size
+        require(size > 0) { "Army has no slots" }
+        val pending = ids?.copy()
+        val troops = List(size) { index ->
+            val count = totalCount / size + if (index < totalCount % size) 1 else 0
+            if (count == 0) null else TroopFactory.create(unitName, count, source, pending)
         }
-        val troops = army.getAllTroops()
-        for (i in troops.indices) {
-            army.setTroopAt(i, null)
-        }
-        val troopsPerSlot = totalCount / troops.size
-        val remainder = totalCount % troops.size
-        for (i in troops.indices) {
-            val countForThisSlot = troopsPerSlot + if (i < remainder) 1 else 0
-            if (countForThisSlot > 0) {
-                army.setTroopAt(i, TroopFactory.create(unitName, countForThisSlot, source))
-            }
-        }
+        for (index in troops.indices) army.setTroopAt(index, troops[index])
+        if (pending != null) ids?.reserveTroop(pending.lastTroop)
     }
 }

@@ -564,72 +564,26 @@ class CityConstructions : IsPartOfGameInfoSerialization {
         }
     }
 
-    /**
-     *  Purchase a construction for gold (or another stat)
-     *  called from NextTurnAutomation and the City UI
-     *  Build / place the new item, deduct cost, and maintain queue.
-     *
-     *  @param constructionName What to buy (needed since buying something not queued is allowed)
-     *  @param queuePosition    Position in the queue or -1 if not from queue
-     *                          Note: -1 does not guarantee queue will remain unchanged (validation)
-     *  @param automatic        Flag whether automation should try to choose what next to build (not coming from UI)
-     *                          Note: settings.autoAssignCityProduction is handled later
-     *  @param stat             Stat object of the stat with which was paid for the construction
-     *  @param tile             Supports [UniqueType.CreatesOneImprovement] the tile to place the improvement from that unique on.
-     *                          Ignored when the [constructionName] does not have that unique. If null and the building has the unique, a tile is chosen automatically.
-     *  @return                 Success (false e.g. unit cannot be placed)
-     */
+    /** Создаёт команду покупки за золото или веру. Владелец определяет режим продолжения очереди. */
     fun purchaseConstruction(
         constructionName: String,
         queuePosition: Int,
         automatic: Boolean,
         stat: Stat = Stat.Gold,
-        tile: TileInfo? = null
+        tile: TileInfo? = null,
+        expectedCost: Int? = null
     ): Boolean {
-        val construction = getConstruction(constructionName) as? INonPerpetualConstruction ?: return false
-
-        // Support UniqueType.CreatesOneImprovement: it is active when getImprovementToCreate returns an improvement
-        val improvementToPlace = (construction as? Building)?.getImprovementToCreate(cityInfo.getRuleset())
-        if (improvementToPlace != null) {
-            // If active without a predetermined tile to place the improvement on, automate a tile
-            val finalTile = tile
-                ?: Automation.getTileForConstructionImprovement(cityInfo, improvementToPlace)
-                ?: return false // This was never reached in testing
-            finalTile.markForCreatesOneImprovement(improvementToPlace.name)
-            // postBuildEvent does the rest by calling cityConstructions.applyCreateOneImprovement
-        }
-
-        if (!construction.postBuildEvent(this, stat))
-            return false // nothing built - no pay
-
-        if (!cityInfo.civInfo.gameInfo.gameParameters.godMode) {
-            val constructionCost = construction.getStatBuyCost(cityInfo, stat)
-                ?: return false // We should never end up here anyway, so things have already gone _way_ wrong
-            cityInfo.addStat(stat, -1 * constructionCost)
-
-            val conditionalState = StateForConditionals(civInfo = cityInfo.civInfo, cityInfo = cityInfo)
-
-            if ((
-                    cityInfo.civInfo.getMatchingUniques(UniqueType.BuyUnitsIncreasingCost, conditionalState) +
-                    cityInfo.civInfo.getMatchingUniques(UniqueType.BuyBuildingsIncreasingCost, conditionalState)
-                ).any {
-                    (
-                        construction is BaseUnit && construction.matchesFilter(it.params[0]) ||
-                        construction is Building && construction.matchesFilter(it.params[0])
-                    )
-                    && cityInfo.matchesFilter(it.params[3])
-                    && it.params[2] == stat.name
-                }
-            ) {
-                cityInfo.civInfo.civConstructions.boughtItemsWithIncreasingPrice.add(constructionName, 1)
-            }
-        }
-
-        if (queuePosition in 0 until constructionQueue.size)
-            removeFromQueue(queuePosition, automatic)
-        validateConstructionQueue()
-
-        return true
+        val owner = cityInfo.ownerOrNull ?: return false
+        if (automatic && owner.isPlayerCivilization() && !owner.gameInfo.simulateUntilWin) return false
+        if (tile != null && tile.tileMap !== owner.gameInfo.tileMap) return false
+        val construction = purchaseCandidate(constructionName) ?: return false
+        val cost = expectedCost ?: construction.getStatBuyCost(cityInfo, stat) ?: return false
+        val adapter = com.unciv.logic.WorldCommandAdapter(owner.gameInfo)
+        val command = adapter.purchase(cityInfo, constructionName, queuePosition, stat, cost, tile)
+        return adapter.execute(
+            owner.civName,
+            command
+        ) == com.unciv.pure.application.scenario.WorldResult.APPLIED
     }
 
     fun addCheapestBuildableStatBuilding(stat: Stat): String? {
@@ -773,4 +727,83 @@ class CityConstructions : IsPartOfGameInfoSerialization {
             it.isMarkedForCreatesOneImprovement(improvementName)
         }
     //endregion
+    /** Применяет проверенную команду владельца. Отказ размещения оставляет деньги и очередь без изменений. */
+    internal fun applyPurchase(
+        constructionName: String,
+        queuePosition: Int,
+        automatic: Boolean,
+        stat: Stat,
+        tile: TileInfo?,
+        expectedCost: Int
+    ): Boolean {
+        val civ = cityInfo.ownerOrNull ?: return false
+        if (cityInfo.isInResistance() || (!automatic && cityInfo.isPuppet)) return false
+        if (queuePosition != -1 && constructionQueue.getOrNull(queuePosition) != constructionName) return false
+        val construction = purchaseCandidate(constructionName) ?: return false
+        if (!construction.canBePurchasedWithStat(
+                    cityInfo,
+                    stat
+                ) || !construction.isPurchasable(this)
+        ) return false
+        if (construction is BaseUnit && !cityInfo.canPlaceNewUnit(construction)) return false
+        val cost = construction.getStatBuyCost(cityInfo, stat) ?: return false
+        if (cost < 0 || cost != expectedCost) return false
+        val free = civ.gameInfo.gameParameters.godMode
+        if (!free && cost > 0 && cityInfo.getStatReserve(stat) < cost) return false
+
+        val improvement = (construction as? Building)?.getImprovementToCreate(cityInfo.getRuleset())
+        val target = if (improvement == null) null else {
+            val marked = getTileForImprovement(improvement.name)
+            val selected = tile ?: marked ?: Automation.getTileForConstructionImprovement(
+                cityInfo,
+                improvement
+            ) ?: return false
+            if (cityInfo.getTiles().none { it === selected }) return false
+            if (marked != null && marked !== selected) return false
+            if (marked == null && !selected.canBuildImprovement(improvement, civ)) return false
+            selected
+        }
+        val previousImprovement = target?.improvementInProgress
+        val previousTurns = target?.turnsToImprovement
+        if (target != null && improvement != null) target.markForCreatesOneImprovement(improvement.name)
+        if (!construction.postBuildEvent(this, stat)) {
+            if (target != null) {
+                target.improvementInProgress = previousImprovement
+                target.turnsToImprovement = requireNotNull(previousTurns)
+            }
+            return false
+        }
+        if (!free) {
+            cityInfo.addStat(stat, -cost)
+            val state = StateForConditionals(civInfo = civ, cityInfo = cityInfo)
+            val increases = civ.getMatchingUniques(UniqueType.BuyUnitsIncreasingCost, state) +
+                    civ.getMatchingUniques(UniqueType.BuyBuildingsIncreasingCost, state)
+            if (increases.any {
+                        (construction is BaseUnit && construction.matchesFilter(it.params[0]) ||
+                                construction is Building && construction.matchesFilter(it.params[0])) &&
+                                cityInfo.matchesFilter(it.params[3]) && it.params[2] == stat.name
+                    }) civ.civConstructions.boughtItemsWithIncreasingPrice.add(constructionName, 1)
+        }
+        if (queuePosition >= 0 && constructionQueue.getOrNull(queuePosition) == constructionName)
+            removeFromQueue(queuePosition, automatic)
+        validateConstructionQueue()
+        return true
+    }
+    private fun purchaseCandidate(name: String): INonPerpetualConstruction? {
+        val rules = cityInfo.getRuleset()
+        return (rules.buildings[name] ?: rules.units[name]
+        ?: rules.cityEvents[name]) as? INonPerpetualConstruction
+    }
+
+    /** Решение ИИ может быть частью основания или покупки. Проверяем повтор до уведомления и замены задания. */
+    internal fun assignAutomatedProduction(name: String, beforeAssignment: () -> Unit = {}) {
+        val owner = cityInfo.civInfo
+        val game = owner.gameInfo
+        game.simulationTrace?.recordProduction(
+            game.turns, owner.civName, cityInfo.location.x, cityInfo.location.y,
+            cityInfo.turnAcquired, currentConstructionFromQueue, name
+        )
+        beforeAssignment()
+        currentConstructionFromQueue = name
+    }
 }

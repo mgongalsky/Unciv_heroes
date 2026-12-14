@@ -19,9 +19,6 @@ import com.unciv.Constants
 import com.unciv.UncivGame
 import com.unciv.logic.HexMath
 import com.unciv.logic.automation.unit.BattleHelper
-import com.unciv.logic.automation.unit.UnitAutomation
-import com.unciv.logic.battle.Battle
-import com.unciv.logic.battle.MapUnitCombatant
 import com.unciv.logic.city.CityInfo
 import com.unciv.logic.civilization.CivilizationInfo
 import com.unciv.logic.map.MapUnit
@@ -170,174 +167,90 @@ class WorldMapHolder(
         layout() // Fit the scroll pane to the contents - otherwise, setScroll won't work!
     }
 
-    /**
-     * Handles the logic when a tile on the map is clicked.
-     * This function manages unit selection, tile overlays, movement, and interactions based on the tile clicked.
-     *
-     * @param tileInfo The tile that was clicked.
-     */
+    /** Обновляет выбор и показывает доступные варианты перемещения или обмена местами. */
     fun onTileClicked(tileInfo: TileInfo) {
-
-        // If the tile is not explored and all its neighbors are unexplored, ignore the click.
-        if (!worldScreen.viewingCiv.hasExplored(tileInfo)
-                && tileInfo.neighbors.all { worldScreen.viewingCiv.hasExplored(it) })
-            return // This tile doesn't exist for the player's perspective.
-
-        // Clear any existing unit action overlays and reset the selected tile.
+        if (!worldScreen.viewingCiv.hasExplored(tileInfo) &&
+                tileInfo.neighbors.all { worldScreen.viewingCiv.hasExplored(it) }
+        ) return
         removeUnitActionOverlay()
         selectedTile = tileInfo
         unitMovementPaths.clear()
-
         val unitTable = worldScreen.bottomUnitTable
-        val previousSelectedUnits = unitTable.selectedUnits.toList() // Create a copy of selected units
-        val previousSelectedCity = unitTable.selectedCity
-        val previousSelectedUnitIsSwapping = unitTable.selectedUnitIsSwapping
-
-        // Update the selected tile in the bottom unit table
+        val previousUnits = unitTable.selectedUnits.toList()
+        val swapping = unitTable.selectedUnitIsSwapping
         unitTable.tileSelected(tileInfo)
-        val newSelectedUnit = unitTable.selectedUnit
-
-        // Check if any of the previously selected units can move to or interact with the clicked tile.
-        if (previousSelectedUnits.isNotEmpty() && previousSelectedUnits.any { it.getTile() != tileInfo }
-                && worldScreen.isPlayersTurn
-                && (
-                        if (previousSelectedUnitIsSwapping)
-                            previousSelectedUnits.first().movement.canUnitSwapTo(tileInfo)
-                        else
-                            previousSelectedUnits.any {
-                                (it.movement.canMoveTo(tileInfo) || // Can the unit directly move to the tile?
-                                        it.movement.isUnknownTileWeShouldAssumeToBePassable(tileInfo) && !it.baseUnit.movesLikeAirUnits()) && // Is the tile assumed passable for non-air units?
-                                        !tileInfo.hasEnemyProtector(it.civInfo) // Ensure the tile is not protected by an enemy.
-                            }
-                        ) && previousSelectedUnits.any { !it.isPreparingAirSweep() }) { // Check if no unit is preparing an air sweep.
-            if (previousSelectedUnitIsSwapping) {
-                // Add overlays for unit swapping if the selected unit is in swapping mode.
-                addTileOverlaysWithUnitSwapping(previousSelectedUnits.first(), tileInfo)
-            } else {
-                // Add overlays for unit movement. This can be resource-intensive due to calculations.
-                addTileOverlaysWithUnitMovement(previousSelectedUnits, tileInfo)
-            }
-        } else {
-            // Add generic overlays for the tile (e.g., highlight units on the tile).
-            addTileOverlays(tileInfo)
+        worldScreen.inspectWorldTile(tileInfo)
+        val canInteract =
+                previousUnits.any { it.getTile() != tileInfo } && worldScreen.isPlayersTurn &&
+                        if (swapping) previousUnits.first().movement.canUnitSwapTo(tileInfo)
+                        else previousUnits.any { unit ->
+                            (unit.movement.canMoveTo(tileInfo) ||
+                                    unit.movement.isUnknownTileWeShouldAssumeToBePassable(tileInfo) && !unit.baseUnit.movesLikeAirUnits()) &&
+                                    !tileInfo.hasEnemyProtector(unit.civInfo)
+                        }
+        when {
+            !canInteract -> addTileOverlays(tileInfo)
+            swapping -> addTileOverlaysWithUnitSwapping(previousUnits.first(), tileInfo)
+            else -> addTileOverlaysWithUnitMovement(previousUnits, tileInfo)
         }
-
-        // Handle cases where a new unit or civilian is selected after clicking the tile.
-        if (newSelectedUnit == null || newSelectedUnit.isCivilian()) {
-            val unitsInTile = selectedTile!!.getUnits()
-            if (previousSelectedCity != null && previousSelectedCity.canBombard() // Can the previous city bombard?
-                    && selectedTile!!.getTilesInDistance(2).contains(previousSelectedCity.getCenterTile()) // Is the city within range?
-                    && unitsInTile.any() // Are there units on the tile?
-                    && unitsInTile.first().civInfo.isAtWarWith(worldScreen.viewingCiv)) { // Are the units at war with the player?
-                // Automatically select the closest city to bombard the enemy.
-                unitTable.citySelected(previousSelectedCity)
-            }
-        }
-
-        // Indicate that the world screen should be updated.
         worldScreen.shouldUpdate = true
     }
 
-    /**
-     * Handles the logic for a right-click action on a tile.
-     * This function manages unit movement, swapping, and interaction based on the right-clicked tile.
-     *
-     * @param unit The unit that is performing the right-click action.
-     * @param tile The tile that was right-clicked.
-     */
+    /** Правая кнопка перемещает выбранного юнита или меняет его местами с союзником. */
     private fun onTileRightClicked(unit: MapUnit, tile: TileInfo) {
-        // If the current player is a spectator, ignore the action.
-        if (UncivGame.Current.gameInfo!!.getCurrentPlayerCivilization().isSpectator()) {
-            return
-        }
-
-        // Clear any existing unit action overlays and reset the selected tile.
+        if (UncivGame.Current.gameInfo!!.getCurrentPlayerCivilization().isSpectator()) return
         removeUnitActionOverlay()
         selectedTile = tile
         unitMovementPaths.clear()
         worldScreen.shouldUpdate = true
-
-        // Check if the selected unit is in swapping mode.
         if (worldScreen.bottomUnitTable.selectedUnitIsSwapping) {
-            // If the unit can swap to the target tile, perform the swap.
-            if (unit.movement.canUnitSwapTo(tile)) {
-                swapMoveUnitToTargetTile(unit, tile)
-            }
-            // Do not allow further actions like movement or attack if swapping mode is active.
+            if (unit.movement.canUnitSwapTo(tile)) swapMoveUnitToTargetTile(unit, tile)
             return
         }
-
-        // Attack logic via right-click (currently disabled).
-        // The commented-out block checks if the unit can attack the tile and performs an attack if possible.
-        /*
-        val attackableTile = BattleHelper.getAttackableEnemies(unit, unit.movement.getDistanceToTiles())
-            .firstOrNull { it.tileToAttack == tile }
-        if (unit.canAttack() && attackableTile != null) {
-            worldScreen.shouldUpdate = true
-            val attacker = MapUnitCombatant(unit)
-            if (!Battle.movePreparingAttack(attacker, attackableTile)) return
-            SoundPlayer.play(attacker.getAttackSound())
-            Battle.attackOrNuke(attacker, attackableTile)
-            return
-        }
-        */
-
-        // Check if the unit can reach the target tile and the tile is not protected by an enemy.
-        val canUnitReachTile = unit.movement.canReach(tile)
-        if (canUnitReachTile && !tile.hasEnemyProtector(unit.civInfo)) {
-            // Move the unit to the target tile.
+        if (unit.movement.canReach(tile) && !tile.hasEnemyProtector(unit.civInfo))
             moveUnitToTargetTile(listOf(unit), tile)
-            return
-        }
     }
 
+    /** Фиксирует состав группы до первого фонового расчёта. Повторный ввод не меняет принятую команду. */
     private fun moveUnitToTargetTile(selectedUnits: List<MapUnit>, targetTile: TileInfo) {
-        // this can take a long time, because of the unit-to-tile calculation needed, so we put it in a different thread
-        // THIS PART IS REALLY ANNOYING
-        // So lets say you have 2 units you want to move in the same direction, right
-        // But if the first one gets there, and the second one was PLANNING on going there, then now it can't and has to rethink
-        // So basically, THE UNIT MOVES HAVE TO BE SEQUENTIAL and not concurrent which is a BITCH
-        // So we do this one at a time by getting the list of units to move, MOVING ONE OF THEM with all the yukky threading,
-        // and then calling the function again but without the unit that moved.
+        if (!worldScreen.canChangeState || selectedUnits.isEmpty()) return
+        moveGroup(selectedUnits.toList(), targetTile)
+    }
 
-        val selectedUnit = selectedUnits.first()
-
+    /** Следующий участник группы рассчитывает путь по уже изменённой карте. Назначение маршрута выполняет команда. */
+    private fun moveGroup(units: List<MapUnit>, target: TileInfo) {
+        val unit = units.first()
+        val requests = worldScreen.movementRequests
+        val request = requests.begin(movementState(unit) ?: return) ?: return
+        val adapter = com.unciv.logic.WorldCommandAdapter(worldScreen.gameInfo)
+        val command = adapter.movement(unit, target)
+        worldScreen.shouldUpdate = true
         Concurrency.run("TileToMoveTo") {
-            // these are the heavy parts, finding where we want to go
-            // Since this runs in a different thread, even if we check movement.canReach()
-            // then it might change until we get to the getTileToMoveTo, so we just try/catch it
-            val tileToMoveTo: TileInfo
-            try {
-                tileToMoveTo = selectedUnit.movement.getTileToMoveToThisTurn(targetTile)
+            val step = try {
+                adapter.prepareMove(command)
             } catch (ex: Exception) {
                 Log.error("Exception in getTileToMoveToThisTurn", ex)
-                return@run
-            } // can't move here
-
+                null
+            }
             launchOnGLThread {
+                val current = if (step == null) null else movementState(unit)
+                val accepted = requests.finish(request, current)
+                worldScreen.shouldUpdate = true
+                if (!accepted || step == null) return@launchOnGLThread
                 try {
-                    // Because this is darned concurrent (as it MUST be to avoid ANRs),
-                    // there are edge cases where the canReach is true,
-                    // but until it reaches the headTowards the board has changed and so the headTowards fails.
-                    // I can't think of any way to avoid this,
-                    // but it's so rare and edge-case-y that ignoring its failure is actually acceptable, hence the empty catch
-                    selectedUnit.movement.moveToTile(tileToMoveTo)
-                    if (selectedUnit.isExploring() || selectedUnit.isMoving())
-                        selectedUnit.action = null // remove explore on manual move
-                    SoundPlayer.play(UncivSound.Whoosh)
-                    if (selectedUnit.currentTile != targetTile)
-                        selectedUnit.action = "moveTo " + targetTile.position.x.toInt() + "," + targetTile.position.y.toInt()
-                    if (selectedUnit.currentMovement > 0) worldScreen.bottomUnitTable.selectUnit(selectedUnit)
-
-                    worldScreen.shouldUpdate = true
-                    if (selectedUnits.size > 1) { // We have more tiles to move
-                        moveUnitToTargetTile(selectedUnits.subList(1, selectedUnits.size), targetTile)
-                    } else removeUnitActionOverlay() //we're done here
-
-                    if (UncivGame.Current.settings.autoUnitCycle &&
-                            selectedUnit.currentMovement == 0f)
+                    val result = step.execute(worldScreen.viewingCiv.civName)
+                    if (result == com.unciv.pure.application.scenario.WorldResult.APPLIED && !unit.isDestroyed) {
+                        SoundPlayer.play(UncivSound.Whoosh)
+                        if (unit.currentMovement > 0) worldScreen.bottomUnitTable.selectUnit(unit)
+                    } else if (result != com.unciv.pure.application.scenario.WorldResult.INVALID) return@launchOnGLThread
+                    // Первый герой мог занять цель. Остальные ещё могут сделать допустимый шаг.
+                    if (units.size > 1 && worldScreen.canContinueMovement)
+                        moveGroup(units.subList(1, units.size), target)
+                    else removeUnitActionOverlay()
+                    if (result == com.unciv.pure.application.scenario.WorldResult.APPLIED &&
+                            UncivGame.Current.settings.autoUnitCycle && unit.currentMovement == 0f
+                    )
                         worldScreen.switchToNextUnit()
-
                 } catch (ex: Exception) {
                     Log.error("Exception in moveUnitToTargetTile", ex)
                 }
@@ -345,75 +258,58 @@ class WorldMapHolder(
         }
     }
 
+    /** Снимает состояние в GL-потоке до расчёта и перед применением. Сменившийся мир отклоняет результат. */
+    private fun movementState(unit: MapUnit): MovementRequests.State? {
+        val game = worldScreen.gameInfo
+        if (UncivGame.Current.screen !== worldScreen || UncivGame.Current.gameInfo !== game ||
+                game.tileMap !== tileMap || !worldScreen.canContinueMovement || unit.isDestroyed ||
+                unit.civInfo !== worldScreen.viewingCiv || unit.currentMovement <= 0f
+        ) return null
+        val position = unit.currentTile.position
+        return MovementRequests.State(
+            game.turns, game.currentPlayer, unit.id, position.x, position.y,
+            unit.currentMovement, unit.action
+        )
+    }
+
     private fun swapMoveUnitToTargetTile(selectedUnit: MapUnit, targetTile: TileInfo) {
+        if (!worldScreen.canChangeState || movementState(selectedUnit) == null) return
         selectedUnit.movement.swapMoveToTile(targetTile)
-
-        if (selectedUnit.isExploring() || selectedUnit.isMoving())
-            selectedUnit.action = null // remove explore on manual swap-move
-
-        // Play something like a swish-swoosh
+        if (selectedUnit.isExploring() || selectedUnit.isMoving()) selectedUnit.action = null
         SoundPlayer.play(UncivSound.Swap)
-
         if (selectedUnit.currentMovement > 0) worldScreen.bottomUnitTable.selectUnit(selectedUnit)
-
         worldScreen.shouldUpdate = true
         removeUnitActionOverlay()
     }
 
+    /** Показывает рассчитанный маршрут только для исходного выбора и неизменившейся партии. */
     private fun addTileOverlaysWithUnitMovement(selectedUnits: List<MapUnit>, tileInfo: TileInfo) {
+        val requests = worldScreen.movementRequests
+        val preview = requests.beginPreview()
+        val adapter = com.unciv.logic.WorldCommandAdapter(worldScreen.gameInfo)
+        val stamp = adapter.stamp
+        val states = selectedUnits.associateWith { movementState(it) }
         Concurrency.run("TurnsToGetThere") {
-            /** LibGdx sometimes has these weird errors when you try to edit the UI layout from 2 separate threads.
-             * And so, all UI editing will be done on the main thread.
-             * The only "heavy lifting" that needs to be done is getting the turns to get there,
-             * so that and that alone will be relegated to the concurrent thread.
-             */
-
-            /** LibGdx sometimes has these weird errors when you try to edit the UI layout from 2 separate threads.
-             * And so, all UI editing will be done on the main thread.
-             * The only "heavy lifting" that needs to be done is getting the turns to get there,
-             * so that and that alone will be relegated to the concurrent thread.
-             */
-
-            val unitToTurnsToTile = HashMap<MapUnit, Int>()
+            val paths = HashMap<MapUnit, ArrayList<TileInfo>>()
+            val turns = HashMap<MapUnit, Int>()
             for (unit in selectedUnits) {
-                val shortestPath = ArrayList<TileInfo>()
-                val turnsToGetThere = if (unit.baseUnit.movesLikeAirUnits()) {
-                    if (unit.movement.canReach(tileInfo)) 1
-                    else 0
-                } else if (unit.isPreparingParadrop()) {
-                    if (unit.movement.canReach(tileInfo)) 1
-                    else 0
-                } else {
-                    // this is the most time-consuming call
-                    shortestPath.addAll(unit.movement.getShortestPath(tileInfo))
-                    shortestPath.size
-                }
-                unitMovementPaths[unit] = shortestPath
-                unitToTurnsToTile[unit] = turnsToGetThere
+                if (unit.baseUnit.movesLikeAirUnits()) continue
+                val path = ArrayList<TileInfo>()
+                path.addAll(unit.movement.getShortestPath(tileInfo))
+                paths[unit] = path
+                if (path.isNotEmpty()) turns[unit] = path.size
             }
-
             launchOnGLThread {
-                val unitsWhoCanMoveThere = HashMap(unitToTurnsToTile.filter { it.value != 0 })
-                if (unitsWhoCanMoveThere.isEmpty()) { // give the regular tile overlays with no unit movement
-                    addTileOverlays(tileInfo)
-                    worldScreen.shouldUpdate = true
-                    return@launchOnGLThread
-                }
-
-                val turnsToGetThere = unitsWhoCanMoveThere.values.maxOrNull()!!
-
-                if (UncivGame.Current.settings.singleTapMove && turnsToGetThere == 1) {
-                    // single turn instant move
-                    val selectedUnit = unitsWhoCanMoveThere.keys.first()
-                    for (unit in unitsWhoCanMoveThere.keys) {
-                        unit.movement.headTowards(tileInfo)
-                    }
-                    worldScreen.bottomUnitTable.selectUnit(selectedUnit) // keep moved unit selected
-                } else {
-                    // add "move to" button if there is a path to tileInfo
-                    val moveHereButtonDto = MoveHereButtonDto(unitsWhoCanMoveThere, tileInfo)
-                    addTileOverlays(tileInfo, moveHereButtonDto)
-                }
+                if (!requests.finishPreview(preview) || selectedTile !== tileInfo || adapter.stamp != stamp ||
+                        UncivGame.Current.screen !== worldScreen || UncivGame.Current.gameInfo !== worldScreen.gameInfo ||
+                        states.any { (unit, state) -> movementState(unit) != state }
+                ) return@launchOnGLThread
+                unitMovementPaths.putAll(paths)
+                if (turns.isEmpty()) addTileOverlays(tileInfo)
+                else if (UncivGame.Current.settings.singleTapMove && turns.values.maxOrNull() == 1) {
+                    val movable = selectedUnits.filter { it in turns && states[it] != null }
+                    moveUnitToTargetTile(movable, tileInfo)
+                } else addTileOverlays(tileInfo, MoveHereButtonDto(turns, tileInfo))
                 worldScreen.shouldUpdate = true
             }
         }
@@ -602,159 +498,80 @@ class WorldMapHolder(
     }
 
     internal fun updateTiles(viewingCiv: CivilizationInfo) {
-
         if (isMapRevealEnabled(viewingCiv)) {
-            // Only needs to be done once - this is so the minimap will also be revealed
             if (viewingCiv.exploredTiles.size != tileMap.values.size)
                 viewingCiv.exploredTiles = tileMap.values.map { it.position }.toHashSet()
-            allWorldTileGroups.forEach { it.showEntireMap = true } // So we can see all resources, regardless of tech
+            allWorldTileGroups.forEach { it.showEntireMap = true }
         }
-
         val playerViewableTilePositions = viewingCiv.viewableTiles.map { it.position }.toHashSet()
-
         for (tileGroup in allWorldTileGroups) {
             tileGroup.update(viewingCiv)
-
-
-            if (tileGroup.tileInfo.getShownImprovement(viewingCiv) == Constants.barbarianEncampment
-                    && viewingCiv.hasExplored(tileGroup.tileInfo))
-                tileGroup.showHighlight(Color.RED)
-
+            if (tileGroup.tileInfo.getShownImprovement(viewingCiv) == Constants.barbarianEncampment &&
+                    viewingCiv.hasExplored(tileGroup.tileInfo)
+            ) tileGroup.showHighlight(Color.RED)
             val unitsInTile = tileGroup.tileInfo.getUnits()
-            val canSeeEnemy = unitsInTile.any() && unitsInTile.first().civInfo.isAtWarWith(viewingCiv)
-                    && tileGroup.showMilitaryUnit(viewingCiv)
-            if (tileGroup.isViewable(viewingCiv) && canSeeEnemy)
-                tileGroup.showHighlight(Color.RED) // Display ALL viewable enemies with a red circle so that users don't need to go "hunting" for enemy units
+            val canSeeEnemy =
+                    unitsInTile.any() && unitsInTile.first().civInfo.isAtWarWith(viewingCiv) &&
+                            tileGroup.showMilitaryUnit(viewingCiv)
+            if (tileGroup.isViewable(viewingCiv) && canSeeEnemy) tileGroup.showHighlight(Color.RED)
         }
-
         val unitTable = worldScreen.bottomUnitTable
-        when {
-            unitTable.selectedCity != null -> {
-                val city = unitTable.selectedCity!!
-                updateTilegroupsForSelectedCity(city, playerViewableTilePositions)
+        if (unitTable.selectedUnit != null) {
+            for (unit in unitTable.selectedUnits) {
+                updateTilegroupsForSelectedUnit(unit, playerViewableTilePositions)
             }
-            unitTable.selectedUnit != null -> {
-                for (unit in unitTable.selectedUnits) {
-                    updateTilegroupsForSelectedUnit(unit, playerViewableTilePositions)
-                }
-            }
-            unitActionOverlays.isNotEmpty() -> {
-                removeUnitActionOverlay()
-            }
-        }
-
-        // Same as below - randomly, tileGroups doesn't seem to contain the selected tile, and this doesn't seem reproducible
-        val worldTileGroupsForSelectedTile = tileGroups[selectedTile]
-        if (worldTileGroupsForSelectedTile != null)
-            for (group in worldTileGroupsForSelectedTile)
-                group.showHighlight(Color.WHITE)
-
-        zoom(scaleX) // zoom to current scale, to set the size of the city buttons after "next turn"
+        } else if (unitActionOverlays.isNotEmpty()) removeUnitActionOverlay()
+        tileGroups[selectedTile]?.forEach { it.showHighlight(Color.WHITE) }
+        zoom(scaleX)
     }
 
-    private fun updateTilegroupsForSelectedUnit(unit: MapUnit, playerViewableTilePositions: HashSet<Vector2>) {
-        val tileGroup = tileGroups[unit.getTile()] ?: return
-        // Entirely unclear when this happens, but this seems to happen since version 520 (3.12.9)
-        // so maybe has to do with the construction list being async?
-        for (group in tileGroup) {
-            group.selectUnit(unit)
-        }
-
-        // Fade out less relevant images if a military unit is selected
-        val fadeout = if (unit.isCivilian()) 1f
-        else 0.5f
+    /** Подсвечивает доступные клетки, текущий маршрут и видимые цели тактического боя. */
+    private fun updateTilegroupsForSelectedUnit(
+        unit: MapUnit,
+        playerViewableTilePositions: HashSet<Vector2>
+    ) {
+        val selectedGroups = tileGroups[unit.getTile()] ?: return
+        for (group in selectedGroups) group.selectUnit(unit)
+        val fadeout = if (unit.isCivilian()) 1f else 0.5f
         for (tile in allWorldTileGroups) {
-            if (tile.icons.populationIcon != null) tile.icons.populationIcon!!.color.a = fadeout
-
-            val shownImprovement = unit.civInfo.lastSeenImprovement[tile.tileInfo.position]
-            if (tile.icons.improvementIcon != null
-                && shownImprovement != null && shownImprovement != Constants.barbarianEncampment
-                && unit.civInfo.gameInfo.ruleSet.tileImprovements[shownImprovement]!!.isAncientRuinsEquivalent())
-                tile.icons.improvementIcon!!.color.a = fadeout
-            if (tile.resourceImage != null) tile.resourceImage!!.color.a = fadeout
+            tile.icons.populationIcon?.color?.a = fadeout
+            val improvement = unit.civInfo.lastSeenImprovement[tile.tileInfo.position]
+            if (improvement != null && improvement != Constants.barbarianEncampment &&
+                    unit.civInfo.gameInfo.ruleSet.tileImprovements[improvement]?.isAncientRuinsEquivalent() == true
+            )
+                tile.icons.improvementIcon?.color?.a = fadeout
+            tile.resourceImage?.color?.a = fadeout
         }
-
+        if (unit.baseUnit.movesLikeAirUnits()) return
+        val opacity = if (UncivGame.Current.settings.singleTapMove) 0.7f else 0.3f
         if (worldScreen.bottomUnitTable.selectedUnitIsSwapping) {
-            val unitSwappableTiles = unit.movement.getUnitSwappableTiles()
-            val swapUnitsTileOverlayColor = Color.PURPLE
-            for (tile in unitSwappableTiles)  {
-                for (tileToColor in tileGroups[tile]!!) {
-                    tileToColor.showHighlight(swapUnitsTileOverlayColor,
-                        if (UncivGame.Current.settings.singleTapMove) 0.7f else 0.3f)
-                }
+            for (tile in unit.movement.getUnitSwappableTiles()) {
+                tileGroups[tile]?.forEach { it.showHighlight(Color.PURPLE, opacity) }
             }
-            return // We don't want to show normal movement or attack overlays in unit-swapping mode
+            return
         }
-
-        val isAirUnit = unit.baseUnit.movesLikeAirUnits()
-        val moveTileOverlayColor = if (unit.isPreparingParadrop()) Color.BLUE else Color.WHITE
-        val tilesInMoveRange = unit.movement.getReachableTilesInCurrentTurn()
-
-        for (tile in tilesInMoveRange) {
-            for (tileToColor in tileGroups[tile]!!) {
-                if (isAirUnit && !unit.isPreparingAirSweep()) {
-                    if (tile.aerialDistanceTo(unit.getTile()) <= unit.getRange()) {
-                        // The tile is within attack range
-                        tileToColor.showHighlight(Color.RED, 0.3f)
-                    } else {
-                        // The tile is within move range
-                        tileToColor.showHighlight(Color.BLUE, 0.3f)
-                    }
-                }
-                if (unit.movement.canMoveTo(tile) ||
-                        unit.movement.isUnknownTileWeShouldAssumeToBePassable(tile) && !unit.baseUnit.movesLikeAirUnits())
-                    tileToColor.showHighlight(moveTileOverlayColor,
-                            if (UncivGame.Current.settings.singleTapMove || isAirUnit) 0.7f else 0.3f)
-            }
+        for (tile in unit.movement.getReachableTilesInCurrentTurn()) {
+            if (unit.movement.canMoveTo(tile) || unit.movement.isUnknownTileWeShouldAssumeToBePassable(
+                        tile
+                    )
+            )
+                tileGroups[tile]?.forEach { it.showHighlight(Color.WHITE, opacity) }
         }
-
-        // Movement paths
-        if (unitMovementPaths.containsKey(unit)) {
-            for (tile in unitMovementPaths[unit]!!) {
-                for (tileToColor in tileGroups[tile]!!)
-                    tileToColor.showHighlight(Color.SKY, 0.8f)
-            }
+        unitMovementPaths[unit]?.forEach { tile ->
+            tileGroups[tile]?.forEach { it.showHighlight(Color.SKY, 0.8f) }
         }
-
-        if (unit.isMoving()) {
-            val destinationTileGroups = tileGroups[unit.getMovementDestination()]!!
-            for (destinationTileGroup in destinationTileGroups)
-                destinationTileGroup.showHighlight(Color.WHITE, 0.7f)
+        if (unit.isMoving()) tileGroups[unit.getMovementDestination()]?.forEach {
+            it.showHighlight(
+                Color.WHITE,
+                0.7f
+            )
         }
-
-        val attackableTiles: List<AttackableTile> = if (unit.isCivilian()) listOf()
-        else {
-            BattleHelper.getAttackableEnemies(unit, unit.movement.getDistanceToTiles())
-                    .filter {
-                        (UncivGame.Current.viewEntireMapForDebug ||
-                                playerViewableTilePositions.contains(it.tileToAttack.position))
-                    }
-                    .distinctBy { it.tileToAttack }
-        }
-
-        for (attackableTile in attackableTiles) {
-            for (tileGroupToAttack in tileGroups[attackableTile.tileToAttack]!!) {
-                tileGroupToAttack.showHighlight(colorFromRGB(237, 41, 57))
-                //tileGroupToAttack.showCrosshair(
-                        // the targets which cannot be attacked without movements shown as orange-ish
-                 //       if (attackableTile.tileToAttackFrom != unit.currentTile)
-                //            0.5f
-                //        else 1f
-                //)
-            }
-        }
-    }
-
-    private fun updateTilegroupsForSelectedCity(city: CityInfo, playerViewableTilePositions: HashSet<Vector2>) {
-        if (!city.canBombard()) return
-
-        val attackableTiles = UnitAutomation.getBombardTargets(city)
-                .filter { (UncivGame.Current.viewEntireMapForDebug || playerViewableTilePositions.contains(it.position)) }
-        for (attackableTile in attackableTiles) {
-            for (group in tileGroups[attackableTile]!!) {
-                //group.showHighlight(colorFromRGB(237, 41, 57))
-                //group.showCrosshair()
-            }
+        if (unit.isCivilian()) return
+        val targets = BattleHelper.getAttackableEnemies(unit, unit.movement.getDistanceToTiles())
+            .map { it.tileToAttack }.distinct()
+        for (target in targets) {
+            if (target.position !in playerViewableTilePositions) continue
+            tileGroups[target]?.forEach { it.showHighlight(colorFromRGB(237, 41, 57)) }
         }
     }
 
@@ -816,6 +633,7 @@ class WorldMapHolder(
     }
 
     fun removeUnitActionOverlay() {
+        worldScreen.movementRequests.cancelPreview()
         for (overlay in unitActionOverlays)
             overlay.remove()
         unitActionOverlays.clear()
