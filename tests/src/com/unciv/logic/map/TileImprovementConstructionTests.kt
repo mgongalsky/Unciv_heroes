@@ -9,11 +9,11 @@ import com.unciv.models.ruleset.RulesetCache
 import com.unciv.models.ruleset.tile.TerrainType
 import com.unciv.models.ruleset.unique.StateForConditionals
 import com.unciv.models.ruleset.unique.UniqueType
-import com.unciv.testing.GdxTestRunner
 import org.junit.Assert
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import com.unciv.testing.integration.support.GdxTestRunner
 
 @RunWith(GdxTestRunner::class)
 class TileImprovementConstructionTests {

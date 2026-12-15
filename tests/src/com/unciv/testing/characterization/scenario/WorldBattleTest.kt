@@ -13,7 +13,7 @@ import com.unciv.pure.application.battle.BattleTermination
 import com.unciv.pure.application.scenario.TurnPhase
 import com.unciv.pure.domain.city.CityOwnership
 import com.unciv.testing.city.CityTestFixture
-import com.unciv.testing.pure.fakes.FakeCivilizationInfo
+import com.unciv.testing.integration.support.FakeCivilizationInfo
 import org.junit.Assert.*
 import org.junit.Test
 

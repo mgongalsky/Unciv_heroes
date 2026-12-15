@@ -1,7 +1,7 @@
 package com.unciv.testing.city
 
 import com.unciv.logic.map.RoadStatus
-import com.unciv.testing.pure.fakes.FakeCivilizationInfo
+import com.unciv.testing.integration.support.FakeCivilizationInfo
 import org.junit.Assert.*
 import org.junit.Test
 

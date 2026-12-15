@@ -6,6 +6,7 @@ import com.unciv.logic.civilization.PlayerType
 import com.unciv.logic.story.StoryRuntime
 import com.unciv.pure.domain.story.*
 import com.unciv.testing.city.CityTestFixture
+import com.unciv.testing.integration.support.FakeCivilizationInfo
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -224,7 +225,7 @@ class StoryRuntimeTest {
     fun humanOpeningsWaitForTheirOwnersTurn() {
         CityTestFixture().use { fixture ->
             val game = fixture.game
-            val other = com.unciv.testing.pure.fakes.FakeCivilizationInfo().apply {
+            val other = FakeCivilizationInfo().apply {
                 civName = "Greece"
                 nation = fixture.ruleset.nations.getValue(civName)
                 gameInfo = game

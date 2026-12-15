@@ -10,7 +10,7 @@ import com.unciv.models.ruleset.unit.BaseUnit
 import com.unciv.models.ruleset.unit.UnitType
 import com.unciv.pure.domain.troop.HardcodedTroopDefinitionSource
 import com.unciv.pure.domain.troop.ITroopDefinitionSource
-import com.unciv.testing.pure.fakes.FakeCivilizationInfo
+import com.unciv.testing.integration.support.FakeCivilizationInfo
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue

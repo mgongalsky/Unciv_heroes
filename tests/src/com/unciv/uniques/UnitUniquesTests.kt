@@ -1,12 +1,12 @@
 package com.unciv.uniques
 
 import com.badlogic.gdx.math.Vector2
-import com.unciv.testing.GdxTestRunner
 import com.unciv.ui.worldscreen.unit.UnitActions
 import org.junit.Assert.assertNotNull
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import com.unciv.testing.integration.support.GdxTestRunner
 
 @RunWith(GdxTestRunner::class)
 class UnitUniquesTests {

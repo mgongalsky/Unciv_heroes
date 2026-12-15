@@ -5,11 +5,11 @@ import com.unciv.Constants
 import com.unciv.logic.MapSaver
 import com.unciv.models.ruleset.Ruleset
 import com.unciv.models.ruleset.RulesetCache
-import com.unciv.testing.GdxTestRunner
 import org.junit.Assert
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import com.unciv.testing.integration.support.GdxTestRunner
 
 @RunWith(GdxTestRunner::class)
 class FreshWaterTests {

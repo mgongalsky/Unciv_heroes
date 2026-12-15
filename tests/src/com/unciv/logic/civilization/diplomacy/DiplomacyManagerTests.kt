@@ -4,7 +4,6 @@ import com.unciv.logic.GameInfo
 import com.unciv.logic.city.CityInfo
 import com.unciv.logic.civilization.CivilizationInfo
 import com.unciv.models.ruleset.Nation
-import com.unciv.testing.GdxTestRunner
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
@@ -13,6 +12,7 @@ import org.junit.Assert
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import com.unciv.testing.integration.support.GdxTestRunner
 
 @RunWith(GdxTestRunner::class)
 class DiplomacyManagerTests {

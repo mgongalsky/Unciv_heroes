@@ -84,4 +84,17 @@ class CityStateTest {
         assertEquals(40, troop.formation.current)
         assertEquals("Greece", original.history.previousPlayerId)
     }
+
+    /** Непривязанный город отличается от нейтрального. Смена владельца снимка не затрагивает оригинал. */
+    @Test
+    fun unboundAndNeutralAreDistinctAndSnapshotsKeepOwnership() {
+        val state = CityState(CityId("city-1"))
+        assertNull(state.ownership)
+        state.ownership = CityOwnership.Neutral
+        val snapshot = state.deepCopy()
+        assertSame(CityOwnership.Neutral, snapshot.ownership)
+        snapshot.ownership = CityOwnership.Player("slot-1")
+        assertSame(CityOwnership.Neutral, state.ownership)
+        assertEquals(CityOwnership.Player("slot-1"), snapshot.ownership)
+    }
 }

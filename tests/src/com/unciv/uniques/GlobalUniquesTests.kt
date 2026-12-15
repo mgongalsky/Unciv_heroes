@@ -6,12 +6,12 @@ import com.unciv.Constants
 import com.unciv.logic.map.RoadStatus
 import com.unciv.models.ruleset.BeliefType
 import com.unciv.models.stats.Stats
-import com.unciv.testing.GdxTestRunner
 import com.unciv.ui.worldscreen.unit.UnitActions
 import org.junit.Assert
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import com.unciv.testing.integration.support.GdxTestRunner
 
 @RunWith(GdxTestRunner::class)
 class GlobalUniquesTests {

@@ -7,6 +7,9 @@ import org.junit.Test
 
 /** Explicit pricing experiment; reports preserve inputs and every measured probe. */
 class BattleRecruitmentPricingExperimentTest {
+    @get:org.junit.Rule
+    val manualReports = com.unciv.testing.manual.support.ManualRunRule()
+
     @Test
     fun measureFiveStackMatchups() {
         val root = generateSequence(File(System.getProperty("user.dir")).canonicalFile) { it.parentFile }

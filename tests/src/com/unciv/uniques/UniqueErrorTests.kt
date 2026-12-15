@@ -1,9 +1,9 @@
 package com.unciv.uniques
 
 import com.unciv.models.ruleset.RulesetCache
-import com.unciv.testing.GdxTestRunner
 import org.junit.Test
 import org.junit.runner.RunWith
+import com.unciv.testing.integration.support.GdxTestRunner
 
 
 @RunWith(GdxTestRunner::class)

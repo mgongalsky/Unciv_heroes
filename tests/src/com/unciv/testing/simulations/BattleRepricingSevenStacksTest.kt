@@ -7,6 +7,9 @@ import org.junit.Test
 
 /** Explicit repricing experiment using current rules, seven stacks and budget-scale armies. */
 class BattleRepricingSevenStacksTest {
+    @get:org.junit.Rule
+    val manualReports = com.unciv.testing.manual.support.ManualRunRule()
+
     @Test
     fun measureCurrentBudgetScaleBoundaries() {
         val root = generateSequence(File(System.getProperty("user.dir")).canonicalFile) { it.parentFile }

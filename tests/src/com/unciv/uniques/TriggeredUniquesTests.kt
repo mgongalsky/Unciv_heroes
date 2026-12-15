@@ -10,7 +10,7 @@ import com.unciv.models.ruleset.Policy
 import com.unciv.models.ruleset.unique.StateForConditionals
 import com.unciv.models.ruleset.unique.UniqueType
 import com.unciv.testing.city.CityTestFixture
-import com.unciv.testing.pure.fakes.FakeCivilizationInfo
+import com.unciv.testing.integration.support.FakeCivilizationInfo
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test

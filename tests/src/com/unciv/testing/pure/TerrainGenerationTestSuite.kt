@@ -10,15 +10,17 @@ import com.unciv.testing.pure.domain.mapgeneration.PerlinNoiseTest
 import com.unciv.testing.pure.domain.mapgeneration.VegetationGeneratorTest
 import org.junit.runner.RunWith
 import org.junit.runners.Suite
+import com.unciv.testing.pure.domain.mapgeneration.MountainZoneGeneratorTest
 
-/** Чистое ядро поверхности: без графики, файлов, ruleset и игрового мира. */
+/** Проверяет генерацию поверхности и горных проходов без графики, файлов и игрового мира. */
 @RunWith(Suite::class)
 @Suite.SuiteClasses(
     PerlinNoiseTest::class,
     ClimateGeneratorTest::class,
     ElevationGeneratorTest::class,
-    VegetationGeneratorTest::class,
     LatitudeRangeTest::class,
+    MountainZoneGeneratorTest::class,
+    VegetationGeneratorTest::class,
     TerrainGenerationPipelineTest::class,
     TerrainGridFactoryTest::class,
     TerrainMetricsTest::class

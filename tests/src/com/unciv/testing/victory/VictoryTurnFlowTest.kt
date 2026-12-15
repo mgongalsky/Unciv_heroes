@@ -3,7 +3,7 @@ package com.unciv.testing.victory
 import com.unciv.logic.automation.civilization.NextTurnAutomation
 import com.unciv.logic.civilization.PlayerType
 import com.unciv.testing.city.CityTestFixture
-import com.unciv.testing.pure.fakes.FakeCivilizationInfo
+import com.unciv.testing.integration.support.FakeCivilizationInfo
 import org.junit.Assert.*
 import org.junit.Test
 

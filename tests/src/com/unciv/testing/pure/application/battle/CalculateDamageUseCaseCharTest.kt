@@ -1,10 +1,12 @@
+package com.unciv.testing.pure.application.battle
+
 import com.unciv.pure.application.battle.CalculateDamageUseCase
 import org.junit.Test
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 
-// testing/pure/application/battle/CalculateDamageUseCaseCharTest.kt
+/** Фиксирует поведение расчёта потерь при заданных параметрах атаки. */
 class CalculateDamageUseCaseCharTest {
 
     private fun execute(

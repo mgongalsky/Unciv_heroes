@@ -1,32 +1,19 @@
 package com.unciv.testing.simulations
 
-import com.unciv.ai.AIBattlePolicy
-import com.unciv.infrastructure.battle.SeededBattleRandom
-import com.unciv.logic.army.ArmyInfo
-import com.unciv.logic.battle.BattleSimulationRunner
 import com.unciv.models.GameConstants
 import com.unciv.models.GameConstantsData
 import com.unciv.models.ruleset.Ruleset
-import com.unciv.models.ruleset.unit.BaseUnit
-import com.unciv.models.ruleset.unit.UnitType
 import com.unciv.pure.application.battle.BattleBatchResult
-import com.unciv.pure.application.battle.BattleBatchSimulator
 import com.unciv.pure.application.battle.BattleTermination
-import com.unciv.testing.pure.fakes.FakeBattleFieldBuilder
-import com.unciv.testing.pure.fakes.FakeCivilizationInfo
-import com.unciv.testing.pure.fakes.FakeGridBattleField
-import com.unciv.testing.pure.fakes.TestableBattleManager
-import com.unciv.testing.pure.testModule
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Test
-import org.koin.core.context.startKoin
-import org.koin.core.context.stopKoin
-import org.koin.dsl.module
 import kotlin.math.pow
 
 class BattleSimulationSimTest {
+    @get:org.junit.Rule
+    val manualReports = com.unciv.testing.manual.support.ManualRunRule()
     private lateinit var ruleset: Ruleset
 
     private data class Archetype(

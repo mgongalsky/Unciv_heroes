@@ -15,8 +15,8 @@ import com.unciv.pure.application.battle.BattlePolicy
 import com.unciv.pure.application.battle.BattleTermination
 import com.unciv.pure.domain.battle.Point
 import com.unciv.pure.domain.city.CityOwnership
-import com.unciv.testing.pure.fakes.FakeBattleField
-import com.unciv.testing.pure.fakes.FakeBattleTile
+import com.unciv.testing.integration.support.FakeBattleField
+import com.unciv.testing.unit.support.FakeBattleTile
 import org.junit.Assert.*
 import org.junit.Test
 

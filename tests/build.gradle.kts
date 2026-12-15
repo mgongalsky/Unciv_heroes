@@ -1,4 +1,6 @@
 import com.unciv.build.BuildConfig
+import org.gradle.api.tasks.testing.Test
+import org.gradle.api.tasks.testing.logging.TestExceptionFormat
 import org.gradle.api.tasks.testing.logging.TestLogEvent
 
 plugins {
@@ -14,19 +16,50 @@ dependencies {
     testImplementation(project(":desktop"))
     testImplementation(project(":scenario-protocol"))
     testImplementation(project(":scenario-server"))
+    // Интеграционный тест обращается к настоящему desktop-декодеру напрямую.
+    testImplementation("com.badlogicgames.gdx-video:gdx-video-lwjgl3:1.3.3") {
+        exclude(group = "com.badlogicgames.gdx")
+    }
+}
+
+sourceSets {
+    test {
+        java.srcDir("src")
+    }
+}
+
+tasks.withType<Test>().configureEach {
+    useJUnit()
+    testLogging.lifecycle {
+        events(TestLogEvent.FAILED, TestLogEvent.STANDARD_ERROR, TestLogEvent.STANDARD_OUT)
+        exceptionFormat = TestExceptionFormat.FULL
+    }
+}
+
+// IDE передаёт выбранные классы и методы через --tests. Общий поиск должен
+// запускать каждый тест один раз и обходиться без графического окружения.
+val selectedTests = gradle.startParameter.taskRequests.flatMap { request ->
+    request.args.mapIndexedNotNull { index, argument ->
+        when {
+            argument == "--tests" -> request.args.getOrNull(index + 1)
+            argument.startsWith("--tests=") -> argument.substringAfter('=')
+            else -> null
+        }
+    }
 }
 
 tasks {
     test {
         workingDir = file("../android/assets")
         systemProperty("golden.projectRoot", rootDir.absolutePath)
-        testLogging.lifecycle {
-            events(
-                TestLogEvent.FAILED,
-                TestLogEvent.STANDARD_ERROR,
-                TestLogEvent.STANDARD_OUT
-            )
-            exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+        if (selectedTests.none { it.endsWith("Suite") || it.startsWith("com.unciv.testing.suites.") }) {
+            exclude("com/unciv/testing/**/*Suite.class")
+        }
+        if (selectedTests.none { it.startsWith("com.unciv.testing.graphics.") }) {
+            exclude("com/unciv/testing/graphics/**")
+        }
+        if (selectedTests.none { it.startsWith("com.unciv.testing.manual.") }) {
+            exclude("com/unciv/testing/manual/**")
         }
     }
 
@@ -38,10 +71,28 @@ tasks {
     }
 }
 
-sourceSets {
-    test {
-        java.srcDir("src")
-    }
+val testSources = sourceSets["test"]
+
+tasks.register<Test>("fastRegression") {
+    group = "verification"
+    description = "Run the same JUnit 4 fast regression suite as the IDE."
+    testClassesDirs = testSources.output.classesDirs
+    classpath = testSources.runtimeClasspath
+    include("com/unciv/testing/suites/FastRegressionSuite.class")
+    systemProperty("java.awt.headless", "true")
+}
+
+tasks.register<Test>("graphicsTest") {
+    group = "verification"
+    description = "Run desktop rendering, interaction and golden verification on a graphical host."
+    testClassesDirs = testSources.output.classesDirs
+    classpath = testSources.runtimeClasspath
+    include("com/unciv/testing/graphics/**")
+    workingDir = file("../android/assets")
+    systemProperty("golden.projectRoot", rootDir.absolutePath)
+    // Классы создают собственные приложения LibGDX и используют глобальное состояние GL.
+    maxParallelForks = 1
+    forkEvery = 1L
 }
 
 tasks.register<JavaExec>("runBattleBalance") {
@@ -75,10 +126,4 @@ tasks.register<JavaExec>("runTerrainExperimentCli") {
 
 eclipse.project {
     name = "${BuildConfig.appName}-tests"
-}
-// Интеграционный тест обращается к настоящему desktop-декодеру напрямую.
-val storyVideoTestDependencies = dependencies {
-    testImplementation("com.badlogicgames.gdx-video:gdx-video-lwjgl3:1.3.3") {
-        exclude(group = "com.badlogicgames.gdx")
-    }
 }

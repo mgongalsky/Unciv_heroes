@@ -3,7 +3,7 @@ package com.unciv.testing.city
 import com.badlogic.gdx.math.Vector2
 import com.unciv.logic.city.CityFlags
 import com.unciv.logic.map.RoadStatus
-import com.unciv.testing.pure.fakes.FakeCivilizationInfo
+import com.unciv.testing.integration.support.FakeCivilizationInfo
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull

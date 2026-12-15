@@ -18,7 +18,7 @@ import com.unciv.models.ruleset.RulesetCache
 import com.unciv.pure.domain.troop.HardcodedTroopDefinitionSource
 import com.unciv.pure.domain.troop.ITroopDefinitionSource
 import com.unciv.pure.domain.troop.TroopFactory
-import com.unciv.testing.pure.fakes.FakeCivilizationInfo
+import com.unciv.testing.integration.support.FakeCivilizationInfo
 import org.koin.core.context.GlobalContext
 import org.koin.core.context.startKoin
 import org.koin.core.context.stopKoin

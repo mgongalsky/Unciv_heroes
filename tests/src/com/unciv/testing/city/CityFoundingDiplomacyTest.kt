@@ -7,7 +7,7 @@ import com.unciv.logic.city.CityInfo
 import com.unciv.logic.civilization.diplomacy.DiplomacyFlags
 import com.unciv.logic.map.MapUnit
 import com.unciv.models.ruleset.unique.UniqueType
-import com.unciv.testing.pure.fakes.FakeCivilizationInfo
+import com.unciv.testing.integration.support.FakeCivilizationInfo
 import com.unciv.ui.worldscreen.unit.UnitActions
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

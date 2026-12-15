@@ -7,6 +7,9 @@ import com.unciv.pure.application.battle.BattleTermination
 
 /** Compare candidate prices using identical independent seeds. Reports retain each candidate. */
 class BattleRepricingValidationTest {
+    @get:org.junit.Rule
+    val manualReports = com.unciv.testing.manual.support.ManualRunRule()
+
     @Test
     fun compareEqualBudgetPrices() {
         val root = generateSequence(File(System.getProperty("user.dir")).canonicalFile) { it.parentFile }

@@ -2,7 +2,7 @@ package com.unciv.testing.city
 
 import com.unciv.logic.city.CityFlags
 import com.unciv.logic.city.CityInfo
-import com.unciv.testing.pure.fakes.FakeCivilizationInfo
+import com.unciv.testing.integration.support.FakeCivilizationInfo
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame

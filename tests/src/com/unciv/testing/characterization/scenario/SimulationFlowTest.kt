@@ -4,14 +4,11 @@ import com.badlogic.gdx.Gdx
 import com.unciv.UncivGame
 import com.unciv.logic.GameStarter
 import com.unciv.logic.civilization.PlayerType
-import com.unciv.logic.map.MapSize
-import com.unciv.logic.map.MapSizeNew
-import com.unciv.models.metadata.GameSetupInfo
-import com.unciv.models.metadata.Player
 import com.unciv.models.simulation.Simulation
 import com.unciv.models.simulation.SimulationStep
 import com.unciv.pure.application.scenario.TurnStop
 import com.unciv.testing.city.CityTestFixture
+import com.unciv.testing.integration.support.FakeCivilizationInfo
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -233,7 +230,7 @@ class SimulationFlowTest {
         CityTestFixture().use { fixture ->
             val first = fixture.civilization
             first.playerType = PlayerType.AI
-            val second = com.unciv.testing.pure.fakes.FakeCivilizationInfo().apply {
+            val second = FakeCivilizationInfo().apply {
                 civName = "Greece"
                 nation = fixture.ruleset.nations.getValue(civName)
                 gameInfo = fixture.game
@@ -258,7 +255,7 @@ class SimulationFlowTest {
         CityTestFixture().use { fixture ->
             val first = fixture.civilization
             first.playerType = PlayerType.AI
-            val second = com.unciv.testing.pure.fakes.FakeCivilizationInfo().apply {
+            val second = FakeCivilizationInfo().apply {
                 civName = "Greece"
                 nation = fixture.ruleset.nations.getValue(civName)
                 gameInfo = fixture.game

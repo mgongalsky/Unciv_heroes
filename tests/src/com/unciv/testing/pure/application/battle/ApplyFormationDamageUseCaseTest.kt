@@ -64,4 +64,20 @@ class ApplyFormationDamageUseCaseTest {
             apply(damage = -1, formation = 10)
         }
     }
+
+    /** Проверяет ограничение настроенного поглощения оставшейся прочностью строя. */
+    @Test
+    fun `configured protection absorbs damage only up to remaining capacity`() {
+        val intact = ApplyFormationDamageUseCase.execute(
+            ApplyFormationDamageUseCase.Input(100, 100, 60, 100)
+        )
+        assertEquals(60, intact.absorbedByFormation)
+        assertEquals(40, intact.damageToSoldiers)
+        val exhausted = ApplyFormationDamageUseCase.execute(
+            ApplyFormationDamageUseCase.Input(100, 22, 60, 100)
+        )
+        assertEquals(22, exhausted.absorbedByFormation)
+        assertEquals(78, exhausted.damageToSoldiers)
+        assertEquals(0, exhausted.remainingFormation)
+    }
 }
