@@ -42,21 +42,21 @@ class CityFoundingAvailabilityTest {
         }
     }
 
-    /** Человеку нужна Small village; для AI сохраняется основание без этого улучшения. */
+    /** Оба типа участников получают действие только на малой деревне. */
     @Test
-    fun humanRequiresSmallVillageButAiDoesNot() {
+    fun humanAndAiRequireSmallVillage() {
         CityTestFixture().use { fixture ->
             val unit = founder(fixture)
             val tile = unit.currentTile
-            tile.improvement = null
-            assertNull(UnitActions.getFoundCityAction(unit, tile))
-
-            tile.improvement = "Small village"
-            assertNotNull(UnitActions.getFoundCityAction(unit, tile)?.action)
-
-            tile.improvement = null
-            fixture.civilization.playerType = PlayerType.AI
-            assertNotNull(UnitActions.getFoundCityAction(unit, tile)?.action)
+            for (player in listOf(PlayerType.Human, PlayerType.AI)) {
+                fixture.civilization.playerType = player
+                tile.improvement = null
+                assertNull(UnitActions.getFoundCityAction(unit, tile))
+                tile.improvement = "Village City center"
+                assertNull(UnitActions.getFoundCityAction(unit, tile))
+                tile.improvement = "Small village"
+                assertNotNull(UnitActions.getFoundCityAction(unit, tile)?.action)
+            }
         }
     }
 

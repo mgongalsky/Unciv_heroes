@@ -146,94 +146,68 @@ object SpecificUnitAutomation {
         return rank
     }
 
-    /** Выбирает место для города и выдаёт команду с фактической позиции после подхода. */
+    /** Ранжирует известные деревни и повторно проверяет место после перемещения. */
     fun automateSettlerActions(unit: MapUnit) {
         val civ = unit.civInfo
         val game = civ.gameInfo
-        val modConstants = game.ruleSet.modOptions.constants
         if (unit.getTile().militaryUnit == null && !civ.isCityState() && unit.getDamageFromTerrain() < unit.health) return
+        if (unit.currentMovement <= 0f) return
 
         fun foundHere() {
             val adapter = com.unciv.logic.WorldCommandAdapter(game)
             adapter.execute(civ.civName, adapter.foundCity(unit))
         }
 
-        val tilesNearCities = sequence {
-            for (city in game.getCities()) {
-                val center = city.getCenterTile()
-                val cityOwner = city.ownerOrNull
-                if (cityOwner != null && civ.knows(cityOwner) &&
-                        cityOwner.getDiplomacyManager(civ)
-                            .hasFlag(DiplomacyFlags.AgreedToNotSettleNearUs)
-                ) {
-                    yieldAll(center.getTilesInDistance(6))
-                    continue
-                }
-                yieldAll(
-                    center.getTilesInDistance(modConstants.minimalCityDistance)
-                        .filter { it.getContinent() == center.getContinent() })
-                yieldAll(
-                    center.getTilesInDistance(modConstants.minimalCityDistanceOnDifferentContinents)
-                        .filter { it.getContinent() != center.getContinent() })
-            }
-        }.toSet()
-        val nearbyTileRankings = unit.getTile().getTilesInDistance(7)
-            .associateBy({ it }, { Automation.rankTile(it, civ) })
+        val promisedExclusions = game.getCities().asSequence().filter { city ->
+            val owner = city.ownerOrNull
+            owner != null && owner !== civ && civ.knows(owner) &&
+                    owner.getDiplomacyManager(civ).hasFlag(DiplomacyFlags.AgreedToNotSettleNearUs)
+        }.flatMap { it.getCenterTile().getTilesInDistance(6).asSequence() }.toSet()
         val distanceFromHome = if (civ.cities.isEmpty()) 0
         else civ.cities.minOf { it.getCenterTile().aerialDistanceTo(unit.getTile()) }
         val range = max(1, min(5, 8 - distanceFromHome))
-        val possibleCityLocations = unit.getTile().getTilesInDistance(range).filter {
-            val tileOwner = it.getOwner()
-            it.isLand && !it.isImpassible() && (tileOwner == null || tileOwner == civ) &&
-                    (unit.currentTile == it || unit.movement.canMoveTo(it)) && it !in tilesNearCities
+        val possibleCityLocations = unit.getTile().getTilesInDistance(range).filter { tile ->
+            (tile === unit.currentTile || civ.hasExplored(tile)) &&
+                    com.unciv.logic.city.CityFounding.isAvailable(unit, tile) &&
+                    (tile.getOwner() == null || tile.getOwner() === civ) &&
+                    tile !in promisedExclusions && !tile.isCityCenter() && tile.canBeSettled() &&
+                    (tile === unit.currentTile || unit.movement.canMoveTo(tile))
         }.toList()
+        if (unit.currentTile in possibleCityLocations && com.unciv.logic.city.CityFounding.canFoundHere(
+                unit
+            )
+        ) {
+            foundHere()
+            return
+        }
+        val nearbyTileRankings = unit.getTile().getTilesInDistance(7)
+            .associateBy({ it }, { Automation.rankTile(it, civ) })
         val luxuryResourcesInCivArea = civ.cities.asSequence()
             .flatMap { it.getTiles().asSequence() }.filter { it.resource != null }
             .map { it.tileResource }.filter { it.resourceType == ResourceType.Luxury }.distinct()
-
-        if (game.turns == 0 && com.unciv.logic.city.CityFounding.canFoundHere(unit)) {
-            val otherSettlers = civ.getCivUnits()
-                .filter { it.currentMovement > 0 && it.baseUnit == unit.baseUnit }
-            val here = rankTileAsCityCenter(unit.getTile(), nearbyTileRankings, emptySequence())
-            if (otherSettlers.none {
-                        rankTileAsCityCenter(
-                            it.getTile(),
-                            nearbyTileRankings,
-                            emptySequence()
-                        ) > here
-                    }) {
-                foundHere()
-                return
-            }
-        }
-
         val bestCityLocation = possibleCityLocations
-            .map { it to rankTileAsCityCenter(it, nearbyTileRankings, luxuryResourcesInCivArea) }
-            .sortedByDescending { it.second }
-            .firstOrNull { unit.movement.getShortestPath(it.first).size in 1..3 }?.first
+            .sortedByDescending {
+                rankTileAsCityCenter(
+                    it,
+                    nearbyTileRankings,
+                    luxuryResourcesInCivArea
+                )
+            }
+            .firstOrNull { unit.movement.getShortestPath(it).size in 1..3 }
         if (bestCityLocation == null) {
             val frontierCity = civ.cities.maxByOrNull { it.getFrontierScore() }
-            if (frontierCity != null && frontierCity.getFrontierScore() > 0 && unit.movement.canReach(
-                        frontierCity.getCenterTile()
-                    )
+            if (frontierCity != null && frontierCity.getFrontierScore() > 0 &&
+                unit.movement.canReach(frontierCity.getCenterTile())
             )
                 unit.movement.headTowards(frontierCity.getCenterTile())
             if (UnitAutomation.tryExplore(unit)) return
             UnitAutomation.wander(unit)
             return
         }
-        if (unit.currentMovement <= 0f || !com.unciv.logic.city.CityFounding.isAvailable(
-                    unit,
-                    bestCityLocation
-                ) ||
-                !bestCityLocation.canBeSettled()
-        ) return
         unit.movement.headTowards(bestCityLocation)
-        if (!unit.isDestroyed && unit.currentTile === bestCityLocation && com.unciv.logic.city.CityFounding.canFoundHere(
-                    unit
-                )
-        )
-            foundHere()
+        if (!unit.isDestroyed && unit.currentTile === bestCityLocation &&
+            com.unciv.logic.city.CityFounding.canFoundHere(unit)
+        ) foundHere()
     }
 
     fun automateImprovementPlacer(unit: MapUnit) {

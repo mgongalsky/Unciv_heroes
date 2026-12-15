@@ -24,19 +24,17 @@ class TileInfoTable(private val viewingCiv :CivilizationInfo) : Table(BaseScreen
         )
     }
 
+    /** Даёт осмотреть клетку за пределами разведки только при включённом полном обзоре. */
     internal fun updateTileTable(tile: TileInfo?) {
         clearChildren()
         val game = UncivGame.Current
-        val visible = tile != null && (game.viewEntireMapForDebug || viewingCiv.hasExplored(tile))
-        val openLink: (String) -> Unit = { link ->
-            game.pushScreen(
-                CivilopediaScreen(
-                    viewingCiv.gameInfo.ruleSet,
-                    link = link
-                )
-            )
-        }
         val world = game.worldScreen
+        val observe = world?.mapVisualization?.observingMap == true
+        val visible =
+            tile != null && (observe || game.viewEntireMapForDebug || viewingCiv.hasExplored(tile))
+        val openLink: (String) -> Unit = { link ->
+            game.pushScreen(CivilopediaScreen(viewingCiv.gameInfo.ruleSet, link = link))
+        }
         if (game.settings.skin == "Minimal" && world != null) {
             background = com.unciv.ui.worldscreen.worldParchment()
             top().left()
@@ -52,21 +50,18 @@ class TileInfoTable(private val viewingCiv :CivilizationInfo) : Table(BaseScreen
                 ).width(available).row()
                 if (game.viewEntireMapForDebug) add(tile.position.run { "(${x.toInt()},${y.toInt()})" }
                     .toLabel(Color.DARK_GRAY, 12)).left()
-            } else add(
-                "Select a tile".toLabel(Color.valueOf("625B45"), 15).apply { wrap = true }).width(
-                available
-            ).pad(4f)
+            } else add("Select a tile".toLabel(Color.valueOf("625B45"), 15).apply { wrap = true })
+                .width(available).pad(4f)
             pack()
             return
         }
         if (tile != null && visible) {
             add(getStatsTable(tile))
+            val viewer = if (observe && tile.getOwner() !== viewingCiv) null else viewingCiv
             add(
                 MarkupRenderer.render(
-                    tile.toMarkup(viewingCiv),
-                    padding = 0f,
-                    iconDisplay = IconDisplay.None,
-                    linkAction = openLink
+                    tile.toMarkup(viewer), padding = 0f,
+                    iconDisplay = IconDisplay.None, linkAction = openLink
                 )
             ).pad(5f).row()
             if (game.viewEntireMapForDebug) add(tile.position.run { "(${x.toInt()},${y.toInt()})" }

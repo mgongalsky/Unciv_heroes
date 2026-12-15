@@ -726,9 +726,22 @@ class GameInfo : IsPartOfGameInfoSerialization, HasGameInfoSerializationVersion,
     @Transient
     internal var simulationTrace: com.unciv.pure.application.scenario.SimulationTrace? = null
 
+    /** Необязательная статистика партии. Решения ИИ не зависят от подключения отчёта. */
+    @Transient
+    var aiMatchReport: com.unciv.pure.application.ai.AiMatchReport? = null
+
     /** Сервер подставляет обработчик на время команды, включая продолжение атаки после сюжетного ответа. */
     @Transient
     internal var scenarioBattleHandler: ((com.unciv.logic.battle.MapUnitCombatant, com.unciv.logic.battle.ICombatant) -> Unit)? =
+            null
+
+    /** Переопределения для сравнения стратегий действуют только в текущем мире. */
+    @Transient
+    var aiStyleOverrides: Map<String, com.unciv.pure.domain.ai.AiPlayStyle> = emptyMap()
+
+    /** Только на время локального расчёта хода. Обработчик возвращается после завершения защиты на копии мира. */
+    @Transient
+    internal var localDefenseHandler: ((com.unciv.logic.battle.MapUnitCombatant, com.unciv.logic.battle.ICombatant) -> Unit)? =
             null
 }
 

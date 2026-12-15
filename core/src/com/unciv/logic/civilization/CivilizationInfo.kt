@@ -1055,6 +1055,7 @@ open class CivilizationInfo : IsPartOfGameInfoSerialization, Json.Serializable {
         for (i in 0 until changes.disbandCount(gold, isBarbarian())) {
             val unit = getCivUnits().firstOrNull { it.baseUnit.isMilitary() } ?: break
             unit.disband()
+            gameInfo.aiMatchReport?.record(civName, "disband", gameInfo.turns)
             val unitName = unit.shortDisplayName()
             addNotification(
                 "Cannot provide unit upkeep for $unitName - unit has been disbanded!",
@@ -1075,7 +1076,6 @@ open class CivilizationInfo : IsPartOfGameInfoSerialization, Json.Serializable {
         goldenAges.endTurn(getHappiness())
         getCivUnits().forEach { it.endTurn() }
         diplomacy.values.toList().forEach { it.nextTurn() }
-        updateHasActiveEnemyMovementPenalty()
         cachedMilitaryMight = -1
     }
 

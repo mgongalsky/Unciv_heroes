@@ -227,26 +227,27 @@ object CityFounding {
             otherCiv.getDiplomacyManager(civInfo).setFlag(DiplomacyFlags.SettledCitiesNearUs, 30)
     }
 
-    /** Полное игровое действие: создаёт город, оформляет центр и уничтожает основателя. Обучение вызывается до, UI — после. */
+    /** Создаёт город, оформляет центр и расходует основателя. */
     fun complete(unit: MapUnit, tile: TileInfo) {
-        unit.civInfo.addCity(tile.position, unit)
+        val civ = unit.civInfo
+        civ.addCity(tile.position, unit)
         if (tile.ruleset.tileImprovements.containsKey("City center")) {
-            if (unit.civInfo.isMajorCiv())
-                tile.changeImprovement("City center")
-            else
-                tile.changeImprovement("Village City center")
+            if (civ.isMajorCiv()) tile.changeImprovement("City center")
+            else tile.changeImprovement("Village City center")
         }
-        if (tile.roadStatus != RoadStatus.None)
-            tile.removeRoad()
+        if (tile.roadStatus != RoadStatus.None) tile.removeRoad()
         unit.destroy()
+        civ.gameInfo.aiMatchReport?.record(civ.civName, "founded", civ.gameInfo.turns)
     }
 
-    /** Общие условия показа действия на выбранной клетке, включая ограничения игрока. */
+    /** Человек и ИИ могут основать город только на доступной малой деревне. */
     fun isAvailable(unit: MapUnit, tile: TileInfo): Boolean {
-        if (unit.isDestroyed || !unit.hasUnique(UniqueType.FoundCity) || tile.isWater || tile.isImpassible()) return false
+        if (unit.isDestroyed || !unit.hasUnique(UniqueType.FoundCity)) return false
         val civ = unit.civInfo
         if (civ.isOneCityChallenger() && civ.hasEverOwnedOriginalCapital == true) return false
-        return !civ.isPlayerCivilization() || tile.improvement == "Small village"
+        return com.unciv.pure.domain.city.CityFoundingRules.allowsSite(
+            tile.improvement, tile.isWater, tile.isImpassible()
+        )
     }
 
     /** Проверяет возможность основания на месте после подхода или ожидания подтверждения. */

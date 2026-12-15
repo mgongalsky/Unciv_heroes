@@ -15,7 +15,7 @@ import org.junit.runners.Suite
 @RunWith(Suite::class)
 @Suite.SuiteClasses(
     CityStateTest::class, CityRegistryTest::class, CityArmyCopyTest::class,
-    CityPopulationRulesTest::class, NeutralCityEntryRulesTest::class,
+    CityPopulationRulesTest::class, CityFoundingRulesTest::class, NeutralCityEntryRulesTest::class,
     ScenarioCityCapitalsTest::class, ScenarioCityRulesTest::class,
     ScenarioPlayerSlotDefaultsTest::class, ScenarioPlayerBindingsTest::class,
     ScenarioCityValidationTest::class, PrepareScenarioCitiesUseCaseTest::class,

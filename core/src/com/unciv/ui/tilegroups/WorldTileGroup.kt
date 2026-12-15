@@ -20,33 +20,23 @@ class WorldTileGroup(internal val worldScreen: WorldScreen, tileInfo: TileInfo, 
         unitImage?.selectUnit()
     }
 
-    /** Обновляет клетку и подпись города по видимости; значок работающего населения доступен только владельцу. */
+    /** Подпись города использует тот же обзор, что и клетка. Работающее население отмечаем только у владельца. */
     fun update(viewingCiv: CivilizationInfo) {
         val city = tileInfo.getCity()
-
         icons.removePopulationIcon()
         val tileIsViewable = isViewable(viewingCiv)
-        val showEntireMap = UncivGame.Current.viewEntireMapForDebug
-
-        // Наличие города на клетке не гарантирует наличие цивилизации: у нейтрального владельца нет.
-        if (tileIsViewable && tileInfo.isWorked() && UncivGame.Current.settings.showWorkedTiles
-            && city?.ownerOrNull == viewingCiv
-        )
-            icons.addPopulationIcon()
-        if (showEntireMap
-            || viewingCiv.hasExplored(tileInfo)
-            || viewingCiv.isSpectator()
-            || (worldScreen.viewingCiv.isSpectator() && !worldScreen.fogOfWar)
+        if (tileIsViewable && tileInfo.isWorked() && UncivGame.Current.settings.showWorkedTiles &&
+                city?.ownerOrNull == viewingCiv
+        ) icons.addPopulationIcon()
+        if (showEntireMap || viewingCiv.hasExplored(tileInfo) || viewingCiv.isSpectator() ||
+                (worldScreen.viewingCiv.isSpectator() && !worldScreen.fogOfWar)
         ) {
-            // Подпись добавляется до остальных слоёв, чтобы юниты оставались над ней.
             updateCityButton(city, tileIsViewable || showEntireMap)
-        } else if (worldScreen.viewingCiv.isSpectator() && worldScreen.fogOfWar) {
-            updateCityButton(null, showEntireMap)
+        } else if (cityButton != null) {
+            updateCityButton(null, false)
         }
-
         super.update(
-            viewingCiv,
-            UncivGame.Current.settings.showResourcesAndImprovements,
+            viewingCiv, UncivGame.Current.settings.showResourcesAndImprovements,
             UncivGame.Current.settings.showTileYields
         )
     }

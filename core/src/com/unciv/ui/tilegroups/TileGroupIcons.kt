@@ -28,19 +28,34 @@ class TileGroupIcons(val tileGroup: TileGroup) {
     var civilianUnitIcon: UnitGroup? = null
     var militaryUnitIcon: UnitGroup? = null
 
-    fun update(showResourcesAndImprovements: Boolean, showTileYields: Boolean, tileIsViewable: Boolean, showMilitaryUnit: Boolean, viewingCiv: CivilizationInfo?) {
+    fun update(
+        showResourcesAndImprovements: Boolean,
+        showTileYields: Boolean,
+        tileIsViewable: Boolean,
+        showMilitaryUnit: Boolean,
+        viewingCiv: CivilizationInfo?
+    ) {
         updateResourceIcon(showResourcesAndImprovements)
         updateImprovementIcon(showResourcesAndImprovements, viewingCiv)
         updateStartingLocationIcon(showResourcesAndImprovements)
-
         if (viewingCiv != null) updateYieldIcon(showTileYields, viewingCiv)
-
-        civilianUnitIcon = newUnitIcon(tileGroup.tileInfo.civilianUnit, civilianUnitIcon,
-                tileIsViewable, -20f, viewingCiv)
-        //militaryUnitIcon = newUnitIcon(tileGroup.tileInfo.militaryUnit, militaryUnitIcon,
-        //        tileIsViewable && showMilitaryUnit, 20f, viewingCiv)
-        militaryUnitIcon = null
-
+        civilianUnitIcon = newUnitIcon(
+            tileGroup.tileInfo.civilianUnit, civilianUnitIcon,
+            tileIsViewable, -20f, viewingCiv
+        )
+        // Пиксельный слой обновляется раньше значков. Не дублируем фигурку, если она уже нарисована.
+        val fallback = tileIsViewable && showMilitaryUnit && tileGroup is WorldTileGroup &&
+                tileGroup.tileInfo.militaryUnit != null && tileGroup.pixelMilitaryUnitGroup.children.size == 0 &&
+                tileGroup.worldScreen.mapVisualization.observingMap
+        if (fallback || militaryUnitIcon != null) {
+            militaryUnitIcon = newUnitIcon(
+                tileGroup.tileInfo.militaryUnit,
+                militaryUnitIcon,
+                fallback,
+                20f,
+                viewingCiv
+            )
+        }
     }
 
     fun addPopulationIcon(icon: Image = ImageGetter.getStatIcon("Population")

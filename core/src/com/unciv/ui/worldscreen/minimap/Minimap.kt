@@ -125,19 +125,17 @@ class Minimap(val mapHolder: WorldMapHolder, minimapSize: Int) : Group() {
         }
     }
 
-    /** Обновляет цвет, круг города и границы при смене владельца или открытии клетки наблюдающему игроку. */
+    /** При полном обзоре показываем все клетки и актуальных владельцев без изменения разведки. */
     fun update(viewingCiv: CivilizationInfo) {
+        val reveal = mapHolder.worldScreen.mapVisualization.observingMap || viewingCiv.isSpectator()
         for (minimapTile in minimapTiles) {
             val tileInfo = minimapTile.tileInfo
             val ownerChanged = minimapTile.owningCiv != tileInfo.getOwner()
             if (ownerChanged) minimapTile.owningCiv = tileInfo.getOwner()
-
-            val shouldBeUnrevealed = !viewingCiv.hasExplored(tileInfo) && !viewingCiv.isSpectator()
+            val shouldBeUnrevealed = !reveal && !viewingCiv.hasExplored(tileInfo)
             val revealStatusChanged = minimapTile.isUnrevealed != shouldBeUnrevealed
-            if (revealStatusChanged || ownerChanged)
-                minimapTile.updateColor(shouldBeUnrevealed)
-
-            // При первом обнаружении нейтрального города владелец остаётся null: одного ownerChanged недостаточно.
+            if (revealStatusChanged || ownerChanged) minimapTile.updateColor(shouldBeUnrevealed)
+            // При первом обнаружении нейтрального города владелец остаётся null.
             if (shouldBeUnrevealed || !(ownerChanged || revealStatusChanged)) continue
             minimapTile.updateCityCircle().updateActorsIn(this)
             minimapTile.updateBorders().updateActorsIn(this)

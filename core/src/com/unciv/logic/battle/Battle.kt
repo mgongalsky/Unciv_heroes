@@ -14,6 +14,7 @@ import com.unciv.models.AttackableTile
 import com.unciv.models.ruleset.unique.UniqueType
 import com.unciv.pure.domain.city.CityOwnership
 import com.unciv.ui.battlescreen.BattleScreen
+import com.unciv.pure.application.battle.WorldBattleMode
 
 /** Проверяет столкновения на карте и передаёт армии общей тактической сессии. */
 object Battle {
@@ -84,13 +85,7 @@ object Battle {
             BattleWorldOutcomeHandler(attacker, defender).apply(true)
             return
         }
-        if (attacker.unit.civInfo.isPlayerCivilization()) {
-            val handler = attacker.unit.civInfo.gameInfo.scenarioBattleHandler
-            if (handler != null) handler(attacker, defender)
-            else UncivGame.Current.pushScreen(BattleScreen.fromCombatants(attacker, defender))
-        } else {
-            WorldBattleSession.create(attacker, defender).resolveAutomated()
-        }
+        dispatchBattle(attacker, defender)
     }
 
     /** Общая стоимость столкновения с армией и занятия незащищённого вражеского города. */
@@ -151,5 +146,29 @@ object Battle {
         if (attackedCiv.isCityState()) attackedCiv.cityStateFunctions.cityStateDestroyed(attacker)
         attackedCiv.destroy()
         attacker.popupAlerts.add(PopupAlert(AlertType.Defeated, attackedCiv.civName))
+    }
+
+    /** Для нейтрального гарнизона нельзя обращаться к обязательной цивилизации защитника. */
+    private fun dispatchBattle(attacker: MapUnitCombatant, defender: ICombatant) {
+        val civ = attacker.unit.civInfo
+        val game = civ.gameInfo
+        val owner =
+                if (defender is CityCombatant) defender.city.ownerOrNull else defender.getCivInfo()
+        val defense = game.localDefenseHandler
+        val mode = WorldBattleMode.select(
+            civ.isPlayerCivilization(), owner?.isPlayerCivilization() == true,
+            defense != null && !game.gameParameters.isOnlineMultiplayer && game.scenarioBattleHandler == null
+        )
+        when (mode) {
+            WorldBattleMode.HUMAN_ATTACK -> {
+                val handler = game.scenarioBattleHandler
+                if (handler != null) handler(attacker, defender)
+                else UncivGame.Current.pushScreen(BattleScreen.fromCombatants(attacker, defender))
+            }
+
+            WorldBattleMode.LOCAL_DEFENSE -> checkNotNull(defense).invoke(attacker, defender)
+            WorldBattleMode.AUTOMATIC -> WorldBattleSession.create(attacker, defender)
+                .resolveAutomated()
+        }
     }
 }

@@ -44,7 +44,7 @@ import kotlin.math.min
 
 object NextTurnAutomation {
 
-    /** Выполняет фазы ИИ до победы, завершая начатые игровые операции. */
+    /** Выполняет фазы ИИ с учётом запрета менять дипломатические отношения на карте. */
     fun automateCivMoves(civInfo: CivilizationInfo) {
         if (civInfo.gameInfo.shouldStopForVictory) return
         if (civInfo.isBarbarian()) return BarbarianAutomation(civInfo).automate()
@@ -53,8 +53,12 @@ object NextTurnAutomation {
         respondToTradeRequests(civInfo)
         if (civInfo.isMajorCiv()) {
             if (!civInfo.gameInfo.ruleSet.modOptions.hasUnique(ModOptionsConstants.diplomaticRelationshipsCannotChange)) {
-                declareWar(civInfo)
-                offerPeaceTreaty(civInfo)
+                if (com.unciv.logic.automation.AiStrategy.styleFor(civInfo) != null) {
+                    com.unciv.logic.automation.AiCampaign.diplomacy(civInfo)
+                } else {
+                    declareWar(civInfo)
+                    offerPeaceTreaty(civInfo)
+                }
             }
             if (civInfo.gameInfo.isReligionEnabled()) ReligionAutomation.spendFaithOnReligion(
                 civInfo
@@ -844,9 +848,13 @@ object NextTurnAutomation {
     }
 
 
-    /** Выбирает полевые юниты после основания столицы и прекращает автоматизацию при победе. */
+    /** После основания столицы снабжаем армии и назначаем стратегические цели на один ход. */
     private fun automateUnits(civInfo: CivilizationInfo) {
         foundInitialCapital(civInfo)
+        val strategy = com.unciv.logic.automation.AiStrategy.styleFor(civInfo)?.let {
+            com.unciv.logic.automation.StrategicAiAdapter(civInfo)
+        }
+        strategy?.prepareArmies()
         val sortedUnits = civInfo.getCivUnits().sortedBy { unit ->
             when {
                 unit.baseUnit.isAirUnit() -> 2
@@ -858,6 +866,7 @@ object NextTurnAutomation {
         }
         for (unit in sortedUnits) {
             if (civInfo.gameInfo.shouldStopForVictory) break
+            if (strategy?.act(unit) == true) continue
             UnitAutomation.automateUnitMoves(unit)
         }
     }
@@ -878,22 +887,22 @@ object NextTurnAutomation {
     }
 
     private fun trainSettler(civInfo: CivilizationInfo) {
-        if (civInfo.isCityState()) return
-        if (civInfo.isAtWar()) return // don't train settlers when you could be training troops.
+        if (civInfo.isCityState() || civInfo.isAtWar()) return
         if (civInfo.wantsToFocusOn(Victory.Focus.Culture) && civInfo.cities.size > 3) return
         if (civInfo.cities.none() || civInfo.getHappiness() <= civInfo.cities.size + 5) return
-
+        if (!com.unciv.logic.automation.AiRecruitment.canRecruit(civInfo)) return
         val settlerUnits = civInfo.gameInfo.ruleSet.units.values
-                .filter { it.hasUnique(UniqueType.FoundCity) && it.isBuildable(civInfo) }
+            .filter { it.hasUnique(UniqueType.FoundCity) && it.isBuildable(civInfo) }
         if (settlerUnits.isEmpty()) return
-        if (civInfo.getCivUnits().none { it.hasUnique(UniqueType.FoundCity) }
-                && civInfo.cities.none {
+        if (civInfo.getCivUnits()
+                    .none { it.hasUnique(UniqueType.FoundCity) } && civInfo.cities.none {
                     val currentConstruction = it.cityConstructions.getCurrentConstruction()
                     currentConstruction is BaseUnit && currentConstruction.hasUnique(UniqueType.FoundCity)
-                }) {
-
-            val bestCity = civInfo.cities.filterNot { it.isPuppet }.maxByOrNull { it.cityStats.currentCityStats.production }!!
-            if (bestCity.cityConstructions.builtBuildings.size > 1) // 2 buildings or more, otherwise focus on self first
+                }
+        ) {
+            val bestCity = civInfo.cities.filterNot { it.isPuppet }
+                .maxByOrNull { it.cityStats.currentCityStats.production } ?: return
+            if (bestCity.cityConstructions.builtBuildings.size > 1)
                 bestCity.cityConstructions.assignAutomatedProduction(settlerUnits.minByOrNull { it.cost }!!.name)
         }
     }

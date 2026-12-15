@@ -446,7 +446,7 @@ class SimulationFlowTest {
         }
     }
 
-    /** Сравнивает исходную карту и решения каждого раунда после полной перезагрузки правил. */
+    /** Сравнивает карту и каждый снимок, включая победу до завершения очередного раунда. */
     @Test(timeout = 300000)
     fun freshFixturesRepeatTerrainAndEveryRound() {
         val previousInput = Gdx.input
@@ -457,7 +457,9 @@ class SimulationFlowTest {
                 CityTestFixture().use {
                     val game = GameStarter.startNewGame(generatedSetup()) { }
                     val adapter = com.unciv.logic.WorldCommandAdapter(game)
-                    fun verify(index: Int, label: String, values: List<String>) {
+                    var observed = 0
+                    fun verify(label: String, values: List<String>) {
+                        val index = observed++
                         if (attempt == 0) {
                             baseline.add(values)
                             return
@@ -475,7 +477,7 @@ class SimulationFlowTest {
                             { it.position.x },
                             { it.position.y })
                     )
-                    verify(0, "Карта", tiles.map { tile ->
+                    verify("Карта", tiles.map { tile ->
                         "${tile.position} ${tile.baseTerrain} ${tile.terrainFeatures} ${tile.resource} ${tile.resourceAmount} ${tile.improvement} continent=${tile.getContinent()}"
                     })
                     for (round in 0..100) {
@@ -498,10 +500,17 @@ class SimulationFlowTest {
                             add("commands=${adapter.stamp.revision} rng=${game.decisionRandom.position}")
                         }
                         if (round < 4 || round % 10 == 0) println("M6-B fresh=$attempt round=$round ${snapshot.last()}")
-                        verify(round + 1, "Раунд $round", snapshot)
-                        if (stop == TurnStop.VICTORY) break
+                        verify("Раунд $round", snapshot)
+                        if (stop == TurnStop.VICTORY) {
+                            assertTrue(game.turns in (round - 1)..round)
+                            assertTrue(game.victoryWinner.isNotBlank())
+                            assertTrue(game.victoryType in game.gameParameters.victoryTypes)
+                            break
+                        }
+                        if (round > 0) assertEquals(TurnStop.LIMIT, stop)
+                        assertEquals(round, game.turns)
                     }
-                    assertEquals(baseline.size, game.turns + 2)
+                    assertEquals("Число снимков двух прогонов", baseline.size, observed)
                 }
             }
         } finally {
@@ -595,16 +604,20 @@ class SimulationFlowTest {
         }
     }
 
-    /** Повтор сверяет решения на новом мире, а подмена первой команды обнаруживается до основания города. */
+    /** Сверяет все 100 раундов без досрочной победы и отклоняет подмену до первой команды. */
     @Test(timeout = 180000)
     fun journalChecksEveryAcceptedCommandBeforeApplyingIt() {
         val previousInput = Gdx.input
         try {
             Gdx.input = null
             CityTestFixture().use {
-                fun newWorld() = GameStarter.startNewGame(generatedSetup()) { }
+                fun newWorld() = GameStarter.startNewGame(generatedSetup()) { }.apply {
+                    gameParameters.victoryTypes.clear()
+                }
+
                 val runner = com.unciv.models.simulation.SimulationRunner
                 val journal = runner.run(newWorld(), 100)
+                assertEquals(TurnStop.LIMIT, journal.outcome.stop)
                 assertEquals(100, journal.outcome.stamp.round)
                 assertEquals(setOf("China", "Greece"), journal.production.map { it.owner }.toSet())
                 println("M6-B replay rounds=${journal.outcome.stamp.round} commands=${journal.commands.size} production=${journal.production.size} purchases=${journal.purchases.size} battles=${journal.battles.size}")
@@ -661,6 +674,24 @@ class SimulationFlowTest {
             assertFalse(report.contains("Draw"))
             simulation.getStats()
             assertEquals(report, simulation.toString())
+        }
+    }
+
+    /** На стандартной карте с seed 42 воспроизводится и победа внутри хода до лимита. */
+    @Test(timeout = 180000)
+    fun defaultStrategyReplaysEarlyVictory() {
+        CityTestFixture().use {
+            fun newWorld() = GameStarter.startNewGame(generatedSetup()) { }
+            val runner = com.unciv.models.simulation.SimulationRunner
+            val game = newWorld()
+            assertNull(game.aiMatchReport)
+            val journal = runner.run(game, 100)
+            assertEquals(TurnStop.VICTORY, journal.outcome.stop)
+            assertTrue(journal.outcome.stamp.round in 0 until 100)
+            assertTrue(journal.outcome.winner in setOf("China", "Greece"))
+            assertEquals(game.victoryWinner, journal.outcome.winner)
+            assertEquals(game.victoryType, journal.outcome.victoryType)
+            assertEquals(journal, runner.replay(newWorld(), journal))
         }
     }
 }

@@ -52,8 +52,21 @@ class ConstructionAutomation(val cityConstructions: CityConstructions){
 
     private data class ConstructionChoice(val choice: String, var choiceModifier: Float, val remainingWork: Int)
 
-    private fun addChoice(choices: ArrayList<ConstructionChoice>, choice: String, choiceModifier: Float) {
-        choices.add(ConstructionChoice(choice, choiceModifier, cityConstructions.getRemainingWork(choice)))
+    private fun addChoice(
+        choices: ArrayList<ConstructionChoice>,
+        choice: String,
+        choiceModifier: Float
+    ) {
+        if (civInfo.gameInfo.ruleSet.units[choice]?.isMilitary() == true &&
+                !com.unciv.logic.automation.AiRecruitment.canRecruit(civInfo)
+        ) return
+        choices.add(
+            ConstructionChoice(
+                choice,
+                choiceModifier,
+                cityConstructions.getRemainingWork(choice)
+            )
+        )
     }
 
     private fun Collection<INonPerpetualConstruction>.isBuildable(): Collection<INonPerpetualConstruction> {
@@ -165,17 +178,21 @@ class ConstructionAutomation(val cityConstructions: CityConstructions){
     }
 
     private fun addWorkerChoice() {
-        val workerEquivalents = units
-            .filter {
-                it.hasUnique(UniqueType.BuildImprovements)
-                && Automation.allowAutomatedConstruction(civInfo, cityInfo, it)
-            }.isBuildable()
-        if (workerEquivalents.none()) return // for mods with no worker units
-
+        val strategic = com.unciv.logic.automation.AiStrategy.styleFor(civInfo) != null
+        // Воин умеет улучшать клетки, но не попадает в счётчик гражданских рабочих.
+        val workerEquivalents = units.filter {
+            (!strategic || it.isCivilian()) && it.hasUnique(UniqueType.BuildImprovements) &&
+                    Automation.allowAutomatedConstruction(civInfo, cityInfo, it)
+        }.isBuildable()
+        if (workerEquivalents.none()) return
         if (workers < cities) {
-            var modifier = cities / (workers + 0.1f) // The worse our worker to city ratio is, the more desperate we are
-            if (!cityIsOverAverageProduction) modifier /= 5 // higher production cities will deal with this
-            addChoice(relativeCostEffectiveness, workerEquivalents.minByOrNull { it.cost }!!.name, modifier)
+            var modifier = cities / (workers + 0.1f)
+            if (!cityIsOverAverageProduction) modifier /= 5
+            addChoice(
+                relativeCostEffectiveness,
+                workerEquivalents.minByOrNull { it.cost }!!.name,
+                modifier
+            )
         }
     }
 

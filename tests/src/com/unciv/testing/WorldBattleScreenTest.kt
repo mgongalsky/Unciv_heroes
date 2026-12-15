@@ -29,8 +29,8 @@ import java.util.concurrent.atomic.AtomicReference
 
 /** Проверка входа в тактический бой с карты через настоящий экран Desktop. */
 class WorldBattleScreenTest {
-    /** Создаёт бой двух армий при раздельных правилах приложения и игровой партии. */
-    private fun createBattle(): BattleScreen {
+    /** Создаёт бой с одной управляемой стороной и отдельными правилами мирового и глобального контекста. */
+    private fun createBattle(humanDefends: Boolean): BattleScreen {
         val global = GlobalContext.get().get<Ruleset>()
         val world = GameInfo().apply {
             gameParameters.baseRuleset = BaseRuleset.Civ_V_GnK.fullName
@@ -55,11 +55,11 @@ class WorldBattleScreenTest {
             return MapUnitCombatant(unit)
         }
 
-        val attacker = combatant("Rome", PlayerType.Human, 0f)
-        val defender = combatant("Greece", PlayerType.AI, 1f)
+        val attacker = combatant("Rome", if (humanDefends) PlayerType.AI else PlayerType.Human, 0f)
+        val defender =
+            combatant("Greece", if (humanDefends) PlayerType.Human else PlayerType.AI, 1f)
         world.currentPlayerCiv = attacker.getCivInfo()
         world.currentPlayer = world.currentPlayerCiv.civName
-        // Воспроизводим условия сбоя при открытии боя после изоляции правил M2-B.
         val land = com.unciv.models.ruleset.tile.TerrainType.Land
         assertSame(global, GlobalContext.get().get<Ruleset>())
         assertFalse(
@@ -70,6 +70,8 @@ class WorldBattleScreenTest {
             world.ruleSet.terrains.values.any { it.type == land })
         assertSame(world.ruleSet, attacker.getCivInfo().gameInfo.ruleSet)
         val screen = BattleScreen.fromCombatants(attacker, defender)
+        expectedTroop =
+            requireNotNull((if (humanDefends) defender else attacker).unit.army.getTroopAt(0))
         assertSame(global, GlobalContext.get().get<Ruleset>())
         assertEquals(14 * 8, screen.battleField.values.size)
         assertTrue(
@@ -78,12 +80,15 @@ class WorldBattleScreenTest {
         return screen
     }
 
-    /** Поле боя создаётся по правилам мира даже при пустом наборе ландшафтов в Koin. */
+    /** Оба направления атаки используют правила мира и ждут команды именно для отряда человека. */
     @Test
     fun attackFromWorldUsesSessionTerrain() {
         check(GlobalContext.getOrNull() == null)
         val failure = AtomicReference<Throwable?>()
-        var opened = false
+        var verified = 0
+        // Наличие обработчика отличает ожидание команды от кадра анимации ИИ.
+        val input = BattleScreen::class.java.getDeclaredField("onPlayerActionReceived")
+            .apply { isAccessible = true }
         startKoin { modules(gameModule) }
         try {
             val config = Lwjgl3ApplicationConfiguration().apply {
@@ -98,15 +103,21 @@ class WorldBattleScreenTest {
                 override fun create() {
                     try {
                         val settings = UncivFiles.getSettingsForPlatformLaunchers()
-                        game = UncivGame(UncivGameParameters(
-                            fontImplementation = NativeFontDesktop(Fonts.ORIGINAL_FONT_SIZE.toInt(), settings.fontFamily),
-                            initialScreenFactory = {
-                                try { createBattle() } catch (error: Throwable) {
-                                    failure.compareAndSet(null, error)
-                                    throw error
+                        game = UncivGame(
+                            UncivGameParameters(
+                                fontImplementation = NativeFontDesktop(
+                                    Fonts.ORIGINAL_FONT_SIZE.toInt(),
+                                    settings.fontFamily
+                                ),
+                                initialScreenFactory = {
+                                    try {
+                                        createBattle(false)
+                                    } catch (error: Throwable) {
+                                        failure.compareAndSet(null, error)
+                                        throw error
+                                    }
                                 }
-                            }
-                        ))
+                            ))
                         game.create()
                     } catch (error: Throwable) {
                         failure.compareAndSet(null, error)
@@ -117,13 +128,14 @@ class WorldBattleScreenTest {
                 override fun render() {
                     try {
                         failure.get()?.let { throw it }
-                        check(System.nanoTime() - started < 30_000_000_000L) { "Battle screen did not open" }
+                        check(System.nanoTime() - started < 30_000_000_000L) { "Экран не дождался команды человека, проверено боёв $verified" }
                         Gdx.graphics.isContinuousRendering = true
                         game.render()
-                        if (game.screen is BattleScreen) {
-                            opened = true
-                            Gdx.app.exit()
-                        }
+                        val screen = game.screen as? BattleScreen ?: return
+                        if (input.get(screen) == null || verified >= 2) return
+                        assertSame(expectedTroop, screen.getCurrentTroopView()?.getTroopInfo())
+                        verified++
+                        if (verified == 1) game.pushScreen(createBattle(true)) else Gdx.app.exit()
                     } catch (error: Throwable) {
                         failure.compareAndSet(null, error)
                         Gdx.app.exit()
@@ -131,13 +143,23 @@ class WorldBattleScreenTest {
                 }
 
                 override fun dispose() {
-                    if (::game.isInitialized) game.dispose()
+                    // Штатный выход приложения завершает JVM до возврата в JUnit.
+                    if (!::game.isInitialized) return
+                    Gdx.input.inputProcessor = null
+                    game.screenStack.toList().forEach { it.dispose() }
+                    game.screenStack.clear()
+                    com.unciv.ui.utils.ApplicationSkinResources.dispose()
+                    com.unciv.ui.audio.SoundPlayer.clearCache()
+                    if (game.isInitialized) game.musicController.gracefulShutdown()
                 }
             }, config)
         } finally {
             stopKoin()
         }
         failure.get()?.let { throw it }
-        assertTrue("World battle screen must open", opened)
+        assertEquals("Открытие боя за атакующего и защитника", 2, verified)
     }
+
+    /** Единственный отряд человека в текущем бою. */
+    private lateinit var expectedTroop: com.unciv.pure.domain.troop.Troop
 }

@@ -45,30 +45,21 @@ class GameOptionsTable(
     private fun getGameOptionsTable() {
         top()
         defaults().pad(5f)
-
-        // We assign this first to make sure addBaseRulesetSelectBox doesn't reference a null object
-        modCheckboxes =
-            if (isPortrait)
-                getModCheckboxes(isPortrait = true)
-            else getModCheckboxes()
-
+        // Список модов должен существовать до выбора базового набора правил.
+        modCheckboxes = if (isPortrait) getModCheckboxes(isPortrait = true) else getModCheckboxes()
         add(Table().apply {
             defaults().pad(5f)
             addBaseRulesetSelectBox()
             addDifficultySelectBox()
             addGameSpeedSelectBox()
             addEraSelectBox()
-            // align left and right edges with other SelectBoxes but allow independent dropdown width
             add(Table().apply {
                 val turnSlider = addMaxTurnsSlider()
-                if (turnSlider != null)
-                    add(turnSlider).padTop(10f).row()
+                if (turnSlider != null) add(turnSlider).padTop(10f).row()
                 addCityStatesSlider()
             }).colspan(2).fillX().row()
         }).row()
         addVictoryTypeCheckboxes()
-
-
         val checkboxTable = Table().apply { defaults().left().pad(2.5f) }
         checkboxTable.addNoCityRazingCheckbox()
         checkboxTable.addNoBarbariansCheckbox()
@@ -76,16 +67,18 @@ class GameOptionsTable(
         checkboxTable.addOneCityChallengeCheckbox()
         checkboxTable.addNuclearWeaponsCheckbox()
         checkboxTable.addIsOnlineMultiplayerCheckbox()
-        if (gameParameters.isOnlineMultiplayer)
+        if (gameParameters.isOnlineMultiplayer) {
             checkboxTable.addAnyoneCanSpectateCheckbox()
-        if (UncivGame.Current.settings.enableEspionageOption)
-            checkboxTable.addEnableEspionageCheckbox()
+        } else {
+            // Параметр этой партии не меняет глобальный отладочный обзор цивилизаций.
+            checkboxTable.addCheckbox("View entire map", gameParameters.showEntireMap) {
+                gameParameters.showEntireMap = it
+            }
+        }
+        if (UncivGame.Current.settings.enableEspionageOption) checkboxTable.addEnableEspionageCheckbox()
         checkboxTable.addNoStartBiasCheckbox()
         add(checkboxTable).center().row()
-
-        if (!isPortrait)
-            add(modCheckboxes).row()
-
+        if (!isPortrait) add(modCheckboxes).row()
         pack()
     }
 

@@ -55,6 +55,7 @@ class GameParameters : IsPartOfGameInfoSerialization { // Default values are the
         parameters.ragingBarbarians = ragingBarbarians
         parameters.oneCityChallenge = oneCityChallenge
         parameters.godMode = godMode
+        parameters.showEntireMap = showEntireMap
         parameters.nuclearWeaponsEnabled = nuclearWeaponsEnabled
         parameters.religionEnabled = religionEnabled
         parameters.espionageEnabled = espionageEnabled
@@ -93,4 +94,7 @@ class GameParameters : IsPartOfGameInfoSerialization { // Default values are the
 
     /** Отличает первоначальную настройку побед от явного выбора, включая пустой список. */
     var victorySelectionInitialized = false
+
+    /** Полный обзор карты в интерфейсе локальной партии. В старых сохранениях выключен. */
+    var showEntireMap = false
 }

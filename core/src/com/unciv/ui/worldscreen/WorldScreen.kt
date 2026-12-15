@@ -118,7 +118,9 @@ class WorldScreen(
     val mapHolder = WorldMapHolder(this, gameInfo.tileMap)
 
     private var waitingForAutosave = false
-    private val mapVisualization = MapVisualization(gameInfo, viewingCiv)
+
+    /** Единая точка выбора обзора для карты, миникарты и истории действий. */
+    internal val mapVisualization = MapVisualization(gameInfo, viewingCiv)
 
     // Floating Widgets going counter-clockwise
     val topBar = WorldScreenTopBar(this)
@@ -235,6 +237,7 @@ class WorldScreen(
     }
 
     override fun dispose() {
+        localDefense.dispose()
         movementRequests.cancel()
         pickupPresentation.detach()
         events.stopReceiving()
@@ -640,9 +643,20 @@ class WorldScreen(
             val startTime = System.currentTimeMillis()
             val gameInfoClone = originalGameInfo.clone()
             gameInfoClone.setTransients()
-            val result = gameInfoClone.nextTurn(command)
+            val result = try {
+                localDefense.duringTurn(gameInfoClone) { gameInfoClone.nextTurn(command) }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                // При внешнем закрытии боя частично рассчитанную копию нельзя публиковать.
+                launchOnGLThread {
+                    if (game.worldScreen === this@WorldScreen && game.gameInfo === originalGameInfo) {
+                        this@WorldScreen.isPlayersTurn = previousControl
+                        this@WorldScreen.shouldUpdate = true
+                    }
+                }
+                return@runOnNonDaemonThreadPool
+            }
             // Не публикуем копию, если за время подготовки сменился мир или ход.
-            if (game.gameInfo !== originalGameInfo) return@runOnNonDaemonThreadPool
+            if (game.gameInfo !== originalGameInfo || game.worldScreen !== this@WorldScreen) return@runOnNonDaemonThreadPool
             if (result == com.unciv.pure.application.scenario.TurnStop.STALE ||
                     originalGameInfo.endTurnCommand() != command
             ) {
@@ -859,9 +873,13 @@ class WorldScreen(
     }
 
     override fun resize(width: Int, height: Int) {
-        if (stage.viewport.screenWidth != width || stage.viewport.screenHeight != height) {
-            startNewScreenJob(gameInfo, true) // start over
+        if (stage.viewport.screenWidth == width && stage.viewport.screenHeight == height) return
+        // Возврат из боя после поворота устройства не должен перезагружать мир до хода ИИ.
+        if (isNextTurnUpdateRunning() && !gameInfo.gameParameters.isOnlineMultiplayer) {
+            stage.viewport.update(width, height, true)
+            return
         }
+        startNewScreenJob(gameInfo, true)
     }
 
 
@@ -984,6 +1002,9 @@ class WorldScreen(
             it.setZIndex(topBar.zIndex)
         }
     }
+
+    /** Скрытие карты на время боя сохраняет ожидание, выгрузка партии его отменяет. */
+    private val localDefense = LocalDefense.forScreen(this)
 }
 
 /** This exists so that no reference to the current world screen remains, so the old world screen can get garbage collected during [UncivGame.loadGame]. */

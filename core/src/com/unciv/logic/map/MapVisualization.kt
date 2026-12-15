@@ -3,25 +3,30 @@ package com.unciv.logic.map
 import com.badlogic.gdx.math.Vector2
 import com.unciv.logic.GameInfo
 import com.unciv.logic.civilization.CivilizationInfo
+import com.unciv.logic.civilization.PlayerType
+import com.unciv.pure.application.scenario.MapObservation
 
-/** Helper class for making decisions about more abstract information that may be displayed on the world map (or fair to use in AI), but which does not have any direct influence on save state, rules, or behaviour. */
+/** Видимость для отрисовки мира. Не добавляет клеток в разведку и не даёт права на игровые действия. */
 class MapVisualization(val gameInfo: GameInfo, val viewingCiv: CivilizationInfo) {
+    /** Настройка относится к игроку за экраном, даже если выделен объект другой стороны. */
+    val observingMap: Boolean get() = MapObservation.enabled(
+        gameInfo.gameParameters.showEntireMap, gameInfo.gameParameters.isOnlineMultiplayer,
+        viewingCiv.playerType == PlayerType.Human, viewingCiv.isSpectator()
+    )
 
-    /** @return Whether a unit's past movements should be visible to the player. */
+    /** В обычной партии весь пройденный чужим юнитом путь должен быть виден игроку. */
     fun isUnitPastVisible(unit: MapUnit): Boolean {
-        if (unit.civInfo == viewingCiv)
-            return true
+        if (observingMap || unit.civInfo == viewingCiv) return true
         val checkPositions = sequenceOf(unit.movementMemories.asSequence().map { it.position }, sequenceOf(unit.getTile().position)).flatten()
         return checkPositions.all { gameInfo.tileMap[it] in viewingCiv.viewableTiles }
-                && (!unit.isInvisible(viewingCiv) || unit.getTile() in viewingCiv.viewableInvisibleUnitsTiles)
-        // Past should always be visible for own units. Past should be visible for foreign units if the unit is visible and both its current tile and previous tiles are visible.
+            && (!unit.isInvisible(viewingCiv) || unit.getTile() in viewingCiv.viewableInvisibleUnitsTiles)
     }
 
-    /** @return Whether a unit's planned movements should be visible to the player. */
-    fun isUnitFutureVisible(unit: MapUnit) = (viewingCiv.isSpectator() || unit.civInfo == viewingCiv)
-    // Plans should be visible always for own units and never for foreign units.
+    /** Открытая карта показывает совершённые действия. Планы чужих юнитов остаются скрыты. */
+    fun isUnitFutureVisible(unit: MapUnit) = viewingCiv.isSpectator() || unit.civInfo == viewingCiv
 
-    /** @return Whether an attack by a unit to a target should be visible to the player. */
-    fun isAttackVisible(attacker: CivilizationInfo, source: Vector2, target: Vector2) = (attacker == viewingCiv || gameInfo.tileMap[source] in viewingCiv.viewableTiles || gameInfo.tileMap[target] in viewingCiv.viewableTiles)
-    // Attacks by the player civ should always be visible, and attacks by foreign civs should be visible if either the tile they targeted or the attacker's tile are visible. E.G. Civ V shows bombers coming out of the Fog of War.
+    /** Обычно для показа чужой атаки нужен обзор её начала или цели. */
+    fun isAttackVisible(attacker: CivilizationInfo, source: Vector2, target: Vector2) =
+        observingMap || attacker == viewingCiv || gameInfo.tileMap[source] in viewingCiv.viewableTiles ||
+            gameInfo.tileMap[target] in viewingCiv.viewableTiles
 }

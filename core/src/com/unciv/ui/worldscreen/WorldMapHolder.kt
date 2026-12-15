@@ -497,22 +497,24 @@ class WorldMapHolder(
         }
     }
 
+    /** Только прежний режим после поражения меняет разведку. Открытая карта влияет на отрисовку групп. */
     internal fun updateTiles(viewingCiv: CivilizationInfo) {
-        if (isMapRevealEnabled(viewingCiv)) {
-            if (viewingCiv.exploredTiles.size != tileMap.values.size)
-                viewingCiv.exploredTiles = tileMap.values.map { it.position }.toHashSet()
-            allWorldTileGroups.forEach { it.showEntireMap = true }
-        }
+        val revealAfterDefeat = isMapRevealEnabled(viewingCiv)
+        if (revealAfterDefeat && viewingCiv.exploredTiles.size != tileMap.values.size)
+            viewingCiv.exploredTiles = tileMap.values.map { it.position }.toHashSet()
+        val reveal =
+            revealAfterDefeat || UncivGame.Current.viewEntireMapForDebug || worldScreen.mapVisualization.observingMap
         val playerViewableTilePositions = viewingCiv.viewableTiles.map { it.position }.toHashSet()
         for (tileGroup in allWorldTileGroups) {
+            tileGroup.showEntireMap = reveal
             tileGroup.update(viewingCiv)
-            if (tileGroup.tileInfo.getShownImprovement(viewingCiv) == Constants.barbarianEncampment &&
-                    viewingCiv.hasExplored(tileGroup.tileInfo)
+            if (tileGroup.getShownImprovement(viewingCiv) == Constants.barbarianEncampment &&
+                (reveal || viewingCiv.hasExplored(tileGroup.tileInfo))
             ) tileGroup.showHighlight(Color.RED)
             val unitsInTile = tileGroup.tileInfo.getUnits()
             val canSeeEnemy =
-                    unitsInTile.any() && unitsInTile.first().civInfo.isAtWarWith(viewingCiv) &&
-                            tileGroup.showMilitaryUnit(viewingCiv)
+                unitsInTile.any() && unitsInTile.first().civInfo.isAtWarWith(viewingCiv) &&
+                        tileGroup.showMilitaryUnit(viewingCiv)
             if (tileGroup.isViewable(viewingCiv) && canSeeEnemy) tileGroup.showHighlight(Color.RED)
         }
         val unitTable = worldScreen.bottomUnitTable

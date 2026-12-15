@@ -105,6 +105,14 @@ class VictoryManager : IsPartOfGameInfoSerialization {
     /** Вызывается только после законченного захвата; общая передача и загрузка сюда не обращаются. */
     fun onCityCaptured(cityId: String) {
         val game = civInfo.gameInfo
+        // Учитываем захваты и в обычной партии Domination без сценарных целей.
+        game.aiMatchReport?.let { report ->
+            if (civInfo.cities.any { it.id == cityId }) report.record(
+                civInfo.civName,
+                "captured",
+                game.turns
+            )
+        }
         if (game.victoryWinner.isNotEmpty() || !civInfo.isMajorCiv()) return
         val settings = game.tileMap.scenarioVictorySettings ?: return
         // Уже выполненная обычная победа имеет приоритет перед новым событием захвата.
@@ -112,13 +120,13 @@ class VictoryManager : IsPartOfGameInfoSerialization {
             if (participant.victoryManager.getVictoryTypeAchieved() != null) return
         }
         val slotId =
-                game.scenarioVictoryParticipants.entries.singleOrNull { it.value == civInfo.civName }?.key
-                    ?: return
+            game.scenarioVictoryParticipants.entries.singleOrNull { it.value == civInfo.civName }?.key
+                ?: return
         val owners = game.getCities().associate { it.id to it.ownerOrNull?.civName }
         if (com.unciv.pure.application.victory.ProcessCityCapturedUseCase.execute(
-                    cityId, civInfo.civName, slotId, settings.captureObjectives, owners,
-                    game.gameParameters.victoryTypes, game.victoryWinner.isNotEmpty()
-                )
+                cityId, civInfo.civName, slotId, settings.captureObjectives, owners,
+                game.gameParameters.victoryTypes, game.victoryWinner.isNotEmpty()
+            )
         ) {
             game.recordVictory(
                 civInfo.civName,

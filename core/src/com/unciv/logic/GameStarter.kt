@@ -54,12 +54,17 @@ private class GameSessionFactory(request: GameSetupInfo) {
     /** Публикует настройки только после создания участников, стартовых армий и вступлений. */
     fun create(saveSetup: (GameSetupInfo) -> Unit): GameInfo {
         if (consoleTimings)
-            debug("\nGameStarter run with parameters %s, map %s", gameSetupInfo.gameParameters, gameSetupInfo.mapParameters)
+            debug(
+                "\nGameStarter run with parameters %s, map %s",
+                gameSetupInfo.gameParameters,
+                gameSetupInfo.mapParameters
+            )
         val gameInfo = GameInfo()
         lateinit var tileMap: TileMap
         val scenarioParticipants = linkedMapOf<String, CivilizationInfo>()
         gameSetupInfo.gameParameters.mods.removeAll { !RulesetCache.containsKey(it) }
-        val baseRulesetInMods = gameSetupInfo.gameParameters.mods.firstOrNull { RulesetCache[it]!!.modOptions.isBaseRuleset }
+        val baseRulesetInMods =
+                gameSetupInfo.gameParameters.mods.firstOrNull { RulesetCache[it]!!.modOptions.isBaseRuleset }
         if (baseRulesetInMods != null) gameSetupInfo.gameParameters.baseRuleset = baseRulesetInMods
         if (!RulesetCache.containsKey(gameSetupInfo.gameParameters.baseRuleset))
             gameSetupInfo.gameParameters.baseRuleset = RulesetCache.getVanillaRuleset().name
@@ -72,7 +77,11 @@ private class GameSessionFactory(request: GameSetupInfo) {
             tileMap = MapSaver.loadMap(gameSetupInfo.mapFile!!)
         } else runAndMeasure("generateMap") {
             addCivilizations(gameSetupInfo.gameParameters, gameInfo, ruleset, existingMap = false)
-            tileMap = mapGen.generateMap(gameSetupInfo.mapParameters, gameSetupInfo.gameParameters, gameInfo.civilizations)
+            tileMap = mapGen.generateMap(
+                gameSetupInfo.mapParameters,
+                gameSetupInfo.gameParameters,
+                gameInfo.civilizations
+            )
             tileMap.mapParameters = gameSetupInfo.mapParameters
             gameInfo.civilizations.clear()
         }
@@ -95,8 +104,10 @@ private class GameSessionFactory(request: GameSetupInfo) {
         runAndMeasure("addCivilizations") {
             gameInfo.tileMap = tileMap
             tileMap.gameInfo = gameInfo
-            addCivilizations(gameInfo.gameParameters, gameInfo, ruleset, existingMap = true,
-                scenarioParticipants = scenarioParticipants)
+            addCivilizations(
+                gameInfo.gameParameters, gameInfo, ruleset, existingMap = true,
+                scenarioParticipants = scenarioParticipants
+            )
             gameInfo.scenarioVictoryParticipants.putAll(scenarioParticipants.mapValues { it.value.civName })
         }
         runAndMeasure("Remove units") {
@@ -118,9 +129,13 @@ private class GameSessionFactory(request: GameSetupInfo) {
         }
         runAndMeasure("scenarioCities") {
             if (tileMap.scenarioCities.isNotEmpty() || tileMap.scenarioPlayerSlots.isNotEmpty())
-                com.unciv.logic.city.InstantiateScenarioCitiesUseCase.execute(gameInfo, scenarioParticipants)
+                com.unciv.logic.city.InstantiateScenarioCitiesUseCase.execute(
+                    gameInfo,
+                    scenarioParticipants
+                )
         }
         runAndMeasure("addCivStartingUnits") { addCivStartingUnits(gameInfo) }
+        prepareStartingVillages(gameInfo)
         runAndMeasure("Policies") { addCivPolicies(gameInfo, ruleset) }
         runAndMeasure("Techs and Stats") { addCivTechs(gameInfo, ruleset, gameSetupInfo) }
         runAndMeasure("Starting stats") { addCivStats(gameInfo) }
@@ -420,5 +435,19 @@ private class GameSessionFactory(request: GameSetupInfo) {
             }
         }
         return preferredTiles.randomOrNull(setupRandom) ?: freeTiles.random(setupRandom)
+    }
+
+    /** На случайной карте даём каждой стороне место для первой столицы без исключений в правилах основания. */
+    private fun prepareStartingVillages(game: GameInfo) {
+        val village = com.unciv.pure.domain.city.CityFoundingRules.VILLAGE
+        if (gameSetupInfo.mapParameters.name.isNotEmpty() || village !in game.ruleSet.tileImprovements) return
+        for (civ in game.civilizations) {
+            if (civ.isBarbarian() || civ.isSpectator() || civ.cities.isNotEmpty()) continue
+            val tile = civ.getCivUnits().filter { it.hasUnique(UniqueType.FoundCity) }
+                .sortedBy { it.id }.map { it.currentTile }
+                .firstOrNull { it.canBeSettled() && (it.improvement == null || it.improvement == village) }
+                ?: continue
+            if (tile.improvement == null) tile.changeImprovement(village)
+        }
     }
 }

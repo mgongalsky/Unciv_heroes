@@ -246,14 +246,23 @@ class BattleScreen private constructor(
     private val bottomBar: BattleTurnBar
 
     override fun dispose() {
-        battleScope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
-        Gdx.graphics.setSystemCursor(SystemCursor.Arrow)
-        cursorIndirectShoot.dispose()
-        cursorShoot.dispose()
-        cursorMove.dispose()
-        cursorCancel.dispose()
-        cursorAttack.forEach { it.dispose() }
-        super.dispose()
+        val closed = onLocalDefenseClosed
+        onLocalDefenseClosed = null
+        val returned = screenClosed
+        screenClosed = true
+        try {
+            battleScope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
+            Gdx.graphics.setSystemCursor(SystemCursor.Arrow)
+            cursorIndirectShoot.dispose()
+            cursorShoot.dispose()
+            cursorMove.dispose()
+            cursorCancel.dispose()
+            cursorAttack.forEach { it.dispose() }
+            super.dispose()
+        } finally {
+            // При штатном popScreen карта уже показана, а сессия применила результат или прерывание.
+            closed?.invoke(returned)
+        }
     }
 
     init {
@@ -1118,6 +1127,9 @@ class BattleScreen private constructor(
     private val cursorIndirectShoot: Cursor = loadCursor("BattleBrokenArrowCursor128.png", 64, 64)
     internal fun getNormalRetaliationBudget(troop: Troop): Int =
             manager.getNormalRetaliationBudget(troop)
+
+    /** Только для входящей атаки во время фонового хода. false означает выгрузку без возврата на карту. */
+    internal var onLocalDefenseClosed: ((Boolean) -> Unit)? = null
 }
 
 private fun BattleScreen.setQueueHoveredTroop(troop: Troop?) {

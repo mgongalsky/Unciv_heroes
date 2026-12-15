@@ -216,16 +216,15 @@ open class TileGroup(
     /** Только отображение в редакторе: наличие описания города не создаёт действующий CityInfo на клетке. */
     var hasCityPreview = false
 
-    /** Показывает общий спрайт центра для игрового города или превью, сохраняя проверку видимости текущей клетки. */
+    /** При полном обзоре рисуем текущее улучшение без изменения памяти разведки игрока. */
     internal fun getShownImprovement(viewingCiv: CivilizationInfo?): String? {
         val canSeeCurrentTile = viewingCiv == null || showEntireMap || isViewable(viewingCiv)
         if (hasCityPreview || (canSeeCurrentTile && tileInfo.isCityCenter())) {
             val cityCenter = if (tileInfo.getOwner()?.isCityState() == true)
                 "Village City center" else "City center"
-            return if (tileInfo.ruleset.tileImprovements.containsKey(cityCenter)) cityCenter
-            else "City center"
+            return if (tileInfo.ruleset.tileImprovements.containsKey(cityCenter)) cityCenter else "City center"
         }
-        return tileInfo.getShownImprovement(viewingCiv)
+        return tileInfo.getShownImprovement(if (showEntireMap) null else viewingCiv)
     }
 
     init {

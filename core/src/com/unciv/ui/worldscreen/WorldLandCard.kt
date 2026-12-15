@@ -5,6 +5,7 @@ import com.badlogic.gdx.scenes.scene2d.Touchable
 import com.badlogic.gdx.scenes.scene2d.ui.Table
 import com.badlogic.gdx.utils.Align
 import com.unciv.logic.civilization.CivilizationInfo
+import com.unciv.logic.map.MapVisualization
 import com.unciv.logic.map.TileInfo
 import com.unciv.models.stats.Stat
 import com.unciv.ui.civilopedia.FormattedLine.IconDisplay
@@ -13,9 +14,10 @@ import com.unciv.ui.tilegroups.TileGroup
 import com.unciv.ui.tilegroups.TileSetStrings
 import com.unciv.ui.utils.extensions.toLabel
 
-/** Сводка разведанной клетки с отдельной областью для многослойного изображения. */
+/** Сводка выбранной клетки с тем же режимом обзора, что и на мировой карте. */
 internal class WorldLandCard(tile: TileInfo, civ: CivilizationInfo, available: Float, openLink: (String) -> Unit) : Table() {
     init {
+        val observe = MapVisualization(civ.gameInfo, civ).observingMap
         val ink = Color.valueOf("45594D")
         val contentWidth = (available - 10f).coerceAtLeast(1f)
         val previewWidth = contentWidth * 0.46f
@@ -24,8 +26,8 @@ internal class WorldLandCard(tile: TileInfo, civ: CivilizationInfo, available: F
         val title = tile.naturalWonder ?: tile.terrainFeatures.lastOrNull() ?: tile.baseTerrain
         top().left()
         pad(5f)
-
         val preview = TileGroup(tile, TileSetStrings(), tileSize).apply {
+            if (observe) showEntireMap = true
             update(civ, showResourcesAndImprovements = true, showTileYields = false)
             unitLayerGroup.isVisible = false
             unitImageLayerGroup.isVisible = false
@@ -65,7 +67,8 @@ internal class WorldLandCard(tile: TileInfo, civ: CivilizationInfo, available: F
         }
         add(illustration).width(previewWidth).minHeight(tileSize * 1.6f).fillY()
         add(info).width(infoWidth).padLeft(4f).row()
-        add(MarkupRenderer.renderWithTextColor(tile.toMarkup(civ), ink, labelWidth = contentWidth, padding = 0f, iconDisplay = IconDisplay.None, linkAction = openLink))
+        val viewer = if (observe && tile.getOwner() !== civ) null else civ
+        add(MarkupRenderer.renderWithTextColor(tile.toMarkup(viewer), ink, labelWidth = contentWidth, padding = 0f, iconDisplay = IconDisplay.None, linkAction = openLink))
             .colspan(2).width(contentWidth).padTop(3f).left()
     }
 }

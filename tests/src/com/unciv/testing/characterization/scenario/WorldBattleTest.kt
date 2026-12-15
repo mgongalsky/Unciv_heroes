@@ -482,4 +482,235 @@ class WorldBattleTest {
         assertEquals(memories + 1, attacker.attacksSinceTurnStart.size)
         assertEquals(0f, attacker.currentMovement, 0f)
     }
+
+    /** Слабый герой проходит с расстояния двух клеток на соседнюю с городом. Проверяем состояние до любого приказа на бой. */
+    private fun withCityApproach(
+        humanApproaches: Boolean,
+        check: (MapUnit, MapUnit, CityInfo, FakeCivilizationInfo) -> Unit
+    ) {
+        val previousInput = com.badlogic.gdx.Gdx.input
+        com.badlogic.gdx.Gdx.input = com.badlogic.gdx.backends.headless.mock.input.MockInput()
+        try {
+            withHeroes { strong, weak ->
+                val owner = strong.civInfo
+                val human = (if (humanApproaches) weak.civInfo else owner) as FakeCivilizationInfo
+                val founder = MapUnit().apply {
+                    civInfo = strong.civInfo
+                    this.owner = strong.civInfo.civName
+                    army.setTransients(strong.civInfo, this)
+                }
+                val city = CityInfo(owner, Vector2(0f, 1f), founder)
+                city.garrisonInfo = ArmyInfo(owner, 2).apply { addUnits("Spearman", 100) }
+                human.playerType = PlayerType.Human
+                val origin = weak.currentTile
+                val center = city.getCenterTile()
+                val step = owner.gameInfo.tileMap[1, 1]
+                assertEquals(2, origin.aerialDistanceTo(center))
+                assertEquals(1, step.aerialDistanceTo(center))
+                val attacks = weak.attacksThisTurn
+                weak.civInfo.updateViewableTiles()
+                weak.movement.moveToTile(step)
+                owner.updateViewableTiles()
+                weak.civInfo.updateViewableTiles()
+                println("Подход ${weak.owner} #${weak.id} ${origin.position} -> ${step.position}, город ${center.position}, защитник #${strong.id} ${strong.currentTile.position}")
+                assertNull(origin.militaryUnit)
+                assertSame(weak, step.militaryUnit)
+                assertSame(step, weak.currentTile)
+                assertTrue(weak in weak.civInfo.getCivUnits())
+                assertFalse(weak.isDestroyed)
+                assertEquals(attacks, weak.attacksThisTurn)
+                assertEquals(1, weak.army.getTroopAt(0)!!.currentAmount)
+                assertEquals(100, city.garrisonInfo.getTroopAt(0)!!.currentAmount)
+                assertFalse(com.unciv.logic.battle.CityCombatant(city).canAttack())
+                human.capturedNotifications.clear()
+                check(strong, weak, city, human)
+            }
+        } finally {
+            com.badlogic.gdx.Gdx.input = previousInput
+        }
+    }
+
+    /** Проверяем последствия явного штурма сильного гарнизона отдельно от решения ИИ о выгодности атаки. */
+    @Test
+    fun aiHeroSurvivesApproachButLosesExplicitAssaultOnHumanCity() {
+        withCityApproach(false) { strong, weak, city, human ->
+            val step = weak.currentTile
+            val center = city.getCenterTile()
+            assertFalse(com.unciv.logic.battle.WorldBattleThreat.shouldAttack(weak, center))
+            // Даём возможность атаковать независимо от стоимости предыдущего шага.
+            weak.currentMovement = weak.getMaxMovement().toFloat()
+            val attacks = weak.attacksThisTurn
+            Battle.attack(MapUnitCombatant(weak), com.unciv.logic.battle.CityCombatant(city))
+            println("Штурм #${weak.id} -> ${center.position}, удалён=${weak.isDestroyed}, уведомления=${human.capturedNotifications}")
+            assertEquals(attacks + 1, weak.attacksThisTurn)
+            assertTrue(weak.isDestroyed)
+            assertNull(step.militaryUnit)
+            assertFalse(weak in weak.civInfo.getCivUnits())
+            assertSame(human, city.ownerOrNull)
+            assertTrue(city.garrisonInfo.getTroopAt(0)!!.currentAmount > 0)
+            assertSame(strong, strong.currentTile.militaryUnit)
+            assertEquals(0, strong.attacksThisTurn)
+        }
+    }
+
+    /** Герой переживает соседство с городом. Полевая армия выбирает подход и цель как при обычном ходе ИИ. */
+    @Test
+    fun humanHeroSurvivesCityAdjacencyUntilAiFieldArmyAttacks() {
+        withCityApproach(true) { strong, weak, city, human ->
+            val step = weak.currentTile
+            weak.endTurn()
+            assertFalse(weak.isDestroyed)
+            assertSame(weak, step.militaryUnit)
+            assertTrue(weak in human.getCivUnits())
+            val origin = strong.currentTile
+            val attacks = strong.attacksThisTurn
+            val notificationsBefore = human.capturedNotifications.size
+            val helper = com.unciv.logic.automation.unit.BattleHelper
+            assertTrue(step in strong.civInfo.viewableTiles)
+            assertTrue(helper.containsAttackableEnemy(step, MapUnitCombatant(strong)))
+            val paths = strong.movement.getDistanceToTiles()
+            val stationary = helper.getAttackableEnemies(strong, paths, stayOnTile = true)
+            val approaches = helper.getAttackableEnemies(strong, paths)
+                .filter { it.tileToAttack === step }.map { it.tileToAttackFrom }
+            val trace =
+                    "ИИ #${strong.id} ${origin.position} -> человек #${weak.id} ${step.position}, расстояние=${
+                        origin.aerialDistanceTo(step)
+                    }, кольцо=${
+                        origin.getTilesInDistance(1).map { it.position }.toList()
+                    }, с места=${stationary.any { it.tileToAttack === step }}, подходы=${approaches.map { it.position }}"
+            println(trace)
+            assertTrue(trace, approaches.isNotEmpty())
+            assertTrue(trace, helper.tryAttackNearbyEnemy(strong))
+            val messages = human.capturedNotifications.drop(notificationsBefore)
+            println("Полевая атака #${strong.id} с ${strong.currentTile.position} -> #${weak.id} ${step.position}, удалён=${weak.isDestroyed}, уведомления=$messages")
+            assertTrue(strong.currentTile in approaches)
+            assertEquals(attacks + 1, strong.attacksThisTurn)
+            assertEquals(step.position, strong.attacksSinceTurnStart.last())
+            assertTrue(weak.isDestroyed)
+            assertFalse(weak in human.getCivUnits())
+            assertNull(step.militaryUnit)
+            assertSame(strong, strong.currentTile.militaryUnit)
+            assertEquals(100, city.garrisonInfo.getTroopAt(0)!!.currentAmount)
+            assertFalse(city.attackedThisTurn)
+        }
+    }
+
+    /** ИИ выбирает цель сам. До закрытия защиты расчёт не возвращается к следующему действию. */
+    @Test(timeout = 60000)
+    fun localHeroDefenseWaitsForClosureAndContinuesOnce() {
+        withCityApproach(true) { strong, weak, _, human ->
+            val game = human.gameInfo
+            val tile = weak.currentTile
+            val attacks = strong.attacksThisTurn
+            val queue = java.util.concurrent.LinkedBlockingQueue<() -> Unit>()
+            val worker = java.util.concurrent.Executors.newSingleThreadExecutor()
+            var close: ((Boolean) -> Unit)? = null
+            var session: com.unciv.logic.battle.WorldBattleSession? = null
+            val defense =
+                    com.unciv.ui.worldscreen.LocalDefense({ queue.add(it) }) { attacker, defender, done ->
+                        assertSame(strong, attacker.unit)
+                        assertSame(weak, (defender as MapUnitCombatant).unit)
+                        session =
+                                com.unciv.logic.battle.WorldBattleSession.create(attacker, defender)
+                                    .also { it.start() }
+                        close = done
+                    }
+            try {
+                val result = worker.submit<Boolean> {
+                    defense.duringTurn(game) {
+                        com.unciv.logic.automation.unit.BattleHelper.tryAttackNearbyEnemy(strong)
+                    }
+                }
+                requireNotNull(queue.poll(10, java.util.concurrent.TimeUnit.SECONDS)).invoke()
+                assertFalse(result.isDone)
+                assertSame(weak, tile.militaryUnit)
+                assertTrue(weak in human.getCivUnits())
+                assertEquals(1, weak.army.getTroopAt(0)!!.currentAmount)
+                assertEquals(attacks, strong.attacksThisTurn)
+                assertTrue(requireNotNull(session).interrupt())
+                assertFalse(result.isDone)
+                requireNotNull(close).invoke(true)
+                requireNotNull(close).invoke(true)
+                assertTrue(result.get(10, java.util.concurrent.TimeUnit.SECONDS))
+                assertEquals(attacks + 1, strong.attacksThisTurn)
+                assertEquals(0f, strong.currentMovement, 0f)
+                assertSame(weak, tile.militaryUnit)
+                assertFalse(weak.isDestroyed)
+                assertTrue(queue.isEmpty())
+            } finally {
+                defense.dispose()
+                worker.shutdownNow()
+                worker.awaitTermination(5, java.util.concurrent.TimeUnit.SECONDS)
+            }
+        }
+    }
+
+    /** Штурм передаёт экрану живой гарнизон человека. Для проверки возврата тест доводит ту же сессию до победы защиты. */
+    @Test(timeout = 60000)
+    fun localCityDefenseReceivesGarrisonBeforeAnyLosses() {
+        withCityApproach(false) { _, weak, city, human ->
+            weak.currentMovement = weak.getMaxMovement().toFloat()
+            val attacks = weak.attacksThisTurn
+            var opened = 0
+            val defense =
+                    com.unciv.ui.worldscreen.LocalDefense({ it() }) { attacker, defender, done ->
+                        opened++
+                        assertSame(city, (defender as com.unciv.logic.battle.CityCombatant).city)
+                        assertSame(weak, attacker.unit)
+                        assertFalse(weak.isDestroyed)
+                        assertEquals(attacks, weak.attacksThisTurn)
+                        assertEquals(100, city.garrisonInfo.getTroopAt(0)!!.currentAmount)
+                        val session =
+                                com.unciv.logic.battle.WorldBattleSession.create(attacker, defender)
+                        assertSame(city.garrisonInfo, session.manager.getDefenderArmy())
+                        val result = session.resolveAutomated()
+                        assertEquals(BattleTermination.VICTORY, result.termination)
+                        assertEquals(false, result.winnerIsAttacker)
+                        done(true)
+                    }
+            try {
+                defense.duringTurn(human.gameInfo) {
+                    Battle.attack(
+                        MapUnitCombatant(weak),
+                        com.unciv.logic.battle.CityCombatant(city)
+                    )
+                }
+                assertEquals(1, opened)
+                assertEquals(attacks + 1, weak.attacksThisTurn)
+                assertTrue(weak.isDestroyed)
+                assertSame(human, city.ownerOrNull)
+            } finally {
+                defense.dispose()
+            }
+        }
+    }
+
+    /** Выгрузка мира отменяет ожидающий запрос. Запоздалый кадр не открывает бой, обработчик снимается. */
+    @Test(timeout = 60000)
+    fun unloadingWorldCancelsQueuedDefenseAndDetachesHandler() {
+        withHeroes { strong, weak ->
+            weak.civInfo.playerType = PlayerType.Human
+            strong.civInfo.updateViewableTiles()
+            val game = strong.civInfo.gameInfo
+            val attacks = strong.attacksThisTurn
+            var frame: (() -> Unit)? = null
+            var opened = false
+            lateinit var defense: com.unciv.ui.worldscreen.LocalDefense
+            defense = com.unciv.ui.worldscreen.LocalDefense({ action ->
+                frame = action
+                defense.dispose()
+            }) { _, _, _ -> opened = true }
+            fun attack() = Battle.attack(MapUnitCombatant(strong), MapUnitCombatant(weak))
+            val failure = runCatching { defense.duringTurn(game) { attack() } }.exceptionOrNull()
+            assertTrue(failure is java.util.concurrent.CancellationException)
+            requireNotNull(frame).invoke()
+            assertFalse(opened)
+            assertFalse(weak.isDestroyed)
+            assertEquals(attacks, strong.attacksThisTurn)
+            // Без локального обработчика прежний путь симуляции доступен на том же мире.
+            attack()
+            assertTrue(weak.isDestroyed)
+            assertEquals(attacks + 1, strong.attacksThisTurn)
+        }
+    }
 }
