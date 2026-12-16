@@ -1709,4 +1709,66 @@ internal object CityScreenGoldenChecks {
             }
         }
     }
+
+    /** Проверяет, как строительство каменоломни и снятие жителя меняют прогноз на карте. */
+    fun constructionResourcesScreen(onReady: (BaseScreen) -> Unit): BaseScreen =
+            object : BaseScreen() {
+                private var started = false
+                override fun show() {
+                    if (started) return
+                    started = true
+                    com.unciv.utils.concurrency.Concurrency.run("Construction resources setup") {
+                        launchOnGLThread {
+                            val world = createWorld()
+                            val civ = world.currentPlayerCiv
+                            val city = civ.cities.single()
+                            val tile = world.tileMap[Vector2(1f, 0f)]
+                            tile.setTileResource(
+                                world.ruleSet.tileResources.getValue("Stone"),
+                                majorDeposit = true
+                            )
+                            tile.changeImprovement("Quarry")
+                            civ.tech.techsResearched.addAll(listOf("Mining", "Animal Husbandry"))
+                            city.workedTiles = hashSetOf(tile.position)
+                            civ.endTurn()
+                            tile.changeImprovement(null)
+                            game.settings.showTutorials = false
+                            game.loadGame(world)
+                            val screen = checkNotNull(game.worldScreen)
+                            city.workedTiles = hashSetOf(tile.position)
+                            screen.shouldUpdate = true
+                            screen.stage.root.addAction(object :
+                                com.badlogic.gdx.scenes.scene2d.Action() {
+                                private var step = 0
+                                override fun act(delta: Float): Boolean {
+                                    if (game.screen !== screen || screen.shouldUpdate) return false
+                                    fun verify(resource: String, expected: String) {
+                                        val label = checkNotNull(
+                                            screen.topBar.findActor<com.badlogic.gdx.scenes.scene2d.ui.Label>(
+                                                "world-resource-$resource"
+                                            )
+                                        ) { "Нет индикатора $resource" }
+                                        check(label.text.toString() == expected) { "$resource: ${label.text}, ожидалось $expected" }
+                                    }
+                                    verify("Lumber", "0 (+0)")
+                                    verify("Clay", "0 (+0)")
+                                    verify("Horses", "0")
+                                    verify("Stone", if (step == 1) "1 (+1)" else "1 (+0)")
+                                    when (step) {
+                                        0 -> tile.changeImprovement("Quarry")
+                                        1 -> city.workedTiles.clear()
+                                        else -> {
+                                            onReady(screen)
+                                            return true
+                                        }
+                                    }
+                                    step++
+                                    screen.shouldUpdate = true
+                                    return false
+                                }
+                            })
+                        }
+                    }
+                }
+            }
 }

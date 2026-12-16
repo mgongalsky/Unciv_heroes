@@ -179,11 +179,12 @@ class WorldScreenTopBar(val worldScreen: WorldScreen) : Table() {
             worldScreen.game.pushScreen(EmpireOverviewScreen(worldScreen.selectedCiv, "Resources"))
         }
 
-        val strategicResources = worldScreen.gameInfo.ruleSet.tileResources.values
-            .filter { it.resourceType == ResourceType.Strategic }
-        for (resource in strategicResources) {
+        // В некоторых наборах правил камень относится к бонусным ресурсам. Создаём один индикатор на ресурс.
+        val stock = worldScreen.selectedCiv.constructionResources
+        for (resource in worldScreen.gameInfo.ruleSet.tileResources.values) {
+            if (resource.resourceType != ResourceType.Strategic && stock[resource.name] == null) continue
             val resourceImage = ImageGetter.getResourceImage(resource.name, 20f)
-            val resourceLabel = "0".toLabel()
+            val resourceLabel = "0".toLabel().apply { name = "world-resource-${resource.name}" }
             resourceActors += ResourceActors(resource, resourceLabel, resourceImage)
         }
 
@@ -194,7 +195,6 @@ class WorldScreenTopBar(val worldScreen: WorldScreen) : Table() {
         }
 
         resourceTable.add(turnsLabel).pad(5f, 5f, 10f, 5f)
-
         return resourceTable
     }
 
@@ -394,18 +394,22 @@ class WorldScreenTopBar(val worldScreen: WorldScreen) : Table() {
         turnsLabel.setText(Fonts.turn + "" + civInfo.gameInfo.turns + " | " + yearText.tr())
 
         resourcesWrapper.clearChildren()
-        var firstPadLeft = 20f  // We want a distance from the turns entry to the first resource, but only if any resource is displayed
+        var firstPadLeft = 20f
         val civResources = civInfo.getCivResources()
+        val income = civInfo.constructionIncome()
         for ((resource, label, icon) in resourceActors) {
-            if (resource.revealedBy != null && !civInfo.tech.isResearched(resource.revealedBy!!))
-                continue
+            val stock = civInfo.constructionResources[resource.name]
+            if (stock != null) {
+                // До открытия месторождений виден сам запас, а скрытые клетки не входят в прогноз.
+                label.setText("$stock (+${income[resource.name]})")
+            } else {
+                if (resource.revealedBy != null && !civInfo.tech.isResearched(resource.revealedBy!!)) continue
+                label.setText(civResources.get(resource, "All")?.amount ?: 0)
+            }
             resourcesWrapper.add(icon).padLeft(firstPadLeft).padRight(0f)
             firstPadLeft = 5f
-            val amount = civResources.get(resource, "All")?.amount ?: 0
-            label.setText(amount)
-            resourcesWrapper.add(label).padTop(8f)  // digits don't have descenders, so push them down a little
+            resourcesWrapper.add(label).padTop(8f)
         }
-
         resourceTable.pack()
     }
 

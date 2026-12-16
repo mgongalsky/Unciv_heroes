@@ -59,7 +59,16 @@ object UiGoldenTestRunner {
             "Run army-setup-laptop separately at its laptop resolution"
         }
         val projectRoot = File(System.getProperty("golden.projectRoot") ?: "../..").canonicalFile
-        val allScenarios = if (armySetup) listOf(Scenario("army-setup-laptop") {}) else scenarios()
+        // Проверка текста индикаторов не требует эталонного PNG и запускается отдельно.
+        val allScenarios = when {
+            armySetup -> listOf(Scenario("army-setup-laptop") {})
+            captureOnly && requestedScenarios == setOf("construction-resources") -> listOf(
+                Scenario(
+                    "construction-resources"
+                ) {})
+
+            else -> scenarios()
+        }
         val selectedScenarios = if (requestedScenarios.isEmpty()) allScenarios
         else allScenarios.filter { it.name in requestedScenarios }
         val unknownScenarios = requestedScenarios - allScenarios.map { it.name }.toSet()
@@ -272,6 +281,11 @@ object UiGoldenTestRunner {
             "network-battle" -> NetworkBattleGoldenScreens.battle()
             "army-setup-laptop" -> ArmySetupGoldenChecks.screen()
             "hero-overview" -> HeroOverviewGoldenChecks.screen()
+            "construction-resources" -> CityScreenGoldenChecks.constructionResourcesScreen { screen ->
+                expectedScreen = screen
+                stableFrames = 0
+            }
+
             "city-screen" -> CityScreenGoldenChecks.loadingScreen { screen ->
                 expectedScreen = screen
                 stableFrames = 0
@@ -304,11 +318,12 @@ object UiGoldenTestRunner {
             else -> GoldenScenarioScreen(scenario.open)
         }.also {
             expectedScreen = if (scenario.name in setOf(
-                    "city-screen",
-                    "city-screen-compact",
-                    "city-sandbox",
-                    "empire-overview-stats"
-                )
+                        "construction-resources",
+                        "city-screen",
+                        "city-screen-compact",
+                        "city-sandbox",
+                        "empire-overview-stats"
+                    )
             ) null else it
         }
 

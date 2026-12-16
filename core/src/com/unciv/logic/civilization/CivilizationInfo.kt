@@ -54,6 +54,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
+import com.unciv.pure.domain.city.ConstructionResources
 
 enum class Proximity : IsPartOfGameInfoSerialization {
     None, // ie no cities
@@ -172,6 +173,10 @@ open class CivilizationInfo : IsPartOfGameInfoSerialization, Json.Serializable {
     var playerId = ""
     /** The Civ's gold reserves. Public get, private set - please use [addGold] method to modify. */
     var gold = 0
+        private set
+
+    /** Общий запас городов. В сохранениях без этого поля остаётся начальное нулевое значение. */
+    var constructionResources = ConstructionResources()
         private set
     var civName = ""
     var tech = TechManager()
@@ -340,6 +345,8 @@ open class CivilizationInfo : IsPartOfGameInfoSerialization, Json.Serializable {
     fun clone(): CivilizationInfo {
         val toReturn = CivilizationInfo()
         toReturn.gold = gold
+        // Запас неизменяемый, при начислении и оплате заменяется целиком.
+        toReturn.constructionResources = constructionResources
         toReturn.playerType = playerType
         toReturn.playerId = playerId
         toReturn.civName = civName
@@ -363,7 +370,8 @@ open class CivilizationInfo : IsPartOfGameInfoSerialization, Json.Serializable {
         // This is the only thing that is NOT switched out, which makes it a source of ConcurrentModification errors.
         // Cloning it by-pointer is a horrific move, since the serialization would go over it ANYWAY and still lead to concurrency problems.
         // Cloning it by iterating on the tilemap values may seem ridiculous, but it's a perfectly thread-safe way to go about it, unlike the other solutions.
-        toReturn.exploredTiles.addAll(gameInfo.tileMap.values.asSequence().map { it.position }.filter { it in exploredTiles })
+        toReturn.exploredTiles.addAll(gameInfo.tileMap.values.asSequence().map { it.position }
+            .filter { it in exploredTiles })
         toReturn.lastSeenImprovement.putAll(lastSeenImprovement)
         toReturn.notifications.addAll(notifications)
         toReturn.notificationsLog.addAll(notificationsLog)
@@ -1033,6 +1041,29 @@ open class CivilizationInfo : IsPartOfGameInfoSerialization, Json.Serializable {
         }
     }
 
+    /** Прогноз по текущим назначениям. Соседние города могут работать на общей территории цивилизации. */
+    fun constructionIncome(): ConstructionResources {
+        val map = gameInfo.tileMap
+        val assignments = cities.asSequence().flatMap { it.workedTiles.asSequence() }.distinct()
+        var income = ConstructionResources()
+        for (position in assignments) {
+            if (position !in map) continue
+            val tile = map[position]
+            val resource = tile.resource ?: continue
+            val improvement = tile.getUnpillagedImprovement()
+            income += ConstructionResources.fromTile(
+                resource,
+                owned = tile.getOwner() === this,
+                worked = true, // Обходим только координаты с назначенным жителем.
+                revealed = tile.hasViewableResource(this),
+                hasMatchingImprovement = improvement != null && tile.tileResource.isImprovedBy(
+                    improvement
+                )
+            )
+        }
+        return income
+    }
+
     fun endTurn() {
         val notificationsThisTurn = NotificationsLog(gameInfo.turns)
         notificationsThisTurn.notifications.addAll(notifications)
@@ -1046,6 +1077,8 @@ open class CivilizationInfo : IsPartOfGameInfoSerialization, Json.Serializable {
 
         // Фиксируем начисления до изменения состава армии и завершения ходов городов.
         updateStatsForNextTurn()
+        // Новые исследования и рост населения повлияют на добычу только со следующего хода.
+        constructionResources += constructionIncome()
         val changes = with(statsForNextTurn) {
             com.unciv.pure.domain.scenario.TurnEconomy.changes(gold, culture, science, faith)
         }
@@ -1230,6 +1263,12 @@ open class CivilizationInfo : IsPartOfGameInfoSerialization, Json.Serializable {
 
     private fun getTurnsBeforeRevolt() =
         ((4 + gameInfo.decisionRandom.nextInt(3)) * max(gameInfo.speed.modifier, 1f)).toInt()
+
+    /** Списывает полную цену одной заменой запаса. При отказе ни один материал не расходуется. */
+    fun trySpendConstructionResources(cost: ConstructionResources): Boolean {
+        constructionResources = constructionResources.spend(cost) ?: return false
+        return true
+    }
 
     /** Modify gold by a given amount making sure it does neither overflow nor underflow.
      * @param delta the amount to add (can be negative)

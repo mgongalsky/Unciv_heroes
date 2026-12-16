@@ -80,4 +80,8 @@ class UiRenderTest {
     @Test fun royalSelectBoxRender() = capture("royal-selectbox")
     @Test fun storyDialogueLayoutRender() = capture("story-dialogue-layout")
     @Test fun citySandboxRender() = capture("city-sandbox")
+
+    /** Проверяет отображение запаса и смену прогноза на настоящей панели карты. */
+    @Test
+    fun constructionResourcesRender() = capture("construction-resources")
 }
