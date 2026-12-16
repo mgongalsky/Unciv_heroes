@@ -232,17 +232,22 @@ class ConstructionAutomation(val cityConstructions: CityConstructions){
     private fun getWonderPriority(wonder: Building): Float {
         // Only start building if we are the city that would complete it the soonest
         if (wonder.hasUnique(UniqueType.TriggersCulturalVictory)
-            && cityInfo == civInfo.cities.minByOrNull {
-                it.cityConstructions.turnsToConstruction(wonder.name)
-            }!!
+                && cityInfo == civInfo.cities.minByOrNull {
+                    it.cityConstructions.turnsToConstruction(wonder.name)
+                }!!
         ) {
             return 10f
         }
-        if (wonder.name in buildingsForVictory)
-            return 5f
+        if (wonder.name in buildingsForVictory) return 5f
         if (civInfo.wantsToFocusOn(Victory.Focus.Culture)
-            // TODO: Moddability
-                && wonder.name in listOf("Sistine Chapel", "Eiffel Tower", "Cristo Redentor", "Neuschwanstein", "Sydney Opera House"))
+                && wonder.name in listOf(
+                    "Sistine Chapel",
+                    "Eiffel Tower",
+                    "Cristo Redentor",
+                    "Neuschwanstein",
+                    "Sydney Opera House"
+                )
+        )
             return 3f
         if (wonder.isStatRelated(Stat.Science)) {
             if (allTechsAreResearched) return .5f
@@ -253,7 +258,7 @@ class ConstructionAutomation(val cityConstructions: CityConstructions){
             return if (civInfo.wantsToFocusOn(Victory.Focus.Military)) 2f
             else 1.3f
         }
-        if (wonder.isStatRelated(Stat.Happiness)) return 1.2f
+        if (civInfo.happinessEnabled && wonder.isStatRelated(Stat.Happiness)) return 1.2f
         if (wonder.isStatRelated(Stat.Production)) return 1.1f
         return 1f
     }
@@ -310,18 +315,21 @@ class ConstructionAutomation(val cityConstructions: CityConstructions){
     }
 
     private fun addHappinessBuildingChoice() {
+        if (!civInfo.happinessEnabled) return
         val happinessBuilding = nonWonders
-            .filter { (it.isStatRelated(Stat.Happiness)
-                    || it.hasUnique(UniqueType.RemoveAnnexUnhappiness))
-                    && Automation.allowAutomatedConstruction(civInfo, cityInfo, it) }
+            .filter {
+                (it.isStatRelated(Stat.Happiness)
+                        || it.hasUnique(UniqueType.RemoveAnnexUnhappiness))
+                        && Automation.allowAutomatedConstruction(civInfo, cityInfo, it)
+            }
             .isBuildable()
             .minByOrNull { it.cost }
         if (happinessBuilding != null) {
             var modifier = 1f
             val civHappiness = civInfo.getHappiness()
-            if (civHappiness > 5) modifier = 1 / 2f // less desperate
-            if (civHappiness < 0) modifier = 3f // more desperate
-            else if (happinessBuilding.hasUnique(UniqueType.RemoveAnnexUnhappiness)) modifier = 2f // building courthouse is always important
+            if (civHappiness > 5) modifier = 1 / 2f
+            if (civHappiness < 0) modifier = 3f
+            else if (happinessBuilding.hasUnique(UniqueType.RemoveAnnexUnhappiness)) modifier = 2f
             addChoice(relativeCostEffectiveness, happinessBuilding.name, modifier)
         }
     }

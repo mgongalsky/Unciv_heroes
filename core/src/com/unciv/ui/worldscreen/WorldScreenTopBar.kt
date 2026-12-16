@@ -123,11 +123,14 @@ class WorldScreenTopBar(val worldScreen: WorldScreen) : Table() {
         val statsTable = Table()
         statsTable.defaults().pad(8f, 3f, 3f, 3f)
 
-        fun addStat(label: Label, icon: String, isLast: Boolean = false, screenFactory: ()->BaseScreen) {
+        fun addStat(
+            label: Label,
+            icon: String,
+            isLast: Boolean = false,
+            screenFactory: () -> BaseScreen
+        ) {
             val image = ImageGetter.getStatIcon(icon)
-            val action = {
-                worldScreen.game.pushScreen(screenFactory())
-            }
+            val action = { worldScreen.game.pushScreen(screenFactory()) }
             label.onClick(action)
             image.onClick(action)
             statsTable.add(label)
@@ -135,27 +138,45 @@ class WorldScreenTopBar(val worldScreen: WorldScreen) : Table() {
                 if (!isLast) padRight(20f)
             }
         }
+
         fun addStat(label: Label, icon: String, overviewPage: String, isLast: Boolean = false) =
-            addStat(label, icon, isLast) { EmpireOverviewScreen(worldScreen.selectedCiv, overviewPage) }
+                addStat(label, icon, isLast) {
+                    EmpireOverviewScreen(
+                        worldScreen.selectedCiv,
+                        overviewPage
+                    )
+                }
 
         addStat(goldLabel, "Gold", "Stats")
         addStat(scienceLabel, "Science") { TechPickerScreen(worldScreen.selectedCiv) }
-
-        statsTable.add(happinessImage).padBottom(6f).size(20f)
-        statsTable.add(happinessLabel).padRight(20f)
-        val invokeResourcesPage = {
-            worldScreen.game.pushScreen(EmpireOverviewScreen(worldScreen.selectedCiv, "Resources"))
+        if (worldScreen.gameInfo.gameParameters.happinessEnabled) {
+            statsTable.add(happinessImage).padBottom(6f).size(20f)
+            statsTable.add(happinessLabel).padRight(20f)
+            val invokeResourcesPage = {
+                worldScreen.game.pushScreen(
+                    EmpireOverviewScreen(
+                        worldScreen.selectedCiv,
+                        "Resources"
+                    )
+                )
+            }
+            happinessImage.onClick(invokeResourcesPage)
+            happinessLabel.onClick(invokeResourcesPage)
+        } else {
+            happinessLabel.setText("")
+            statsTable.add(happinessLabel).pad(0f)
         }
-        happinessImage.onClick(invokeResourcesPage)
-        happinessLabel.onClick(invokeResourcesPage)
-
-        addStat(cultureLabel, "Culture") { PolicyPickerScreen(worldScreen, worldScreen.selectedCiv) }
+        addStat(cultureLabel, "Culture") {
+            PolicyPickerScreen(
+                worldScreen,
+                worldScreen.selectedCiv
+            )
+        }
         if (worldScreen.gameInfo.isReligionEnabled()) {
             addStat(faithLabel, "Faith", "Religion", isLast = true)
         } else {
             statsTable.add("Religion: Off".toLabel())
         }
-
         statsTable.pack()
         return statsTable
     }
@@ -366,23 +387,24 @@ class WorldScreenTopBar(val worldScreen: WorldScreen) : Table() {
 
     private fun updateStatsTable(civInfo: CivilizationInfo) {
         val nextTurnStats = civInfo.statsForNextTurn
-        val goldPerTurn = "(" + (if (nextTurnStats.gold > 0) "+" else "") + nextTurnStats.gold.roundToInt() + ")"
+        val goldPerTurn =
+                "(" + (if (nextTurnStats.gold > 0) "+" else "") + nextTurnStats.gold.roundToInt() + ")"
         goldLabel.setText(civInfo.gold.toString() + goldPerTurn)
-
         scienceLabel.setText("+" + nextTurnStats.science.roundToInt())
 
-        happinessLabel.setText(getHappinessText(civInfo))
-
-        if (civInfo.getHappiness() < 0) {
-            happinessLabel.setFontColor(malcontentColor)
+        if (civInfo.happinessEnabled) {
+            happinessLabel.setText(getHappinessText(civInfo))
+            val unhappy = civInfo.getHappiness() < 0
+            happinessLabel.setFontColor(if (unhappy) malcontentColor else happinessColor)
             happinessImage.clearChildren()
-            happinessImage.addActor(malcontentGroup)
+            happinessImage.addActor(if (unhappy) malcontentGroup else happinessGroup)
         } else {
-            happinessLabel.setFontColor(happinessColor)
-            happinessImage.clearChildren()
-            happinessImage.addActor(happinessGroup)
+            val ages = civInfo.goldenAges
+            happinessLabel.setText(
+                if (ages.isGoldenAge())
+                    "{GOLDEN AGE}(${ages.turnsLeftForCurrentGoldenAge})".tr() else ""
+            )
         }
-
         cultureLabel.setText(getCultureText(civInfo, nextTurnStats))
         faithLabel.setText(civInfo.religionManager.storedFaith.toString() + "(+" + nextTurnStats.faith.roundToInt() + ")")
     }

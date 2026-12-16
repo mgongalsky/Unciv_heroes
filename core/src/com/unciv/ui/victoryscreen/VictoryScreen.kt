@@ -24,6 +24,9 @@ class VictoryScreen(val worldScreen: WorldScreen) : PickerScreen() {
     private val gameInfo = worldScreen.gameInfo
     private val playerCivInfo = worldScreen.viewingCiv
     private val enabledVictoryTypes = gameInfo.gameParameters.victoryTypes
+    private val visibleRankings = RankingType.values().filter {
+        it != RankingType.Happiness || gameInfo.gameParameters.happinessEnabled
+    }
 
     private val contentsTable = Table()
 
@@ -201,47 +204,56 @@ class VictoryScreen(val worldScreen: WorldScreen) : PickerScreen() {
     }
 
     enum class RankLabels { Rank, Value, Best, Average, Worst}
+
     private fun buildDemographicsTable(majorCivs: List<CivilizationInfo>): Table {
         val demographicsTable = Table().apply { defaults().pad(5f) }
         buildDemographicsHeaders(demographicsTable)
 
-        for (rankLabel in RankLabels.values())   {
+        for (rankLabel in RankLabels.values()) {
             demographicsTable.row()
             demographicsTable.add(rankLabel.name.toLabel())
+            for (category in visibleRankings) {
+                val aliveMajorCivsSorted = majorCivs.filter { it.isAlive() }
+                    .sortedByDescending { it.getStatForRanking(category) }
 
-            for (category in RankingType.values()) {
-                val aliveMajorCivsSorted = majorCivs.filter{ it.isAlive() }.sortedByDescending { it.getStatForRanking(category) }
-
-                fun addRankCivGroup(civ: CivilizationInfo) { // local function for reuse of getting and formatting civ stats
-                    demographicsTable.add(getCivGroup(civ, ": " + civ.getStatForRanking(category).toString(), playerCivInfo)).fillX()
+                fun addRankCivGroup(civ: CivilizationInfo) {
+                    demographicsTable.add(
+                        getCivGroup(
+                            civ,
+                            ": " + civ.getStatForRanking(category).toString(),
+                            playerCivInfo
+                        )
+                    ).fillX()
                 }
-
-                @Suppress("NON_EXHAUSTIVE_WHEN") // RankLabels.Demographic treated above
                 when (rankLabel) {
                     RankLabels.Rank -> demographicsTable.add((aliveMajorCivsSorted.indexOfFirst { it == worldScreen.viewingCiv } + 1).toLabel())
                     RankLabels.Value -> addRankCivGroup(worldScreen.viewingCiv)
                     RankLabels.Best -> addRankCivGroup(aliveMajorCivsSorted.firstOrNull()!!)
-                    RankLabels.Average -> demographicsTable.add((aliveMajorCivsSorted.sumOf { it.getStatForRanking(category) } / aliveMajorCivsSorted.size).toLabel())
+                    RankLabels.Average -> demographicsTable.add((aliveMajorCivsSorted.sumOf {
+                        it.getStatForRanking(
+                            category
+                        )
+                    } / aliveMajorCivsSorted.size).toLabel())
+
                     RankLabels.Worst -> addRankCivGroup(aliveMajorCivsSorted.lastOrNull()!!)
                 }
             }
         }
-
         return demographicsTable
     }
 
     private fun buildDemographicsHeaders(demographicsTable: Table) {
         val demoLabel = Table().apply { defaults().pad(5f) }
-
         demoLabel.add("Demographic".toLabel()).row()
         demoLabel.addSeparator().fillX()
         demographicsTable.add(demoLabel)
 
-        for (category in RankingType.values()) {
+        for (category in visibleRankings) {
             val headers = Table().apply { defaults().pad(5f) }
             val textAndIcon = Table().apply { defaults() }
             val columnImage = category.getImage()
-            if (columnImage != null) textAndIcon.add(columnImage).center().size(Constants.defaultFontSize.toFloat() * 0.75f).padRight(2f).padTop(-2f)
+            if (columnImage != null) textAndIcon.add(columnImage).center()
+                .size(Constants.defaultFontSize.toFloat() * 0.75f).padRight(2f).padTop(-2f)
             textAndIcon.add(category.name.replace('_', ' ').toLabel()).row()
             headers.add(textAndIcon)
             headers.addSeparator()
@@ -251,23 +263,26 @@ class VictoryScreen(val worldScreen: WorldScreen) : PickerScreen() {
 
     private fun buildRankingsTable(majorCivs: List<CivilizationInfo>): Table {
         val rankingsTable = Table().apply { defaults().pad(5f) }
-
-        for (category in RankingType.values()) {
+        for (category in visibleRankings) {
             val column = Table().apply { defaults().pad(5f) }
             val textAndIcon = Table().apply { defaults() }
             val columnImage = category.getImage()
-            if (columnImage != null) textAndIcon.add(columnImage).size(Constants.defaultFontSize.toFloat() * 0.75f).padRight(2f).padTop(-2f)
-            textAndIcon.add(category.name.replace('_' , ' ').toLabel()).row()
+            if (columnImage != null) textAndIcon.add(columnImage)
+                .size(Constants.defaultFontSize.toFloat() * 0.75f).padRight(2f).padTop(-2f)
+            textAndIcon.add(category.name.replace('_', ' ').toLabel()).row()
             column.add(textAndIcon)
             column.addSeparator()
-
             for (civ in majorCivs.sortedByDescending { it.getStatForRanking(category) }) {
-                column.add(getCivGroup(civ, ": " + civ.getStatForRanking(category).toString(), playerCivInfo)).fillX().row()
+                column.add(
+                    getCivGroup(
+                        civ,
+                        ": " + civ.getStatForRanking(category).toString(),
+                        playerCivInfo
+                    )
+                ).fillX().row()
             }
-
             rankingsTable.add(column)
         }
-
         return rankingsTable
     }
 

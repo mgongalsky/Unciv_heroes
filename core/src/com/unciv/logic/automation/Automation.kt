@@ -40,68 +40,61 @@ object Automation {
         return rank
     }
 
-    private fun rankStatsForCityWork(stats: Stats, city: CityInfo, cityStats: Stats, specialist: Boolean = false): Float {
-        val cityAIFocus = city.cityAIFocus
+    private fun rankStatsForCityWork(
+        stats: Stats,
+        city: CityInfo,
+        cityStats: Stats,
+        specialist: Boolean = false
+    ): Float {
+        val happinessEnabled = city.civInfo.happinessEnabled
+        val cityAIFocus = if (!happinessEnabled && city.cityAIFocus == CityFocus.HappinessFocus)
+            CityFocus.NoFocus else city.cityAIFocus
         val yieldStats = stats.clone()
+        if (!happinessEnabled) yieldStats.happiness = 0f
 
         if (specialist) {
-            // If you have the Food Bonus, count as 1 extra food production (base is 2food)
             for (unique in city.getMatchingUniques(UniqueType.FoodConsumptionBySpecialists))
                 if (city.matchesFilter(unique.params[1]))
-                    yieldStats.food -= (unique.params[0].toFloat() / 100f) * 2f // base 2 food per Pop
-            // Specialist Happiness Percentage Change 0f-1f
-            for (unique in city.getMatchingUniques(UniqueType.UnhappinessFromPopulationTypePercentageChange))
-                if (city.matchesFilter(unique.params[2]) && unique.params[1] == "Specialists")
-                    yieldStats.happiness -= (unique.params[0].toFloat() / 100f)  // relative val is negative, make positive
-            if (city.civInfo.getHappiness() < 0) yieldStats.happiness *= 2  // double weight for unhappy civilization
+                    yieldStats.food -= (unique.params[0].toFloat() / 100f) * 2f
+            if (happinessEnabled) {
+                for (unique in city.getMatchingUniques(UniqueType.UnhappinessFromPopulationTypePercentageChange))
+                    if (city.matchesFilter(unique.params[2]) && unique.params[1] == "Specialists")
+                        yieldStats.happiness -= unique.params[0].toFloat() / 100f
+                if (city.civInfo.getHappiness() < 0) yieldStats.happiness *= 2
+            }
         }
 
         val surplusFood = cityStats[Stat.Food]
-        // Apply base weights
         yieldStats.applyRankingWeights()
 
         if (surplusFood > 0 && city.avoidGrowth) {
-            yieldStats.food = 0f // don't need more food!
+            yieldStats.food = 0f
         } else {
             if (cityAIFocus != CityFocus.NoFocus && cityAIFocus != CityFocus.FoodFocus && cityAIFocus != CityFocus.ProductionGrowthFocus && cityAIFocus != CityFocus.GoldGrowthFocus) {
-                // Focus on non-food/growth
-                if (surplusFood < 0)
-                    yieldStats.food *= 8 // Starving, need Food, get to 0
-                else
-                    yieldStats.food /= 2
+                if (surplusFood < 0) yieldStats.food *= 8
+                else yieldStats.food /= 2
             } else if (!city.avoidGrowth) {
-                // NoFocus or Food/Growth Focus. Target +2 Food Surplus
-                if (surplusFood < 2)
-                    yieldStats.food *= 8
-                else if (cityAIFocus != CityFocus.FoodFocus)
-                    yieldStats.food /= 2
+                if (surplusFood < 2) yieldStats.food *= 8
+                else if (cityAIFocus != CityFocus.FoodFocus) yieldStats.food /= 2
                 if (city.population.population < 5 && cityAIFocus != CityFocus.FoodFocus)
-                // NoFocus or GoldGrow or ProdGrow, not Avoid Growth, pop < 5. FoodFocus already does this up
                     yieldStats.food *= 3
             }
         }
 
         if (city.population.population < 5) {
-            // "small city" - we care more about food and less about global problems like gold science and culture
-            // Food already handled above. Science/Culture have low weights in Stats already
-            yieldStats.gold /= 2 // it's barely worth anything at this point
+            yieldStats.gold /= 2
         } else {
             if (city.civInfo.gold < 0 && city.civInfo.statsForNextTurn.gold <= 0)
-                yieldStats.gold *= 2 // We have a global problem
-
+                yieldStats.gold *= 2
             if (city.tiles.size < 12 || city.civInfo.wantsToFocusOn(Victory.Focus.Culture))
                 yieldStats.culture *= 2
-
-            if (city.civInfo.getHappiness() < 0 && !specialist) // since this doesn't get updated, may overshoot
+            if (happinessEnabled && !specialist && city.civInfo.getHappiness() < 0)
                 yieldStats.happiness *= 2
-
             if (city.civInfo.wantsToFocusOn(Victory.Focus.Science))
                 yieldStats.science *= 2
         }
 
-        // Apply City focus
         cityAIFocus.applyWeightTo(yieldStats)
-
         return yieldStats.values.sum()
     }
 

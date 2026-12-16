@@ -9,17 +9,24 @@ import com.unciv.pure.application.city.CityStatSource
 import com.unciv.pure.application.city.CityStatsSnapshot
 import com.unciv.pure.application.city.CityStatValues
 
-/** Граница legacy: копирует уже рассчитанную статистику, не обновляя и не изменяя город. */
+/** Общие колонки подробной и компактной статистики с учётом правил партии. */
+internal fun visibleCityStats(city: CityInfo): List<Stat> = Stat.values().filter {
+    when (it) {
+        Stat.Happiness -> city.civInfo.happinessEnabled
+        Stat.Faith -> city.civInfo.gameInfo.isReligionEnabled()
+        else -> true
+    }
+}
+
+/** Копирует уже рассчитанную статистику, не обновляя и не изменяя город. */
 internal object CityStatsSnapshotAdapter {
     fun read(city: CityInfo): CityStatsSnapshot {
         val stats = city.cityStats
-        val happiness = stats.happinessList.toMap()
-        val resources = CityStatResource.values().filter {
-            it != CityStatResource.Faith || city.civInfo.gameInfo.isReligionEnabled()
-        }
+        val happiness = if (city.civInfo.happinessEnabled) stats.happinessList.toMap() else emptyMap()
+        val resources = visibleCityStats(city).map { CityStatResource.valueOf(it.name) }
 
         fun values(source: Stats, happinessOverride: Float? = null): CityStatValues =
-            CityStatValues(CityStatResource.values().associateWith { resource ->
+            CityStatValues(resources.associateWith { resource ->
                 if (resource == CityStatResource.Happiness && happinessOverride != null)
                     happinessOverride
                 else source[Stat.valueOf(resource.name)]

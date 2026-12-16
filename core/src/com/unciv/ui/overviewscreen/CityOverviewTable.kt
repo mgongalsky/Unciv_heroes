@@ -76,8 +76,11 @@ class CityOverviewTab(
             this.toLabel().apply { setAlignment(Align.center) }
     }
 
-    private val columnsNames = arrayListOf("Population", "Food", "Gold", "Science", "Production", "Culture", "Happiness")
-            .apply { if (gameInfo.isReligionEnabled()) add("Faith") }
+    private val columnsNames =
+        arrayListOf("Population", "Food", "Gold", "Science", "Production", "Culture").apply {
+            if (gameInfo.gameParameters.happinessEnabled) add("Happiness")
+            if (gameInfo.isReligionEnabled()) add("Faith")
+        }
 
     private val cityInfoTableHeader = Table(skin).apply { name = "overviewCitiesHeader" }
     private val cityInfoTableDetails = Table(skin).apply { name = "overviewCitiesDetails" }

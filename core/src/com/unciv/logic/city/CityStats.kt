@@ -399,56 +399,44 @@ class CityStats(val cityInfo: CityInfo) {
     }
 
 
-    // needs to be a separate function because we need to know the global happiness state
-    // in order to determine how much food is produced in a city!
+    /** При отключении очищаем прежний снимок, не меняя коллекцию, которую может читать интерфейс. */
     fun updateCityHappiness(statsFromBuildings: StatTreeNode) {
         val civInfo = cityInfo.civInfo
+        if (!civInfo.happinessEnabled) {
+            if (happinessList.isNotEmpty()) happinessList = linkedMapOf()
+            return
+        }
         val newHappinessList = LinkedHashMap<String, Float>()
         var unhappinessModifier = civInfo.getDifficulty().unhappinessModifier
         if (!civInfo.isPlayerCivilization())
             unhappinessModifier *= civInfo.gameInfo.getDifficulty().aiUnhappinessModifier
 
-        var unhappinessFromCity = -3f // -3 happiness per city
-        if (hasExtraAnnexUnhappiness())
-            unhappinessFromCity -= 2f
-        if (civInfo.hasUnique(UniqueType.UnhappinessFromCitiesDoubled))
-            unhappinessFromCity *= 2f //doubled for the Indian
-
+        var unhappinessFromCity = -3f
+        if (hasExtraAnnexUnhappiness()) unhappinessFromCity -= 2f
+        if (civInfo.hasUnique(UniqueType.UnhappinessFromCitiesDoubled)) unhappinessFromCity *= 2f
         newHappinessList["Cities"] = unhappinessFromCity * unhappinessModifier
-
         var unhappinessFromCitizens = cityInfo.population.population.toFloat()
-
         for (unique in cityInfo.getMatchingUniques(UniqueType.UnhappinessFromPopulationTypePercentageChange))
             if (cityInfo.matchesFilter(unique.params[2]))
-                unhappinessFromCitizens += (unique.params[0].toFloat() / 100f) * cityInfo.population.getPopulationFilterAmount(unique.params[1])
-
-        if (hasExtraAnnexUnhappiness())
-            unhappinessFromCitizens *= 2f
-
+                unhappinessFromCitizens += (unique.params[0].toFloat() / 100f) * cityInfo.population.getPopulationFilterAmount(
+                    unique.params[1]
+                )
+        if (hasExtraAnnexUnhappiness()) unhappinessFromCitizens *= 2f
         if (unhappinessFromCitizens < 0) unhappinessFromCitizens = 0f
-
         newHappinessList["Population"] = -unhappinessFromCitizens * unhappinessModifier
-
-        if (hasExtraAnnexUnhappiness()) newHappinessList["Occupied City"] = -2f //annexed city
-
+        if (hasExtraAnnexUnhappiness()) newHappinessList["Occupied City"] = -2f
         val happinessFromSpecialists =
             getStatsFromSpecialists(cityInfo.population.getNewSpecialists()).happiness.toInt()
                 .toFloat()
         if (happinessFromSpecialists > 0) newHappinessList["Specialists"] = happinessFromSpecialists
-
         newHappinessList["Buildings"] = statsFromBuildings.totalStats.happiness.toInt().toFloat()
-
         newHappinessList["Tile yields"] = statsFromTiles.happiness
-
         val happinessBySource = getStatsFromUniquesBySource()
         for ((source, stats) in happinessBySource.children)
             if (stats.totalStats.happiness != 0f) {
                 if (!newHappinessList.containsKey(source)) newHappinessList[source] = 0f
                 newHappinessList[source] = newHappinessList[source]!! + stats.totalStats.happiness
             }
-
-        // we don't want to modify the existing happiness list because that leads
-        // to concurrency problems if we iterate on it while changing
         happinessList = newHappinessList
     }
 
@@ -496,23 +484,22 @@ class CityStats(val cityInfo: CityInfo) {
         statPercentBonusTree = newStatsBonusTree
     }
 
-    fun update(currentConstruction: IConstruction = cityInfo.cityConstructions.getCurrentConstruction(),
-               updateTileStats:Boolean = true) {
+    fun update(
+        currentConstruction: IConstruction = cityInfo.cityConstructions.getCurrentConstruction(),
+        updateTileStats: Boolean = true
+    ) {
         if (updateTileStats) updateTileStats()
-
-        // We need to compute Tile yields before happiness
-
-        val statsFromBuildings = cityInfo.cityConstructions.getStats() // this is performance heavy, so calculate once
+        val statsFromBuildings = cityInfo.cityConstructions.getStats()
         updateBaseStatList(statsFromBuildings)
         updateCityHappiness(statsFromBuildings)
         updateStatPercentBonusList(currentConstruction)
+        updateFinalStatList(currentConstruction)
 
-        updateFinalStatList(currentConstruction) // again, we don't edit the existing currentCityStats directly, in order to avoid concurrency exceptions
-
+        // Публикуем новый итог целиком, не изменяя исходные бонусы зданий и клеток.
         val newCurrentCityStats = Stats()
         for (stat in finalStatList.values) newCurrentCityStats.add(stat)
+        if (!cityInfo.civInfo.happinessEnabled) newCurrentCityStats.happiness = 0f
         currentCityStats = newCurrentCityStats
-
         cityInfo.civInfo.updateStatsForNextTurn()
     }
 

@@ -270,21 +270,22 @@ object NextTurnAutomation {
         return
     }
 
-    /** allow AI to spend money to purchase city-state friendship, buildings & unit */
     private fun useGold(civInfo: CivilizationInfo) {
-        if (civInfo.getHappiness() > 0 && civInfo.hasUnique(UniqueType.CityStateCanBeBoughtForGold)) {
-            for (cityState in civInfo.getKnownCivs().filter { it.isCityState() } ) {
+        val rules = civInfo.gameInfo.gameParameters.happinessRules
+        fun canExpand() = rules.allowsAbove(civInfo.getHappiness(), 0)
+        if (canExpand() && civInfo.hasUnique(UniqueType.CityStateCanBeBoughtForGold)) {
+            for (cityState in civInfo.getKnownCivs().filter { it.isCityState() }) {
                 if (cityState.cityStateFunctions.canBeMarriedBy(civInfo))
                     cityState.cityStateFunctions.diplomaticMarriage(civInfo)
-                if (civInfo.getHappiness() <= 0) break // Stop marrying if happiness is getting too low
+                if (!canExpand()) break
             }
         }
 
         if (civInfo.wantsToFocusOn(Victory.Focus.Culture)) {
             for (cityState in civInfo.getKnownCivs()
-                    .filter { it.isCityState() && it.cityStateFunctions.canGiveStat(Stat.Culture) }) {
+                .filter { it.isCityState() && it.cityStateFunctions.canGiveStat(Stat.Culture) }) {
                 val diploManager = cityState.getDiplomacyManager(civInfo)
-                if (diploManager.getInfluence() < 40) { // we want to gain influence with them
+                if (diploManager.getInfluence() < 40) {
                     tryGainInfluence(civInfo, cityState)
                     return
                 }
@@ -296,7 +297,11 @@ object NextTurnAutomation {
             if (potentialAllies.isNotEmpty()) {
                 val cityState =
                     potentialAllies.maxByOrNull { valueCityStateAlliance(civInfo, it) }!!
-                if (cityState.getAllyCiv() != civInfo.civName && valueCityStateAlliance(civInfo, cityState) > 0) {
+                if (cityState.getAllyCiv() != civInfo.civName && valueCityStateAlliance(
+                        civInfo,
+                        cityState
+                    ) > 0
+                ) {
                     tryGainInfluence(civInfo, cityState)
                     return
                 }
@@ -307,62 +312,56 @@ object NextTurnAutomation {
             val construction = city.cityConstructions.getCurrentConstruction()
             if (construction is PerpetualConstruction) continue
             if ((construction as INonPerpetualConstruction).canBePurchasedWithStat(city, Stat.Gold)
-                    && city.civInfo.gold / 3 >= construction.getStatBuyCost(city, Stat.Gold)!!) {
+                && city.civInfo.gold / 3 >= construction.getStatBuyCost(city, Stat.Gold)!!
+            ) {
                 city.cityConstructions.purchaseConstruction(construction.name, 0, true)
             }
         }
     }
 
-    private fun valueCityStateAlliance(civInfo: CivilizationInfo, cityState: CivilizationInfo): Int {
+    private fun valueCityStateAlliance(
+        civInfo: CivilizationInfo,
+        cityState: CivilizationInfo
+    ): Int {
         var value = 0
 
         if (civInfo.wantsToFocusOn(Victory.Focus.Culture) && cityState.canGiveStat(Stat.Culture)) {
             value += 10
-        }
-        else if (civInfo.wantsToFocusOn(Victory.Focus.Science) && cityState.canGiveStat(Stat.Science)) {
-            // In case someone mods this in
+        } else if (civInfo.wantsToFocusOn(Victory.Focus.Science) && cityState.canGiveStat(Stat.Science)) {
             value += 10
-        }
-        else if (civInfo.wantsToFocusOn(Victory.Focus.Military)) {
-            if (!cityState.isAlive())
-                value -= 5
+        } else if (civInfo.wantsToFocusOn(Victory.Focus.Military)) {
+            if (!cityState.isAlive()) value -= 5
             else {
-                // Don't ally close city-states, conquer them instead
                 val distance = getMinDistanceBetweenCities(civInfo, cityState)
-                if (distance < 20)
-                    value -= (20 - distance) / 4
+                if (distance < 20) value -= (20 - distance) / 4
             }
+        } else if (civInfo.wantsToFocusOn(Victory.Focus.CityStates)) {
+            value += 5
         }
-        else if (civInfo.wantsToFocusOn(Victory.Focus.CityStates)) {
-            value += 5  // Generally be friendly
+        val rules = civInfo.gameInfo.gameParameters.happinessRules
+        val happiness = civInfo.getHappiness()
+        if (rules.below(happiness, 5) && cityState.canGiveStat(Stat.Happiness)) {
+            value += 10 - happiness
         }
-        if (civInfo.getHappiness() < 5 && cityState.canGiveStat(Stat.Happiness)) {
-            value += 10 - civInfo.getHappiness()
-        }
-        if (civInfo.getHappiness() > 5 && cityState.canGiveStat(Stat.Food)) {
+        if (rules.allowsAbove(happiness, 5) && cityState.canGiveStat(Stat.Food)) {
             value += 5
         }
 
         if (!cityState.isAlive() || cityState.cities.isEmpty() || civInfo.cities.isEmpty())
             return value
 
-        if (civInfo.gold < 100) {
-            // Consider bullying for cash
-            value -= 5
-        }
+        if (civInfo.gold < 100) value -= 5
 
         if (cityState.getAllyCiv() != null && cityState.getAllyCiv() != civInfo.civName) {
-            // easier not to compete if a third civ has this locked down
-            val thirdCivInfluence = cityState.getDiplomacyManager(cityState.getAllyCiv()!!).getInfluence().toInt()
+            val thirdCivInfluence =
+                    cityState.getDiplomacyManager(cityState.getAllyCiv()!!).getInfluence().toInt()
             value -= (thirdCivInfluence - 60) / 10
         }
 
-        // Bonus for luxury resources we can get from them
         value += cityState.detailedCivResources.count {
             it.resource.resourceType == ResourceType.Luxury
-            && it.resource !in civInfo.detailedCivResources.map { supply -> supply.resource }
+                    && it.resource !in civInfo.detailedCivResources.map { supply -> supply.resource }
         }
-
         return value
     }
 
@@ -703,26 +702,28 @@ object NextTurnAutomation {
     private fun declareWar(civInfo: CivilizationInfo) {
         if (civInfo.wantsToFocusOn(Victory.Focus.Culture)) return
         if (civInfo.cities.isEmpty() || civInfo.diplomacy.isEmpty()) return
-        if (civInfo.isAtWar() || civInfo.getHappiness() <= 0) return
+        if (civInfo.isAtWar()) return
+        if (!civInfo.gameInfo.gameParameters.happinessRules.allowsAbove(
+                    civInfo.getHappiness(),
+                    0
+                )
+        ) return
 
         val ourMilitaryUnits = civInfo.getCivUnits().filter { !it.isCivilian() }.count()
         if (ourMilitaryUnits < civInfo.cities.size) return
-        if (ourMilitaryUnits < 4) return  // to stop AI declaring war at the beginning of games when everyone isn't set up well enough
+        if (ourMilitaryUnits < 4) return
 
-        //evaluate war
         val enemyCivs = civInfo.getKnownCivs()
-                .filterNot {
-                    it == civInfo || it.cities.isEmpty() || !civInfo.getDiplomacyManager(it).canDeclareWar()
-                            || it.cities.none { city -> civInfo.hasExplored(city.location) }
-                }
-        // If the AI declares war on a civ without knowing the location of any cities, it'll just keep amassing an army and not sending it anywhere,
-        //   and end up at a massive disadvantage
-
+            .filterNot {
+                it == civInfo || it.cities.isEmpty() || !civInfo.getDiplomacyManager(it)
+                    .canDeclareWar()
+                        || it.cities.none { city -> civInfo.hasExplored(city.location) }
+            }
         if (enemyCivs.isEmpty()) return
 
         val civWithBestMotivationToAttack = enemyCivs
-                .map { Pair(it, motivationToAttack(civInfo, it)) }
-                .maxByOrNull { it.second }!!
+            .map { Pair(it, motivationToAttack(civInfo, it)) }
+            .maxByOrNull { it.second }!!
 
         if (civWithBestMotivationToAttack.second >= 20)
             civInfo.getDiplomacyManager(civWithBestMotivationToAttack.first).declareWar()
@@ -889,7 +890,11 @@ object NextTurnAutomation {
     private fun trainSettler(civInfo: CivilizationInfo) {
         if (civInfo.isCityState() || civInfo.isAtWar()) return
         if (civInfo.wantsToFocusOn(Victory.Focus.Culture) && civInfo.cities.size > 3) return
-        if (civInfo.cities.none() || civInfo.getHappiness() <= civInfo.cities.size + 5) return
+        if (civInfo.cities.none()) return
+        if (!civInfo.gameInfo.gameParameters.happinessRules.allowsAbove(
+                    civInfo.getHappiness(), civInfo.cities.size + 5
+                )
+        ) return
         if (!com.unciv.logic.automation.AiRecruitment.canRecruit(civInfo)) return
         val settlerUnits = civInfo.gameInfo.ruleSet.units.values
             .filter { it.hasUnique(UniqueType.FoundCity) && it.isBuildable(civInfo) }

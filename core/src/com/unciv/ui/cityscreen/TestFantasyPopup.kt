@@ -56,24 +56,16 @@ class TestFantasyPopup(val cityScreen: CityScreen, stageToShowOn: Stage) : Popup
     }
 
     private fun update() {
-
         totalTable.clear()
-
         val cityStats = cityScreen.city.cityStats
-        val showFaith = cityScreen.city.civInfo.gameInfo.isReligionEnabled()
-
-        val stats = when {
-            onlyWithStat != null -> listOfNotNull(onlyWithStat)
-            !showFaith -> Stat.values().filter { it != Stat.Faith }
-            else -> Stat.values().toList()
-        }
-
+        val stats =
+            visibleCityStats(cityScreen.city).filter { onlyWithStat == null || onlyWithStat == it }
+        val showHappiness = Stat.Happiness in stats
         totalTable.defaults().pad(3f).padLeft(0f).padRight(0f)
-
         totalTable.add(getToggleButton(isDetailed).onClick {
             isDetailed = !isDetailed
-            update() }).minWidth(150f).grow()
-
+            update()
+        }).minWidth(150f).grow()
         for (stat in stats) {
             val label = stat.name.toLabel()
             label.onClick {
@@ -84,44 +76,31 @@ class TestFantasyPopup(val cityScreen: CityScreen, stageToShowOn: Stage) : Popup
                 .minWidth(if (onlyWithStat == stat) 150f else 110f).grow()
         }
         totalTable.row()
-
-        totalTable.addSeparator().padBottom(2f)
-        totalTable.add("Base values".toLabel().apply { setAlignment(Align.center) })
-            .colspan(totalTable.columns).padLeft(0f).padRight(0f).growX().row()
-        totalTable.addSeparator().padTop(2f)
-        traverseTree(totalTable, stats, cityStats.baseStatTree, mergeHappiness = true, percentage = false)
-
-        totalTable.addSeparator().padBottom(2f)
-        totalTable.add("Bonuses".toLabel().apply { setAlignment(Align.center) })
-            .colspan(totalTable.columns).padLeft(0f).padRight(0f).growX().row()
-        totalTable.addSeparator().padTop(2f)
-        traverseTree(totalTable, stats, cityStats.statPercentBonusTree, percentage = true)
-
-        totalTable.addSeparator().padBottom(2f)
-        totalTable.add("Final".toLabel().apply { setAlignment(Align.center) })
-            .colspan(totalTable.columns).padLeft(0f).padRight(0f).growX().row()
-        totalTable.addSeparator().padTop(2f)
-
-        val final = LinkedHashMap<Stat, Float>()
-        val map = cityStats.finalStatList.toSortedMap()
-
-        for ((key, value) in cityScreen.city.cityStats.happinessList) {
-            if (!map.containsKey(key)) {
-                map[key] = Stats()
-                map[key]!![Stat.Happiness] = value
-            } else if (map[key]!![Stat.Happiness] == 0f) {
-                map[key]!![Stat.Happiness] = value
-            }
+        fun heading(text: String) {
+            totalTable.addSeparator().padBottom(2f)
+            totalTable.add(text.toLabel().apply { setAlignment(Align.center) })
+                .colspan(totalTable.columns).padLeft(0f).padRight(0f).growX().row()
+            totalTable.addSeparator().padTop(2f)
         }
-
+        heading("Base values")
+        traverseTree(
+            totalTable,
+            stats,
+            cityStats.baseStatTree,
+            mergeHappiness = showHappiness,
+            percentage = false
+        )
+        heading("Bonuses")
+        traverseTree(totalTable, stats, cityStats.statPercentBonusTree, percentage = true)
+        heading("Final")
+        val final = LinkedHashMap<Stat, Float>()
+        val map = cityStats.finalStatList.mapValues { it.value.clone() }.toSortedMap()
+        if (showHappiness) for ((key, value) in cityStats.happinessList) {
+            val source = map.getOrPut(key) { Stats() }
+            if (source.happiness == 0f) source.happiness = value
+        }
         for ((source, finalStats) in map) {
-
-            if (finalStats.all { it.value == 0f })
-                continue
-
-            if (onlyWithStat != null && finalStats[onlyWithStat!!] == 0f)
-                continue
-
+            if (stats.none { finalStats[it] != 0f }) continue
             val label = source.toLabel().apply {
                 setAlignment(Align.left)
                 onClick {
@@ -129,37 +108,23 @@ class TestFantasyPopup(val cityScreen: CityScreen, stageToShowOn: Stage) : Popup
                     update()
                 }
             }
-
-            var color: Color? = null
-
-            if (sourceHighlighted == source)
-                color = colorSelector
-
+            val color = if (sourceHighlighted == source) colorSelector else null
             totalTable.add(wrapInTable(label, color, Align.left)).grow()
-
             for (stat in stats) {
                 val value = finalStats[stat]
-                val cell = when (value) {
-                    0f -> "-".toLabel()
-                    else -> value.toOneDecimalLabel()
-                }
-
+                val cell = if (value == 0f) "-".toLabel() else value.toOneDecimalLabel()
                 totalTable.add(wrapInTable(cell, color)).grow()
-
-                var f = final[stat]
-                if (f == null)
-                    f = 0f
-                f += value
-                final[stat] = f
-
+                final[stat] = (final[stat] ?: 0f) + value
             }
             totalTable.row()
         }
-
         totalTable.add(wrapInTable("Total".toLabel(), colorTotal)).grow()
-        for (stat in stats) {
-            totalTable.add(wrapInTable(final[stat]?.toOneDecimalLabel(), colorTotal)).grow()
-        }
+        for (stat in stats) totalTable.add(
+            wrapInTable(
+                final[stat]?.toOneDecimalLabel(),
+                colorTotal
+            )
+        ).grow()
         totalTable.row()
     }
 

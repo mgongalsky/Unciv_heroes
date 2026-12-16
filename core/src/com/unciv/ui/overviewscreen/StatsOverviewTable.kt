@@ -30,9 +30,8 @@ class StatsOverviewTab(
     private val isReligionEnabled = gameInfo.isReligionEnabled()
 
     init {
-        val tablePadding = 30f  // Padding around each of the stat tables
+        val tablePadding = 30f
         defaults().pad(tablePadding).top()
-
         happinessTable.defaults().pad(5f)
         goldTable.defaults().pad(5f)
         scienceTable.defaults().pad(5f)
@@ -40,15 +39,13 @@ class StatsOverviewTab(
         faithTable.defaults().pad(5f)
         greatPeopleTable.defaults().pad(5f)
         scoreTable.defaults().pad(5f)
-
         goldAndSliderTable.add(goldTable).row()
         if (gameInfo.ruleSet.modOptions.uniques.contains(ModOptionsConstants.convertGoldToScience))
             goldAndSliderTable.addGoldSlider()
-
         update()
 
         val allStatTables = sequence {
-            yield(happinessTable)
+            if (viewingPlayer.happinessEnabled) yield(happinessTable)
             yield(goldAndSliderTable)
             yield(scienceTable)
             yield(cultureTable)
@@ -56,24 +53,18 @@ class StatsOverviewTab(
             yield(greatPeopleTable)
             yield(scoreTable)
         }
-
         var optimumColumns = 1
         for (numColumns in allStatTables.count() downTo 1) {
             val totalWidth = allStatTables.withIndex()
                 .groupBy { it.index % numColumns }
                 .mapNotNull { col ->
-                    // `col` goes by column and lists the statTables in that column
-                    // as Map.Entry<Int, <List<IndexedValue<Table>>>
-                    col.value.maxOfOrNull {  // `it` is the IndexedValue<Table> from allStatTables.withIndex()
-                        it.value.prefWidth + tablePadding * 2
-                    }
+                    col.value.maxOfOrNull { it.value.prefWidth + tablePadding * 2 }
                 }.sum()
             if (totalWidth < overviewScreen.stage.width) {
                 optimumColumns = numColumns
                 break
             }
         }
-
         for (entry in allStatTables.withIndex()) {
             if (entry.index % optimumColumns == 0) row()
             add(entry.value)
@@ -82,7 +73,7 @@ class StatsOverviewTab(
 
     fun update() {
         val statMap = viewingPlayer.stats().getStatMapForNextTurn()
-        updateHappinessTable()
+        if (viewingPlayer.happinessEnabled) updateHappinessTable()
         goldTable.updateStatTable(Stat.Gold, statMap)
         scienceTable.updateStatTable(Stat.Science, statMap)
         cultureTable.updateStatTable(Stat.Culture, statMap)

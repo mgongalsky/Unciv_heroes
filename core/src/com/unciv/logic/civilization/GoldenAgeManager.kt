@@ -33,16 +33,21 @@ class GoldenAgeManager : IsPartOfGameInfoSerialization {
         turnsToGoldenAge *= civInfo.gameInfo.speed.goldenAgeLengthModifier
         turnsLeftForCurrentGoldenAge += turnsToGoldenAge.toInt()
         civInfo.addNotification("You have entered a Golden Age!", "StatIcons/Happiness")
-        civInfo.popupAlerts.add(PopupAlert(AlertType.GoldenAge, ""))
+        // Текст этого окна связывает начало золотого века со счастьем граждан.
+        if (civInfo.happinessEnabled) civInfo.popupAlerts.add(PopupAlert(AlertType.GoldenAge, ""))
     }
 
+    /** Отключение счастья замораживает очки, но сохраняет длительность золотых веков из других источников. */
     fun endTurn(happiness: Int) {
-        if (happiness > 0 && !isGoldenAge()) storedHappiness += happiness
-
-        if (isGoldenAge())
+        if (isGoldenAge()) {
             turnsLeftForCurrentGoldenAge--
-        else if (storedHappiness > happinessRequiredForNextGoldenAge()) {
-            storedHappiness -= happinessRequiredForNextGoldenAge()
+            return
+        }
+        if (!civInfo.happinessEnabled) return
+        if (happiness > 0) storedHappiness += happiness
+        val required = happinessRequiredForNextGoldenAge()
+        if (storedHappiness > required) {
+            storedHappiness -= required
             enterGoldenAge()
             numberOfGoldenAges++
         }

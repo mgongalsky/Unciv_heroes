@@ -464,7 +464,8 @@ class AlertPopup(val worldScreen: WorldScreen, val popupAlert: PopupAlert): Popu
         button.keyShortcuts.add('a')
         add(button).row()
         addGoodSizedLabel("Annexed cities become part of your regular empire.").row()
-        addGoodSizedLabel("Their citizens generate 2x the unhappiness, unless you build a courthouse.").row()
+        if (worldScreen.gameInfo.gameParameters.happinessEnabled)
+            addGoodSizedLabel("Their citizens generate 2x the unhappiness, unless you build a courthouse.").row()
     }
 
     private fun addPuppetOption(puppetAction: () -> Unit) {

@@ -15,12 +15,32 @@ import com.unciv.testing.integration.support.GdxTestRunner
 
 @RunWith(GdxTestRunner::class)
 class GlobalUniquesTests {
+    /** Набор освобождает только тот контекст, который создал сам. */
+    private var ownsKoin = false
 
     private lateinit var game: TestGame
 
     @Before
     fun initTheWorld() {
         game = TestGame()
+        // Создание города и юнита требует определений отрядов даже в тестах экономики.
+        if (org.koin.core.context.GlobalContext.getOrNull() == null) {
+            org.koin.core.context.startKoin {
+                modules(org.koin.dsl.module {
+                    single { game.ruleset }
+                    single<com.unciv.pure.domain.troop.ITroopDefinitionSource> {
+                        com.unciv.pure.domain.troop.HardcodedTroopDefinitionSource(
+                            5,
+                            10,
+                            100,
+                            0,
+                            false
+                        )
+                    }
+                })
+            }
+            ownsKoin = true
+        }
     }
 
     // region base stat bonus providing uniques
@@ -45,8 +65,10 @@ class GlobalUniquesTests {
         Assert.assertTrue(civInfo.statsForNextTurn.equals(Stats(gold=2f)))
     }
 
+    /** При включённой механике общий бонус счастья прибавляется к базовому значению. */
     @Test
     fun statsHappinessNotOnBuilding() {
+        game.gameInfo.gameParameters.happinessEnabled = true
         val civInfo = game.addCiv("[+7 Happiness]")
         civInfo.updateStatsForNextTurn()
         Assert.assertTrue(civInfo.happinessForNextTurn == civInfo.getDifficulty().baseHappiness + 7)
@@ -238,21 +260,23 @@ class GlobalUniquesTests {
         Assert.assertTrue(civ1.statsForNextTurn.science == 30f)
     }
 
+    /** Проверяет прежний религиозный бонус при включённом счастье. */
     @Test
     fun happinessFromGlobalCitiesFollowingReligion() {
+        game.gameInfo.gameParameters.happinessEnabled = true
         val civ1 = game.addCiv()
         val religion = game.addReligion(civ1)
-        val belief = game.createBelief(BeliefType.Founder, "[+42 Happiness] for each global city following this religion")
+        val belief = game.createBelief(
+            BeliefType.Founder,
+            "[+42 Happiness] for each global city following this religion"
+        )
         religion.founderBeliefs.add(belief.name)
         val civ2 = game.addCiv()
-        val tile = game.getTile(Vector2(0f,0f))
-        val cityOfCiv2 = game.addCity(civ2, tile, initialPopulation = 1) // Need someone to be converted
+        val tile = game.getTile(Vector2(0f, 0f))
+        val cityOfCiv2 = game.addCity(civ2, tile, initialPopulation = 1)
         cityOfCiv2.religion.addPressure(religion.name, 1000)
-
         civ1.updateStatsForNextTurn()
-
         val baseHappiness = civ1.getDifficulty().baseHappiness
-        // Since civ1 has no cities, there are no other happiness sources
         Assert.assertTrue(civ1.happinessForNextTurn == baseHappiness + 42)
     }
 
@@ -561,4 +585,52 @@ class GlobalUniquesTests {
         Assert.assertTrue("Pillaging should transfer food to the nearest city", cityInfo.population.foodStored == 11)
     }
 
+    @org.junit.After
+    fun releaseTestDependencies() {
+        if (ownsKoin) org.koin.core.context.stopKoin()
+    }
+
+    /** Сильное недовольство не снижает выпуск или рост, прочие доходы смешанного здания сохраняются. */
+    @Test
+    fun disabledHappinessPreservesFoodAndProduction() {
+        val civ = game.addCiv()
+        val city = game.addCity(civ, game.getTile(Vector2.Zero), true, initialPopulation = 1)
+        val building =
+                game.createBuilding("[+12 Food, +12 Production, +5 Happiness] [in this city]")
+        city.cityConstructions.addBuilding(building.name)
+        city.cityStats.update()
+        val initial = city.cityStats.currentCityStats.clone()
+        Assert.assertTrue(initial.production >= 12f)
+        Assert.assertTrue(initial.food > 0f)
+        civ.happinessForNextTurn = -30
+        city.cityStats.update()
+        Assert.assertEquals(initial.production, city.cityStats.currentCityStats.production, 0.001f)
+        Assert.assertEquals(initial.food, city.cityStats.currentCityStats.food, 0.001f)
+        Assert.assertTrue(city.cityStats.happinessList.isEmpty())
+        Assert.assertTrue(civ.stats().getHappinessBreakdown().isEmpty())
+        Assert.assertEquals(0, civ.getHappiness())
+        Assert.assertEquals(0f, city.cityStats.currentCityStats.happiness, 0f)
+    }
+
+    /** Режим партии влияет на доход клетки, сохраняя исходные бонусы улучшения и здания. */
+    @Test
+    fun tileYieldsRespectHappinessMode() {
+        game.makeHexagonalMap(1)
+        val civ = game.addCiv()
+        val city = game.addCity(civ, game.getTile(Vector2.Zero), true)
+        val tile = game.setTileFeatures(Vector2(0f, 1f), Constants.grassland)
+        game.addTileToCity(city, tile)
+        val improvement = game.createTileImprovement("[+2 Food, +4 Happiness]")
+        tile.changeImprovement(improvement.name)
+        val building =
+                game.createBuilding("[+3 Happiness] from [${Constants.grassland}] tiles [in all cities]")
+        city.cityConstructions.addBuilding(building.name)
+        val disabled = tile.getTileStats(city, civ)
+        Assert.assertEquals(0f, disabled.happiness, 0f)
+        Assert.assertEquals(0f, tile.getImprovementStats(improvement, civ, city).happiness, 0f)
+        game.gameInfo.gameParameters.happinessEnabled = true
+        val enabled = tile.getTileStats(city, civ)
+        Assert.assertEquals(7f, enabled.happiness, 0f)
+        Assert.assertEquals(enabled.food, disabled.food, 0f)
+    }
 }

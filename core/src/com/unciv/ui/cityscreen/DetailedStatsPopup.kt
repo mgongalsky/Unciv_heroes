@@ -75,25 +75,18 @@ class DetailedStatsPopup(val cityScreen: CityScreen, stageToShowOn: Stage) : Pop
         }
         update()
     }
+
     private fun update() {
-
         totalTable.clear()
-
         val cityStats = cityScreen.city.cityStats
-        val showFaith = cityScreen.city.civInfo.gameInfo.isReligionEnabled()
-
-        val stats = when {
-            onlyWithStat != null -> listOfNotNull(onlyWithStat)
-            !showFaith -> Stat.values().filter { it != Stat.Faith }
-            else -> Stat.values().toList()
-        }
-
+        val stats =
+            visibleCityStats(cityScreen.city).filter { onlyWithStat == null || onlyWithStat == it }
+        val showHappiness = Stat.Happiness in stats
         totalTable.defaults().pad(3f).padLeft(0f).padRight(0f)
-
         totalTable.add(getToggleButton(isDetailed).onClick {
             isDetailed = !isDetailed
-            update() }).minWidth(150f).grow()
-
+            update()
+        }).minWidth(150f).grow()
         for (stat in stats) {
             val label = stat.name.toStatsLabel()
             label.onClick {
@@ -104,44 +97,34 @@ class DetailedStatsPopup(val cityScreen: CityScreen, stageToShowOn: Stage) : Pop
                 .minWidth(if (onlyWithStat == stat) 150f else 110f).grow()
         }
         totalTable.row()
+        val separatorColor =
+            if (cityScreen.game.settings.skin == "Minimal") Color.valueOf("A18B5A") else Color.WHITE
 
-        totalTable.addSeparator(color = if (cityScreen.game.settings.skin == "Minimal") Color.valueOf("A18B5A") else Color.WHITE).padBottom(2f)
-        totalTable.add("Base values".toStatsLabel().apply { setAlignment(Align.center) })
-            .colspan(totalTable.columns).padLeft(0f).padRight(0f).growX().row()
-        totalTable.addSeparator(color = if (cityScreen.game.settings.skin == "Minimal") Color.valueOf("A18B5A") else Color.WHITE).padTop(2f)
-        traverseTree(totalTable, stats, cityStats.baseStatTree, mergeHappiness = true, percentage = false)
-
-        totalTable.addSeparator(color = if (cityScreen.game.settings.skin == "Minimal") Color.valueOf("A18B5A") else Color.WHITE).padBottom(2f)
-        totalTable.add("Bonuses".toStatsLabel().apply { setAlignment(Align.center) })
-            .colspan(totalTable.columns).padLeft(0f).padRight(0f).growX().row()
-        totalTable.addSeparator(color = if (cityScreen.game.settings.skin == "Minimal") Color.valueOf("A18B5A") else Color.WHITE).padTop(2f)
+        fun heading(text: String) {
+            totalTable.addSeparator(color = separatorColor).padBottom(2f)
+            totalTable.add(text.toStatsLabel().apply { setAlignment(Align.center) })
+                .colspan(totalTable.columns).padLeft(0f).padRight(0f).growX().row()
+            totalTable.addSeparator(color = separatorColor).padTop(2f)
+        }
+        heading("Base values")
+        traverseTree(
+            totalTable,
+            stats,
+            cityStats.baseStatTree,
+            mergeHappiness = showHappiness,
+            percentage = false
+        )
+        heading("Bonuses")
         traverseTree(totalTable, stats, cityStats.statPercentBonusTree, percentage = true)
-
-        totalTable.addSeparator(color = if (cityScreen.game.settings.skin == "Minimal") Color.valueOf("A18B5A") else Color.WHITE).padBottom(2f)
-        totalTable.add("Final".toStatsLabel().apply { setAlignment(Align.center) })
-            .colspan(totalTable.columns).padLeft(0f).padRight(0f).growX().row()
-        totalTable.addSeparator(color = if (cityScreen.game.settings.skin == "Minimal") Color.valueOf("A18B5A") else Color.WHITE).padTop(2f)
-
+        heading("Final")
         val final = LinkedHashMap<Stat, Float>()
         val map = cityStats.finalStatList.mapValues { it.value.clone() }.toSortedMap()
-
-        for ((key, value) in cityScreen.city.cityStats.happinessList) {
-            if (!map.containsKey(key)) {
-                map[key] = Stats()
-                map[key]!![Stat.Happiness] = value
-            } else if (map[key]!![Stat.Happiness] == 0f) {
-                map[key]!![Stat.Happiness] = value
-            }
+        if (showHappiness) for ((key, value) in cityStats.happinessList) {
+            val source = map.getOrPut(key) { Stats() }
+            if (source.happiness == 0f) source.happiness = value
         }
-
         for ((source, finalStats) in map) {
-
-            if (finalStats.all { it.value == 0f })
-                continue
-
-            if (onlyWithStat != null && finalStats[onlyWithStat!!] == 0f)
-                continue
-
+            if (stats.none { finalStats[it] != 0f }) continue
             val label = source.toStatsLabel().apply {
                 setAlignment(Align.left)
                 onClick {
@@ -149,37 +132,23 @@ class DetailedStatsPopup(val cityScreen: CityScreen, stageToShowOn: Stage) : Pop
                     update()
                 }
             }
-
-            var color: Color? = null
-
-            if (sourceHighlighted == source)
-                color = colorSelector
-
+            val color = if (sourceHighlighted == source) colorSelector else null
             totalTable.add(wrapInTable(label, color, Align.left)).grow()
-
             for (stat in stats) {
                 val value = finalStats[stat]
-                val cell = when (value) {
-                    0f -> "-".toStatsLabel()
-                    else -> value.toOneDecimalLabel()
-                }
-
+                val cell = if (value == 0f) "-".toStatsLabel() else value.toOneDecimalLabel()
                 totalTable.add(wrapInTable(cell, color)).grow()
-
-                var f = final[stat]
-                if (f == null)
-                    f = 0f
-                f += value
-                final[stat] = f
-
+                final[stat] = (final[stat] ?: 0f) + value
             }
             totalTable.row()
         }
-
         totalTable.add(wrapInTable("Total".toStatsLabel(), colorTotal)).grow()
-        for (stat in stats) {
-            totalTable.add(wrapInTable(final[stat]?.toOneDecimalLabel(), colorTotal)).grow()
-        }
+        for (stat in stats) totalTable.add(
+            wrapInTable(
+                final[stat]?.toOneDecimalLabel(),
+                colorTotal
+            )
+        ).grow()
         totalTable.row()
     }
 

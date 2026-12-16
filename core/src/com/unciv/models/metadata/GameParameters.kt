@@ -3,6 +3,7 @@ package com.unciv.models.metadata
 import com.unciv.logic.IsPartOfGameInfoSerialization
 import com.unciv.logic.civilization.PlayerType
 import com.unciv.models.ruleset.Speed
+import com.unciv.pure.domain.scenario.HappinessRules
 
 enum class BaseRuleset(val fullName:String){
     Civ_V_Vanilla("Civ V - Vanilla"),
@@ -30,6 +31,9 @@ class GameParameters : IsPartOfGameInfoSerialization { // Default values are the
     @Deprecated("As of 4.2.3")
     var religionEnabled = true
     var espionageEnabled = false
+
+    /** В новых партиях и сохранениях без этого поля счастье отключено. */
+    var happinessEnabled = false
     var noStartBias = false
 
     var victoryTypes: ArrayList<String> = arrayListOf()
@@ -59,6 +63,7 @@ class GameParameters : IsPartOfGameInfoSerialization { // Default values are the
         parameters.nuclearWeaponsEnabled = nuclearWeaponsEnabled
         parameters.religionEnabled = religionEnabled
         parameters.espionageEnabled = espionageEnabled
+        parameters.happinessEnabled = happinessEnabled
         parameters.noStartBias = noStartBias
         parameters.victoryTypes = ArrayList(victoryTypes)
         parameters.victorySelectionInitialized = victorySelectionInitialized
@@ -97,4 +102,8 @@ class GameParameters : IsPartOfGameInfoSerialization { // Default values are the
 
     /** Полный обзор карты в интерфейсе локальной партии. В старых сохранениях выключен. */
     var showEntireMap = false
+
+    /** Вычисляется из единственного сохраняемого переключателя партии. */
+    val happinessRules: HappinessRules
+        get() = if (happinessEnabled) HappinessRules.Enabled else HappinessRules.Disabled
 }

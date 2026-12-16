@@ -551,6 +551,11 @@ open class TileInfo : IsPartOfGameInfoSerialization, IBattleTile {
     ): Stats {
         if (city != null && city.ownerOrNull == null)
             return getTileStats(null, observingCiv, localUniqueCache)
+        // Фильтруем только копию доходов. Без контекста партии сохраняем исходные данные карты.
+        fun Stats.forCurrentGame(): Stats {
+            if ((observingCiv ?: city?.ownerOrNull)?.happinessEnabled == false) happiness = 0f
+            return this
+        }
         var stats = getBaseTerrain().cloneStats()
 
         val stateForConditionals = StateForConditionals(civInfo = observingCiv, cityInfo = city, tile = this)
@@ -558,7 +563,7 @@ open class TileInfo : IsPartOfGameInfoSerialization, IBattleTile {
         for (terrainFeatureBase in terrainFeatureObjects) {
             when {
                 terrainFeatureBase.hasUnique(UniqueType.NullifyYields) ->
-                    return terrainFeatureBase.cloneStats()
+                    return terrainFeatureBase.cloneStats().forCurrentGame()
                 terrainFeatureBase.overrideStats -> stats = terrainFeatureBase.cloneStats()
                 else -> stats.add(terrainFeatureBase)
             }
@@ -622,7 +627,7 @@ open class TileInfo : IsPartOfGameInfoSerialization, IBattleTile {
             stats[stat] *= value.toPercent()
         }
 
-        return stats
+        return stats.forCurrentGame()
     }
 
     // Only gets the tile percentage bonus, not the improvement percentage bonus
@@ -724,12 +729,11 @@ open class TileInfo : IsPartOfGameInfoSerialization, IBattleTile {
         return fertility
     }
 
-    // Also multiplies the stats by the percentage bonus for improvements (but not for tiles)
     fun getImprovementStats(
         improvement: TileImprovement,
         observingCiv: CivilizationInfo,
         city: CityInfo?,
-        cityUniqueCache:LocalUniqueCache = LocalUniqueCache(false)
+        cityUniqueCache: LocalUniqueCache = LocalUniqueCache(false)
     ): Stats {
         val stats = improvement.cloneStats()
         if (hasViewableResource(observingCiv) && tileResource.isImprovedBy(improvement.name)
@@ -737,26 +741,41 @@ open class TileInfo : IsPartOfGameInfoSerialization, IBattleTile {
         )
             stats.add(tileResource.improvementStats!!.clone()) // resource-specific improvement
 
-        val conditionalState = StateForConditionals(civInfo = observingCiv, cityInfo = city, tile = this)
+        val conditionalState =
+            StateForConditionals(civInfo = observingCiv, cityInfo = city, tile = this)
         for (unique in improvement.getMatchingUniques(UniqueType.Stats, conditionalState)) {
             stats.add(unique.stats)
         }
 
-        for (unique in improvement.getMatchingUniques(UniqueType.ImprovementStatsForAdjacencies, conditionalState)) {
+        for (unique in improvement.getMatchingUniques(
+            UniqueType.ImprovementStatsForAdjacencies,
+            conditionalState
+        )) {
             val adjacent = unique.params[1]
             val numberOfBonuses = neighbors.count {
                 it.matchesFilter(adjacent, observingCiv)
-                    || it.getUnpillagedRoad().name == adjacent
+                        || it.getUnpillagedRoad().name == adjacent
             }
             stats.add(unique.stats.times(numberOfBonuses.toFloat()))
         }
 
-        if (city != null) stats.add(getImprovementStatsForCity(improvement, city, conditionalState, cityUniqueCache))
-
-        for ((stat, value) in getImprovementPercentageStats(improvement, observingCiv, city, cityUniqueCache)) {
+        if (city != null) stats.add(
+            getImprovementStatsForCity(
+                improvement,
+                city,
+                conditionalState,
+                cityUniqueCache
+            )
+        )
+        for ((stat, value) in getImprovementPercentageStats(
+            improvement,
+            observingCiv,
+            city,
+            cityUniqueCache
+        )) {
             stats[stat] *= value.toPercent()
         }
-
+        if (!observingCiv.happinessEnabled) stats.happiness = 0f
         return stats
     }
 

@@ -920,22 +920,32 @@ class WorldScreen(
         if (!game.settings.showTutorials) return
         displayTutorial(TutorialTrigger.SlowStart)
         displayTutorial(TutorialTrigger.CityExpansion) { viewingCiv.cities.any { it.expansion.tilesClaimed() > 0 } }
-        displayTutorial(TutorialTrigger.BarbarianEncountered) { viewingCiv.viewableTiles.any { it.getUnits().any { unit -> unit.civInfo.isBarbarian() } } }
+        displayTutorial(TutorialTrigger.BarbarianEncountered) {
+            viewingCiv.viewableTiles.any {
+                it.getUnits().any { unit -> unit.civInfo.isBarbarian() }
+            }
+        }
         displayTutorial(TutorialTrigger.RoadsAndRailroads) { viewingCiv.cities.size > 2 }
-        displayTutorial(TutorialTrigger.Happiness) { viewingCiv.getHappiness() < 5 }
-        displayTutorial(TutorialTrigger.Unhappiness) { viewingCiv.getHappiness() < 0 }
-        displayTutorial(TutorialTrigger.GoldenAge) { viewingCiv.goldenAges.isGoldenAge() }
+        if (viewingCiv.happinessEnabled) {
+            displayTutorial(TutorialTrigger.Happiness) { viewingCiv.getHappiness() < 5 }
+            displayTutorial(TutorialTrigger.Unhappiness) { viewingCiv.getHappiness() < 0 }
+            displayTutorial(TutorialTrigger.GoldenAge) { viewingCiv.goldenAges.isGoldenAge() }
+        }
         displayTutorial(TutorialTrigger.IdleUnits) { gameInfo.turns >= 50 && game.settings.checkForDueUnits }
         displayTutorial(TutorialTrigger.ContactMe) { gameInfo.turns >= 100 }
-        val resources = viewingCiv.detailedCivResources.asSequence().filter { it.origin == "All" }  // Avoid full list copy
-        displayTutorial(TutorialTrigger.LuxuryResource) { resources.any { it.resource.resourceType == ResourceType.Luxury } }
+        val resources = viewingCiv.detailedCivResources.asSequence()
+            .filter { it.origin == "All" }  // Avoid full list copy
+        if (viewingCiv.happinessEnabled)
+            displayTutorial(TutorialTrigger.LuxuryResource) { resources.any { it.resource.resourceType == ResourceType.Luxury } }
         displayTutorial(TutorialTrigger.StrategicResource) { resources.any { it.resource.resourceType == ResourceType.Strategic } }
         displayTutorial(TutorialTrigger.EnemyCity) {
             viewingCiv.getKnownCivs().asSequence().filter { viewingCiv.isAtWarWith(it) }
-                    .flatMap { it.cities.asSequence() }.any { viewingCiv.hasExplored(it.location) }
+                .flatMap { it.cities.asSequence() }.any { viewingCiv.hasExplored(it.location) }
         }
         displayTutorial(TutorialTrigger.ApolloProgram) { viewingCiv.hasUnique(UniqueType.EnablesConstructionOfSpaceshipParts) }
-        displayTutorial(TutorialTrigger.SiegeUnits) { viewingCiv.getCivUnits().any { it.baseUnit.isProbablySiegeUnit() } }
+        displayTutorial(TutorialTrigger.SiegeUnits) {
+            viewingCiv.getCivUnits().any { it.baseUnit.isProbablySiegeUnit() }
+        }
         displayTutorial(TutorialTrigger.Embarking) { viewingCiv.hasUnique(UniqueType.LandUnitEmbarkation) }
         displayTutorial(TutorialTrigger.NaturalWonders) { viewingCiv.naturalWonders.size > 0 }
         displayTutorial(TutorialTrigger.WeLoveTheKingDay) { viewingCiv.cities.any { it.demandedResource != "" } }

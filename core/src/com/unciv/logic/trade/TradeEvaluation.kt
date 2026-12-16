@@ -76,7 +76,11 @@ class TradeEvaluation {
         return sumOfTheirOffers - sumOfOurOffers
     }
 
-    fun evaluateBuyCost(offer: TradeOffer, civInfo: CivilizationInfo, tradePartner: CivilizationInfo): Int {
+    fun evaluateBuyCost(
+        offer: TradeOffer,
+        civInfo: CivilizationInfo,
+        tradePartner: CivilizationInfo
+    ): Int {
         when (offer.type) {
             TradeType.Gold -> return offer.amount
             TradeType.Gold_Per_Turn -> return offer.amount * offer.duration
@@ -90,15 +94,16 @@ class TradeEvaluation {
             }
 
             TradeType.Luxury_Resource -> {
-                val weLoveTheKingPotential = civInfo.cities.count { it.demandedResource == offer.name } * 50
-                return if(!civInfo.hasResource(offer.name)) { // we can't trade on resources, so we are only interested in 1 copy for ourselves
-                        weLoveTheKingPotential + when { // We're a lot more interested in luxury if low on happiness (AI is never low on happiness though)
-                            civInfo.getHappiness() < 0 -> 450
-                            civInfo.getHappiness() < 10 -> 350
-                            else -> 300 // Higher than corresponding sell cost since a trade is mutually beneficial!
-                        }
-                    } else
-                        0
+                if (civInfo.hasResource(offer.name)) return 0
+                val weLoveTheKingPotential =
+                    civInfo.cities.count { it.demandedResource == offer.name } * 50
+                val rules = civInfo.gameInfo.gameParameters.happinessRules
+                val happiness = civInfo.getHappiness()
+                return weLoveTheKingPotential + when {
+                    rules.below(happiness, 0) -> 450
+                    rules.below(happiness, 10) -> 350
+                    else -> 300
+                }
             }
 
             TradeType.Strategic_Resource -> {
@@ -108,41 +113,49 @@ class TradeEvaluation {
                 val amountToBuyInOffer = min(amountWillingToBuy, offer.amount)
 
                 val canUseForBuildings = civInfo.cities
-                        .any { city -> city.cityConstructions.getBuildableBuildings().any { it.getResourceRequirements().containsKey(offer.name) } }
+                    .any { city ->
+                        city.cityConstructions.getBuildableBuildings()
+                            .any { it.getResourceRequirements().containsKey(offer.name) }
+                    }
                 val canUseForUnits = civInfo.cities
-                        .any { city -> city.cityConstructions.getConstructableUnits().any { it.getResourceRequirements().containsKey(offer.name) } }
+                    .any { city ->
+                        city.cityConstructions.getConstructableUnits()
+                            .any { it.getResourceRequirements().containsKey(offer.name) }
+                    }
                 if (!canUseForBuildings && !canUseForUnits) return 0
-
                 return 50 * amountToBuyInOffer
             }
 
             TradeType.Technology -> // Currently unused
                 return (sqrt(civInfo.gameInfo.ruleSet.technologies[offer.name]!!.cost.toDouble())
                         * civInfo.gameInfo.speed.scienceCostModifier).toInt() * 20
+
             TradeType.Introduction -> return introductionValue(civInfo.gameInfo.ruleSet)
             TradeType.WarDeclaration -> {
                 val civToDeclareWarOn = civInfo.gameInfo.getCivilization(offer.name)
                 val threatToThem = Automation.threatAssessment(civInfo, civToDeclareWarOn)
-
-                if (!civInfo.isAtWarWith(civToDeclareWarOn)) return 0 // why should we pay you to go fight someone...?
-                else when (threatToThem) {
-                    ThreatLevel.VeryLow -> return 0
-                    ThreatLevel.Low -> return 0
-                    ThreatLevel.Medium -> return 100
-                    ThreatLevel.High -> return 500
-                    ThreatLevel.VeryHigh -> return 1000
+                if (!civInfo.isAtWarWith(civToDeclareWarOn)) return 0
+                return when (threatToThem) {
+                    ThreatLevel.VeryLow -> 0
+                    ThreatLevel.Low -> 0
+                    ThreatLevel.Medium -> 100
+                    ThreatLevel.High -> 500
+                    ThreatLevel.VeryHigh -> 1000
                 }
             }
+
             TradeType.City -> {
                 val city = tradePartner.cities.firstOrNull { it.id == offer.name }
-                    ?: throw Exception("Got an offer for city id "+offer.name+" which does't seem to exist for this civ!")
+                    ?: throw Exception("Got an offer for city id " + offer.name + " which does't seem to exist for this civ!")
                 val stats = city.cityStats.currentCityStats
                 val surrounded: Int = surroundedByOurCities(city, civInfo)
-                if (civInfo.getHappiness() + city.cityStats.happinessList.values.sum() < 0)
-                    return 0 // we can't really afford to go into negative happiness because of buying a city
-                val sumOfStats = stats.culture + stats.gold + stats.science + stats.production + stats.happiness + stats.food + surrounded
+                if (civInfo.happinessEnabled && civInfo.getHappiness() + city.cityStats.happinessList.values.sum() < 0)
+                    return 0
+                val sumOfStats =
+                    stats.culture + stats.gold + stats.science + stats.production + stats.happiness + stats.food + surrounded
                 return sumOfStats.toInt() * 100
             }
+
             TradeType.Agreement -> {
                 if (offer.name == Constants.openBorders) return 100
                 throw Exception("Invalid agreement type!")
@@ -159,7 +172,11 @@ class TradeEvaluation {
         return 0
     }
 
-    fun evaluateSellCost(offer: TradeOffer, civInfo: CivilizationInfo, tradePartner: CivilizationInfo): Int {
+    fun evaluateSellCost(
+        offer: TradeOffer,
+        civInfo: CivilizationInfo,
+        tradePartner: CivilizationInfo
+    ): Int {
         when (offer.type) {
             TradeType.Gold -> return offer.amount
             TradeType.Gold_Per_Turn -> return offer.amount * offer.duration
@@ -171,27 +188,32 @@ class TradeEvaluation {
                     else -> 1000
                 }
             }
+
             TradeType.Luxury_Resource -> {
                 return when {
                     civInfo.getCivResourcesByName()[offer.name]!! > 1 -> 250 // fair price
-                    civInfo.hasUnique(UniqueType.RetainHappinessFromLuxury) -> // If we retain 50% happiness, value at 375
+                    civInfo.happinessEnabled && civInfo.hasUnique(UniqueType.RetainHappinessFromLuxury) -> // If we retain 50% happiness, value at 375
                         750 - (civInfo.getMatchingUniques(UniqueType.RetainHappinessFromLuxury)
                             .first().params[0].toPercent() * 250).toInt()
+
                     else -> 500 // you want to take away our last lux of this type?!
                 }
             }
+
             TradeType.Strategic_Resource -> {
                 if (civInfo.gameInfo.spaceResources.contains(offer.name) &&
-                    (civInfo.hasUnique(UniqueType.EnablesConstructionOfSpaceshipParts) ||
-                            tradePartner.hasUnique(UniqueType.EnablesConstructionOfSpaceshipParts))
+                        (civInfo.hasUnique(UniqueType.EnablesConstructionOfSpaceshipParts) ||
+                                tradePartner.hasUnique(UniqueType.EnablesConstructionOfSpaceshipParts))
                 )
                     return 10000 // We'd rather win the game, thanks
 
                 if (!civInfo.isAtWar()) return 50 * offer.amount
 
                 val canUseForUnits = civInfo.gameInfo.ruleSet.units.values
-                    .any { it.getResourceRequirements().containsKey(offer.name)
-                            && it.isBuildable(civInfo) }
+                    .any {
+                        it.getResourceRequirements().containsKey(offer.name)
+                                && it.isBuildable(civInfo)
+                    }
                 if (!canUseForUnits) return 50 * offer.amount
 
                 val amountLeft = civInfo.getCivResourcesByName()[offer.name]
@@ -208,10 +230,11 @@ class TradeEvaluation {
                 // I know it's confusing, you're welcome to change to a more understandable way of counting if you can think of one...
                 for (numberOfResource in (amountLeft - offer.amount + 1)..amountLeft) {
                     totalCost += if (numberOfResource > 5) 100
-                                else (6 - numberOfResource) * 100
+                    else (6 - numberOfResource) * 100
                 }
                 return totalCost
             }
+
             TradeType.Technology -> return sqrt(civInfo.gameInfo.ruleSet.technologies[offer.name]!!.cost.toDouble()).toInt() * 20
             TradeType.Introduction -> return introductionValue(civInfo.gameInfo.ruleSet)
             TradeType.WarDeclaration -> {
@@ -234,9 +257,10 @@ class TradeEvaluation {
                 val distanceCost = distanceCityTradeModifier(civInfo, capitalcity, city)
                 val stats = city.cityStats.currentCityStats
                 val sumOfStats =
-                    stats.culture + stats.gold + stats.science + stats.production + stats.happiness + stats.food - distanceCost
+                        stats.culture + stats.gold + stats.science + stats.production + stats.happiness + stats.food - distanceCost
                 return sumOfStats.toInt() * 100
             }
+
             TradeType.Agreement -> {
                 if (offer.name == Constants.openBorders) {
                     return when (civInfo.getDiplomacyManager(tradePartner).relationshipLevel()) {

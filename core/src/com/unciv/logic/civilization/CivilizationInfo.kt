@@ -481,11 +481,17 @@ open class CivilizationInfo : IsPartOfGameInfoSerialization, Json.Serializable {
     fun transients() = civInfoTransientUpdater
 
     fun updateStatsForNextTurn() {
-        happinessForNextTurn = stats().getHappinessBreakdown().values.sum().roundToInt()
-        statsForNextTurn = stats().getStatMapForNextTurn().values.reduce { a, b -> a + b }
+        happinessForNextTurn = if (happinessEnabled) stats().getHappinessBreakdown().values.sum()
+            .roundToInt() else 0
+        val total = stats().getStatMapForNextTurn().values.reduce { a, b -> a + b }
+        // При единственном источнике reduce может вернуть его исходный объект.
+        statsForNextTurn = if (!happinessEnabled && total.happiness != 0f) total.clone()
+            .apply { happiness = 0f } else total
     }
 
-    fun getHappiness() = happinessForNextTurn
+    /** Режим счастья одинаков для всех участников текущей партии. */
+    val happinessEnabled: Boolean get() = gameInfo.gameParameters.happinessEnabled
+    fun getHappiness() = if (happinessEnabled) happinessForNextTurn else 0
 
 
     fun getCivResources(): ResourceSupplyList = summarizedCivResources
@@ -1113,32 +1119,31 @@ open class CivilizationInfo : IsPartOfGameInfoSerialization, Json.Serializable {
     }
 
     private fun startTurnFlags() {
+        // Старый таймер проверяется до updateRevolts. Сохраняем независимые причины восстаний из модов.
+        if (!happinessEnabled && hasFlag(CivFlags.RevoltSpawning.name) && !hasUnique(UniqueType.SpawnRebels))
+            removeFlag(CivFlags.RevoltSpawning.name)
         for (flag in flagsCountdown.keys.toList()) {
             // In case we remove flags while iterating
             if (!flagsCountdown.containsKey(flag)) continue
 
             if (flag == CivFlags.CityStateGreatPersonGift.name) {
                 val cityStateAllies: List<CivilizationInfo> =
-                    getKnownCivs().filter { it.isCityState() && it.getAllyCiv() == civName }
-                val givingCityState = cityStateAllies.filter { it.cities.isNotEmpty() }.randomOrNull(gameInfo.decisionRandom)
-
+                        getKnownCivs().filter { it.isCityState() && it.getAllyCiv() == civName }
+                val givingCityState = cityStateAllies.filter { it.cities.isNotEmpty() }
+                    .randomOrNull(gameInfo.decisionRandom)
                 if (cityStateAllies.isNotEmpty()) flagsCountdown[flag] = flagsCountdown[flag]!! - 1
-
-                if (flagsCountdown[flag]!! < min(cityStateAllies.size, 10) && cities.isNotEmpty()
-                    && givingCityState != null
+                if (flagsCountdown[flag]!! < min(
+                            cityStateAllies.size,
+                            10
+                        ) && cities.isNotEmpty() && givingCityState != null
                 ) {
                     givingCityState.cityStateFunctions.giveGreatPersonToPatron(this)
                     flagsCountdown[flag] = turnsForGreatPersonFromCityState()
                 }
-
                 continue
             }
-
-            if (flagsCountdown[flag]!! > 0)
-                flagsCountdown[flag] = flagsCountdown[flag]!! - 1
-
+            if (flagsCountdown[flag]!! > 0) flagsCountdown[flag] = flagsCountdown[flag]!! - 1
             if (flagsCountdown[flag] != 0) continue
-
             when (flag) {
                 CivFlags.RevoltSpawning.name -> doRevoltSpawn()
             }

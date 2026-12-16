@@ -124,150 +124,190 @@ class Unique(val text: String, val sourceObjectType: UniqueTarget? = null, val s
         condition: Unique,
         state: StateForConditionals
     ): Boolean {
-
         fun ruleset() = state.civInfo!!.gameInfo.ruleSet
 
         val relevantUnit by lazy {
             if (state.ourCombatant != null && state.ourCombatant is MapUnitCombatant) state.ourCombatant.unit
             else state.unit
         }
-
-        val relevantTile by lazy { state.attackedTile
-            ?: state.tile
-            ?: state.unit?.getTile()
-            ?: state.cityInfo?.getCenterTile()
+        val relevantTile by lazy {
+            state.attackedTile
+                ?: state.tile
+                ?: state.unit?.getTile()
+                ?: state.cityInfo?.getCenterTile()
         }
-
         val stateBasedRandom by lazy { Random(state.hashCode()) }
 
         return when (condition.type) {
             // These are 'what to do' and not 'when to do' conditionals
             UniqueType.ConditionalTimedUnique -> true
             UniqueType.ConditionalConsumeUnit -> true
-
             UniqueType.ConditionalBeforeTurns -> state.civInfo != null && state.civInfo.gameInfo.turns < condition.params[0].toInt()
             UniqueType.ConditionalAfterTurns -> state.civInfo != null && state.civInfo.gameInfo.turns >= condition.params[0].toInt()
-
             UniqueType.ConditionalChance -> stateBasedRandom.nextFloat() < condition.params[0].toFloat() / 100f
-
             UniqueType.ConditionalWar -> state.civInfo?.isAtWar() == true
             UniqueType.ConditionalNotWar -> state.civInfo?.isAtWar() == false
             UniqueType.ConditionalWithResource -> state.civInfo?.hasResource(condition.params[0]) == true
             UniqueType.ConditionalWithoutResource -> state.civInfo?.hasResource(condition.params[0]) == false
-            UniqueType.ConditionalHappy ->
-                state.civInfo != null && state.civInfo.statsForNextTurn.happiness >= 0
-            UniqueType.ConditionalBetweenHappiness ->
-                state.civInfo != null
-                && condition.params[0].toInt() <= state.civInfo.happinessForNextTurn
-                && state.civInfo.happinessForNextTurn < condition.params[1].toInt()
-            UniqueType.ConditionalBelowHappiness ->
-                state.civInfo != null && state.civInfo.happinessForNextTurn < condition.params[0].toInt()
+            // Старые правила читают разные показатели для бонусов и штрафов. Сохраняем это при включении.
+            UniqueType.ConditionalHappy -> state.civInfo?.let {
+                it.gameInfo.gameParameters.happinessRules.isHappy(it.statsForNextTurn.happiness)
+            } == true
+
+            UniqueType.ConditionalBetweenHappiness -> state.civInfo?.let {
+                it.gameInfo.gameParameters.happinessRules.between(
+                    it.happinessForNextTurn,
+                    condition.params[0].toInt(),
+                    condition.params[1].toInt()
+                )
+            } == true
+
+            UniqueType.ConditionalBelowHappiness -> state.civInfo?.let {
+                it.gameInfo.gameParameters.happinessRules.below(
+                    it.happinessForNextTurn,
+                    condition.params[0].toInt()
+                )
+            } == true
+
             UniqueType.ConditionalGoldenAge ->
                 state.civInfo != null && state.civInfo.goldenAges.isGoldenAge()
+
             UniqueType.ConditionalWLTKD ->
                 state.cityInfo != null && state.cityInfo.isWeLoveTheKingDayActive()
+
             UniqueType.ConditionalBeforeEra ->
                 state.civInfo != null && state.civInfo.getEraNumber() < ruleset().eras[condition.params[0]]!!.eraNumber
+
             UniqueType.ConditionalStartingFromEra ->
                 state.civInfo != null && state.civInfo.getEraNumber() >= ruleset().eras[condition.params[0]]!!.eraNumber
+
             UniqueType.ConditionalDuringEra ->
                 state.civInfo != null && state.civInfo.getEraNumber() == ruleset().eras[condition.params[0]]!!.eraNumber
+
             UniqueType.ConditionalIfStartingInEra ->
                 state.civInfo != null && state.civInfo.gameInfo.gameParameters.startingEra == condition.params[0]
+
             UniqueType.ConditionalTech ->
                 state.civInfo != null && state.civInfo.tech.isResearched(condition.params[0])
+
             UniqueType.ConditionalNoTech ->
                 state.civInfo != null && !state.civInfo.tech.isResearched(condition.params[0])
+
             UniqueType.ConditionalPolicy ->
                 state.civInfo != null && state.civInfo.policies.isAdopted(condition.params[0])
+
             UniqueType.ConditionalNoPolicy ->
                 state.civInfo != null && !state.civInfo.policies.isAdopted(condition.params[0])
+
             UniqueType.ConditionalBeforePantheon ->
                 state.civInfo != null && state.civInfo.religionManager.religionState == ReligionState.None
+
             UniqueType.ConditionalAfterPantheon ->
                 state.civInfo != null && state.civInfo.religionManager.religionState != ReligionState.None
+
             UniqueType.ConditionalBuildingBuilt ->
-                state.civInfo != null && state.civInfo.cities.any { it.cityConstructions.containsBuildingOrEquivalent(condition.params[0]) }
+                state.civInfo != null && state.civInfo.cities.any {
+                    it.cityConstructions.containsBuildingOrEquivalent(
+                        condition.params[0]
+                    )
+                }
 
             UniqueType.ConditionalCityWithBuilding ->
-                state.cityInfo != null && state.cityInfo.cityConstructions.containsBuildingOrEquivalent(condition.params[0])
+                state.cityInfo != null && state.cityInfo.cityConstructions.containsBuildingOrEquivalent(
+                    condition.params[0]
+                )
+
             UniqueType.ConditionalCityWithoutBuilding ->
-                state.cityInfo != null && !state.cityInfo.cityConstructions.containsBuildingOrEquivalent(condition.params[0])
+                state.cityInfo != null && !state.cityInfo.cityConstructions.containsBuildingOrEquivalent(
+                    condition.params[0]
+                )
+
             UniqueType.ConditionalPopulationFilter ->
-                state.cityInfo != null && state.cityInfo.population.getPopulationFilterAmount(condition.params[1]) >= condition.params[0].toInt()
+                state.cityInfo != null && state.cityInfo.population.getPopulationFilterAmount(
+                    condition.params[1]
+                ) >= condition.params[0].toInt()
+
             UniqueType.ConditionalWhenGarrisoned ->
                 state.cityInfo != null && state.cityInfo.getCenterTile().militaryUnit != null && state.cityInfo.getCenterTile().militaryUnit!!.canGarrison()
 
             UniqueType.ConditionalVsCity -> state.theirCombatant?.matchesCategory("City") == true
             UniqueType.ConditionalVsUnits -> state.theirCombatant?.matchesCategory(condition.params[0]) == true
-            UniqueType.ConditionalOurUnit ->
-                relevantUnit?.matchesFilter(condition.params[0]) == true
-            UniqueType.ConditionalUnitWithPromotion -> relevantUnit?.promotions?.promotions?.contains(condition.params[0]) == true
-            UniqueType.ConditionalUnitWithoutPromotion -> relevantUnit?.promotions?.promotions?.contains(condition.params[0]) == false
+            UniqueType.ConditionalOurUnit -> relevantUnit?.matchesFilter(condition.params[0]) == true
+            UniqueType.ConditionalUnitWithPromotion -> relevantUnit?.promotions?.promotions?.contains(
+                condition.params[0]
+            ) == true
+
+            UniqueType.ConditionalUnitWithoutPromotion -> relevantUnit?.promotions?.promotions?.contains(
+                condition.params[0]
+            ) == false
+
             UniqueType.ConditionalAttacking -> state.combatAction == CombatAction.Attack
             UniqueType.ConditionalDefending -> state.combatAction == CombatAction.Defend
-            UniqueType.ConditionalAboveHP ->
-                state.ourCombatant != null && state.ourCombatant.getHealth() > condition.params[0].toInt()
-            UniqueType.ConditionalBelowHP ->
-                state.ourCombatant != null && state.ourCombatant.getHealth() < condition.params[0].toInt()
+            UniqueType.ConditionalAboveHP -> state.ourCombatant != null && state.ourCombatant.getHealth() > condition.params[0].toInt()
+            UniqueType.ConditionalBelowHP -> state.ourCombatant != null && state.ourCombatant.getHealth() < condition.params[0].toInt()
             UniqueType.ConditionalHasNotUsedOtherActions ->
-                state.unit != null &&
-                state.unit.run { religiousActionsUnitCanDo().all { abilityUsesLeft[it] == maxAbilityUses[it] } }
+                state.unit != null && state.unit.run { religiousActionsUnitCanDo().all { abilityUsesLeft[it] == maxAbilityUses[it] } }
 
-            UniqueType.ConditionalInTiles ->
-                relevantTile?.matchesFilter(condition.params[0], state.civInfo) == true
-            UniqueType.ConditionalInTilesNot ->
-                relevantTile?.matchesFilter(condition.params[0], state.civInfo) == false
-            UniqueType.ConditionalFightingInTiles ->
-                state.attackedTile?.matchesFilter(condition.params[0], state.civInfo) == true
-            UniqueType.ConditionalInTilesAnd ->
-                relevantTile != null && relevantTile!!.matchesFilter(condition.params[0], state.civInfo)
-                        && relevantTile!!.matchesFilter(condition.params[1], state.civInfo)
-            UniqueType.ConditionalNearTiles ->
-                relevantTile != null && relevantTile!!.getTilesInDistance(condition.params[0].toInt()).any {
-                    it.matchesFilter(condition.params[1])
-                }
+            UniqueType.ConditionalInTiles -> relevantTile?.matchesFilter(
+                condition.params[0],
+                state.civInfo
+            ) == true
+
+            UniqueType.ConditionalInTilesNot -> relevantTile?.matchesFilter(
+                condition.params[0],
+                state.civInfo
+            ) == false
+
+            UniqueType.ConditionalFightingInTiles -> relevantTile?.matchesFilter(
+                condition.params[0],
+                state.civInfo
+            ) == true
+
+            UniqueType.ConditionalInTilesAnd -> relevantTile != null && relevantTile!!.matchesFilter(
+                condition.params[0],
+                state.civInfo
+            )
+                    && relevantTile!!.matchesFilter(condition.params[1], state.civInfo)
+
+            UniqueType.ConditionalNearTiles -> relevantTile != null && relevantTile!!.getTilesInDistance(
+                condition.params[0].toInt()
+            ).any {
+                it.matchesFilter(condition.params[1])
+            }
 
             UniqueType.ConditionalVsLargerCiv -> {
                 val yourCities = state.civInfo?.cities?.size ?: 1
                 val theirCities = state.theirCombatant?.getCivInfo()?.cities?.size ?: 0
                 yourCities < theirCities
             }
-            UniqueType.ConditionalForeignContinent ->
-                state.civInfo != null && relevantTile != null
-                    && (state.civInfo.cities.isEmpty() || state.civInfo.getCapital() == null
-                        || state.civInfo.getCapital()!!.getCenterTile().getContinent()
-                            != relevantTile!!.getContinent()
-                    )
-            UniqueType.ConditionalAdjacentUnit ->
-                state.civInfo != null
-                && relevantUnit != null
-                && relevantTile!!.neighbors.any {
-                    it.militaryUnit != null
-                    && it.militaryUnit != relevantUnit
-                    && it.militaryUnit!!.civInfo == state.civInfo
-                    && it.militaryUnit!!.matchesFilter(condition.params[0])
-                }
 
-            UniqueType.ConditionalNeighborTiles ->
-                relevantTile != null &&
-                        relevantTile!!.neighbors.count {
-                            it.matchesFilter(condition.params[2], state.civInfo)
-                        } in (condition.params[0].toInt())..(condition.params[1].toInt())
-            UniqueType.ConditionalNeighborTilesAnd ->
-                relevantTile != null
-                && relevantTile!!.neighbors.count {
-                    it.matchesFilter(condition.params[2], state.civInfo)
-                    && it.matchesFilter(condition.params[3], state.civInfo)
-                } in (condition.params[0].toInt())..(condition.params[1].toInt())
+            UniqueType.ConditionalForeignContinent -> state.civInfo != null && relevantTile != null
+                    && (state.civInfo.cities.isEmpty() || state.civInfo.getCapital() == null
+                    || state.civInfo.getCapital()!!.getCenterTile()
+                .getContinent() != relevantTile!!.getContinent())
+
+            UniqueType.ConditionalAdjacentUnit -> state.civInfo != null && relevantUnit != null && relevantTile != null
+                    && relevantTile!!.neighbors.any {
+                it.militaryUnit != null && it.militaryUnit != relevantUnit && it.militaryUnit!!.civInfo == state.civInfo
+                        && it.militaryUnit!!.matchesFilter(condition.params[0])
+            }
+
+            UniqueType.ConditionalNeighborTiles -> relevantTile != null && relevantTile!!.neighbors.count {
+                it.matchesFilter(condition.params[2], state.civInfo)
+            } in (condition.params[0].toInt())..(condition.params[1].toInt())
+
+            UniqueType.ConditionalNeighborTilesAnd -> relevantTile != null && relevantTile!!.neighbors.count {
+                it.matchesFilter(
+                    condition.params[2],
+                    state.civInfo
+                ) && it.matchesFilter(condition.params[3], state.civInfo)
+            } in (condition.params[0].toInt())..(condition.params[1].toInt())
 
             UniqueType.ConditionalOnWaterMaps -> state.region?.continentID == -1
             UniqueType.ConditionalInRegionOfType -> state.region?.type == condition.params[0]
             UniqueType.ConditionalInRegionExceptOfType -> state.region?.type != condition.params[0]
-
             UniqueType.ConditionalFirstCivToResearch -> sourceObjectType == UniqueTarget.Tech
-                    && state.civInfo != null
-                    && state.civInfo.gameInfo.civilizations.none {
+                    && state.civInfo != null && state.civInfo.gameInfo.civilizations.none {
                 it != state.civInfo && it.isMajorCiv() && it.hasTechOrPolicy(sourceObjectName!!)
             }
 

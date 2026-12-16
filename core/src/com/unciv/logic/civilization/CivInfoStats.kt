@@ -185,69 +185,54 @@ class CivInfoStats(val civInfo: CivilizationInfo) {
 
     fun getHappinessBreakdown(): HashMap<String, Float> {
         val statMap = HashMap<String, Float>()
+        if (!civInfo.happinessEnabled) return statMap
 
-        fun HashMap<String, Float>.add(key:String, value: Float){
+        fun HashMap<String, Float>.add(key: String, value: Float) {
             if (!containsKey(key)) put(key, value)
-            else put(key, value+get(key)!!)
+            else put(key, value + get(key)!!)
         }
-        fun HashMap<String, Float>.add(key:String, value: Int) = add(key, value.toFloat())
 
+        fun HashMap<String, Float>.add(key: String, value: Int) = add(key, value.toFloat())
         statMap["Base happiness"] = civInfo.getDifficulty().baseHappiness.toFloat()
-
         var happinessPerUniqueLuxury = 4f + civInfo.getDifficulty().extraHappinessPerLuxury
         for (unique in civInfo.getMatchingUniques(UniqueType.BonusHappinessFromLuxury))
             happinessPerUniqueLuxury += unique.params[0].toInt()
-
         val ownedLuxuries = civInfo.getCivResources().map { it.resource }
             .filter { it.resourceType == ResourceType.Luxury }
-
-        val relevantLuxuries = civInfo.getCivResources().asSequence()
-            .map { it.resource }
-            .count { it.resourceType == ResourceType.Luxury
-                    && it.getMatchingUniques(UniqueType.ObsoleteWith)
-                .none { unique -> civInfo.tech.isResearched(unique.params[0]) } }
+        val relevantLuxuries = civInfo.getCivResources().asSequence().map { it.resource }
+            .count {
+                it.resourceType == ResourceType.Luxury && it.getMatchingUniques(UniqueType.ObsoleteWith)
+                    .none { unique -> civInfo.tech.isResearched(unique.params[0]) }
+            }
         statMap["Luxury resources"] = relevantLuxuries * happinessPerUniqueLuxury
-
         val happinessBonusForCityStateProvidedLuxuries =
-            civInfo.getMatchingUniques(UniqueType.CityStateLuxuryHappiness).sumOf { it.params[0].toInt() } / 100f
-
+            civInfo.getMatchingUniques(UniqueType.CityStateLuxuryHappiness)
+                .sumOf { it.params[0].toInt() } / 100f
         val luxuriesProvidedByCityStates = civInfo.getKnownCivs().asSequence()
             .filter { it.isCityState() && it.getAllyCiv() == civInfo.civName }
             .flatMap { it.getCivResources().map { res -> res.resource } }
             .distinct()
             .count { it.resourceType === ResourceType.Luxury && ownedLuxuries.contains(it) }
-
         statMap["City-State Luxuries"] =
             happinessPerUniqueLuxury * luxuriesProvidedByCityStates * happinessBonusForCityStateProvidedLuxuries
-
-        val luxuriesAllOfWhichAreTradedAway = civInfo.detailedCivResources
-            .filter {
-                it.amount < 0 && it.resource.resourceType == ResourceType.Luxury
-                        && (it.origin == "Trade" || it.origin == "Trade request")
-            }
-            .map { it.resource }
-            .filter { !ownedLuxuries.contains(it) }
-
+        val luxuriesAllOfWhichAreTradedAway = civInfo.detailedCivResources.filter {
+            it.amount < 0 && it.resource.resourceType == ResourceType.Luxury && (it.origin == "Trade" || it.origin == "Trade request")
+        }.map { it.resource }.filter { !ownedLuxuries.contains(it) }
         statMap["Traded Luxuries"] =
             luxuriesAllOfWhichAreTradedAway.size * happinessPerUniqueLuxury *
                     civInfo.getMatchingUniques(UniqueType.RetainHappinessFromLuxury)
                         .sumOf { it.params[0].toInt() } / 100f
-
         for (city in civInfo.cities) {
-            // There appears to be a concurrency problem? In concurrent thread in ConstructionsTable.getConstructionButtonDTOs
-            // Literally no idea how, since happinessList is ONLY replaced, NEVER altered.
-            // Oh well, toList() should solve the problem, wherever it may come from.
-            for ((key, value) in city.cityStats.happinessList.toList())
-                statMap.add(key, value)
+            // Снимок защищает обход от параллельного обновления статистики города.
+            for ((key, value) in city.cityStats.happinessList.toList()) statMap.add(key, value)
         }
-
         if (civInfo.hasUnique(UniqueType.HappinessPer2Policies)) {
-            statMap.add("Policies", civInfo.policies.getAdoptedPolicies().count { !Policy.isBranchCompleteByName(it) } / 2)
+            statMap.add(
+                "Policies",
+                civInfo.policies.getAdoptedPolicies()
+                    .count { !Policy.isBranchCompleteByName(it) } / 2)
         }
-
-        for ((key, value) in getGlobalStatsFromUniques())
-            statMap.add(key,value.happiness)
-
+        for ((key, value) in getGlobalStatsFromUniques()) statMap.add(key, value.happiness)
         return statMap
     }
 
