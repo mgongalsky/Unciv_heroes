@@ -27,38 +27,50 @@ internal object AdventureMapAdapter {
                     ?: units.firstOrNull()?.currentTile
             }.toSet()
         val cells = tiles.map { tile ->
+            val canStand = tile.improvement == null && !tile.isNaturalWonder() &&
+                    tile.getFirstUnit() == null && !tile.isCityCenter()
             PlanAdventureMap.Cell(
                 neighbors = tile.neighbors.mapNotNull { indices[it] }.toList(),
                 cost = if (tile.isRoughTerrain()) 3 else 2,
-                available = tile.improvement == null && tile.resource == null && !tile.isNaturalWonder() &&
-                    tile.getFirstUnit() == null && !tile.isCityCenter(),
+                available = canStand && tile.resource == null, canStand = canStand,
                 start = tile in starts, village = tile.improvement == village,
                 settleable = tile.canBeSettled()
             )
         }
         val barbarians = game.civilizations.firstOrNull { it.isBarbarian() }
-        val peasant = rules.units["Peasant"]
+        val roster = listOf("Peasant", "Archer", "Spearman", "Swordsman", "Horseman")
+            .mapNotNull { rules.units[it] }
+            .filter { it.isLandUnit() && !it.isCivilian() && it.health > 0 && it.damage > 0 }
+        val peasant = roster.firstOrNull { it.name == "Peasant" }
         val plan = PlanAdventureMap.generate(
             cells, map.mapParameters.seed, AdventureRewards.available(rules.tileImprovements.keys),
-            allowGuards = !game.gameParameters.noBarbarians && barbarians != null &&
-                peasant != null && peasant.isLandUnit() && !peasant.isCivilian(),
+            allowGuards = !game.gameParameters.noBarbarians && barbarians != null && peasant != null,
             allowVillages = !map.mapParameters.noRuins
         )
-        // Готовим все отряды на копии счётчиков. Номера войск принадлежат этой партии.
+        val random = kotlin.random.Random(map.mapParameters.seed xor 0x4755415244L)
+        val uses = mutableMapOf<String, Int>()
+        val peasantCost = (peasant?.battleCost ?: 1).coerceAtLeast(1)
         val ids = game.sessionIds.copy()
         val source = RulesetTroopDefinitionSource(rules)
         val monsters = plan.guards.map { guard ->
-            val tile = tiles[guard.cell]
+            val choices = roster.mapNotNull { unit ->
+                val amount =
+                        if (unit === peasant) guard.amount else AdventureRewards.affordableCount(
+                            guard.amount * peasantCost, unit.battleCost
+                        ) ?: return@mapNotNull null
+                unit.name to amount
+            }
+            val (name, amount) = choices.shuffled(random).minByOrNull { uses[it.first] ?: 0 }!!
+            uses[name] = (uses[name] ?: 0) + 1
             val monster = MapUnit(isMonster = true, deferArmy = true)
-            monster.name = "Peasant"
-            monster.amount = guard.amount
+            monster.name = name
+            monster.amount = amount
             monster.id = ids.nextUnit()
-            monster.currentTile = tile
+            monster.currentTile = tiles[guard.cell]
             monster.originalOwner = requireNotNull(barbarians).civName
             FillArmyUseCase.execute(monster.army, monster.name, monster.amount, source, ids)
             monster
         }
-        // Нейтральная дорога не получает плательщика до перехода клетки во владение города.
         if (RoadStatus.Road.improvement(rules) != null) for (index in plan.roads) {
             val tile = tiles[index]
             if (tile.roadStatus == RoadStatus.None) tile.roadStatus = RoadStatus.Road
@@ -67,7 +79,6 @@ internal object AdventureMapAdapter {
         fun place(index: Int, name: String) {
             val tile = tiles[index]
             tile.changeImprovement(name)
-            // Само изменение имени не создаёт Visitable, его восстанавливает подготовка клетки.
             tile.setTerrainTransients()
         }
         for ((index, kind) in plan.freeRewards) place(index, kind.name)
@@ -80,7 +91,6 @@ internal object AdventureMapAdapter {
             monster.setTransients(rules)
             monster.addMovementMemory()
         }
-        // Стартовые отряды уже видят соседние клетки. Обновляем память после размещения находок.
         for (civ in game.civilizations) if (!civ.isSpectator()) civ.updateSightAndResources()
     }
 }

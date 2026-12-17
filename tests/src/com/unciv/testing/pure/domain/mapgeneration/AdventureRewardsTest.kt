@@ -51,4 +51,17 @@ class AdventureRewardsTest {
         assertEquals(4, first.size)
         assertEquals(listOf("Science", "Production", "Gold", "Food"), rules.toList())
     }
+    @Test
+    fun expensiveSoldiersAreFewerAtEqualBudget() {
+        assertEquals(listOf(30, 8, 3, 3, 2), listOf(1, 4, 9, 12, 15).map {
+            AdventureRewards.affordableCount(30, it)
+        })
+        assertNull(AdventureRewards.affordableCount(9, 15))
+        assertNull(AdventureRewards.affordableCount(10, 0))
+        assertNull(AdventureRewards.affordableCount(0, 1))
+        for (budget in 1..50) for (cost in 1..20) {
+            val count = AdventureRewards.affordableCount(budget, cost) ?: continue
+            assertTrue(count > 0 && kotlin.math.abs(count * cost - budget) * 5 <= budget)
+        }
+    }
 }

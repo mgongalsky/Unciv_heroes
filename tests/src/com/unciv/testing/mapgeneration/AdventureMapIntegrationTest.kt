@@ -33,8 +33,9 @@ class AdventureMapIntegrationTest {
                         guard?.id,
                         guard?.owner,
                         guard?.isMonster,
+                        guard?.name,
                         guard?.amount,
-                        guard?.army?.getAllTroops()?.map { it?.currentAmount })
+                        guard?.army?.getAllTroops()?.map { it?.unitName to it?.currentAmount })
                 }
 
     /** Владелец определяет набор нейтральных армий независимо от флага, общего с обычными героями. */

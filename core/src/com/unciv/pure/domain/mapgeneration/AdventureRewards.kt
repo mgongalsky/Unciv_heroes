@@ -15,13 +15,17 @@ object AdventureRewards {
     fun available(improvements: Set<String>): List<PickupKind> =
         PickupKind.values().filter { it.name in improvements && value(it) > 0 }
 
-    /**
-     * Численность в эквиваленте крестьян для группы из соседних находок.
-     * При стартовой армии в 25 крестьян одна находка даёт лёгкую цель,
-     * а три крупных награды требуют пополнения армии.
-     */
+    /** Бюджет в эквиваленте крестьян растёт с ценностью всего запаса. */
     fun guardCount(stash: List<PickupKind>): Int {
         val total = stash.sumOf { value(it) }
-        return if (total == 0) 0 else 4 + total / 3
+        return if (total == 0) 0 else 8 + total / 3
+    }
+
+    /** Округляем до целого бойца. Отклонение от бюджета допускается в пределах 20%. */
+    fun affordableCount(budget: Int, cost: Int): Int? {
+        if (budget <= 0 || cost <= 0) return null
+        val count = (budget.toLong() + cost / 2) / cost
+        val difference = kotlin.math.abs(count * cost - budget)
+        return count.toInt().takeIf { it > 0 && difference * 5 <= budget }
     }
 }

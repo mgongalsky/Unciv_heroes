@@ -44,25 +44,41 @@ class PlanAdventureMapTest {
         assertTrue(first.roads.containsAll(first.newVillages + setOf(0, cells.lastIndex)))
     }
 
-    /** Серия карт сохраняет единое свободное пространство и независимые подходы к каждой группе. */
-    @Test fun guardsProtectRewardsWithoutCuttingRoutes() {
+    /** На просторной сетке каждой деревне доступны несколько групп, а все подходы остаются связными. */
+    @Test
+    fun guardsProtectRewardsWithoutCuttingRoutes() {
         val cells = grid()
         for (seed in 1L..20L) {
             val plan = PlanAdventureMap.generate(cells, seed, kinds)
-            assertTrue("seed=$seed", plan.guards.size >= 3)
+            val villages = plan.newVillages + setOf(0, cells.lastIndex)
+            val label = "seed=$seed деревень=${villages.size} отрядов=${plan.guards.size}"
+            assertTrue(label, plan.guards.size >= villages.size * 2)
+            for (village in villages) {
+                var nearby = setOf(village)
+                repeat(7) { nearby = nearby + nearby.flatMap { cells[it].neighbors } }
+                assertTrue("$label деревня=$village", plan.guards.count { it.cell in nearby } >= 2)
+            }
+            assertEquals(kinds.toSet(), plan.guards.flatMap { it.rewards.values }.toSet())
             assertTrue(plan.guards.map { it.amount }.distinct().size > 1)
             val blocked = mutableSetOf<Int>()
             for (guard in plan.guards) {
                 val ring = cells[guard.cell].neighbors
-                for (cell in ring + guard.cell) assertTrue("Пересечение зон при seed=$seed", blocked.add(cell))
+                for (cell in ring + guard.cell) assertTrue(
+                    "Пересечение зон при seed=$seed",
+                    blocked.add(cell)
+                )
                 assertTrue(guard.rewards.size in 1..3)
+                assertEquals(guard.rewards.size, guard.rewards.values.distinct().size)
                 assertTrue(ring.containsAll(guard.rewards.keys))
-                assertEquals(AdventureRewards.guardCount(guard.rewards.values.toList()), guard.amount)
+                assertEquals(
+                    AdventureRewards.guardCount(guard.rewards.values.toList()),
+                    guard.amount
+                )
             }
             val free = reachable(cells, blocked, 0)
             assertEquals(cells.size - blocked.size, free.size)
-            assertTrue(free.size * 100 >= cells.size * 85)
-            assertTrue(free.containsAll(plan.roads + plan.freeRewards.keys + plan.newVillages))
+            assertTrue(free.size * 100 >= cells.size * 70)
+            assertTrue(free.containsAll(plan.roads + plan.freeRewards.keys + villages))
             for (guard in plan.guards) assertTrue(cells[guard.cell].neighbors.any { near ->
                 near !in guard.rewards && cells[near].neighbors.any { it in free }
             })

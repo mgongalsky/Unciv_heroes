@@ -125,7 +125,10 @@ class MapGenerator(val ruleset: Ruleset) {
         runAndMeasure("RiverGenerator") { RiverGenerator(map, randomness, ruleset).spawnRivers() }
         convertTerrains(map, ruleset)
         if (civilizations.isNotEmpty()) {
-            val regions = MapRegions(ruleset, com.unciv.pure.domain.scenario.ScenarioRandom(mapParameters.seed xor 0x524547494F4EL))
+            val regions = MapRegions(
+                ruleset,
+                com.unciv.pure.domain.scenario.ScenarioRandom(mapParameters.seed xor 0x524547494F4EL)
+            )
             runAndMeasure("generateRegions") {
                 regions.generateRegions(
                     map,
@@ -158,7 +161,11 @@ class MapGenerator(val ruleset: Ruleset) {
             }
             runAndMeasure("spreadResources") { spreadResources(map) }
         }
-        runAndMeasure("spreadAncientRuins") { spreadAncientRuins(map) }
+        // В партии с охраной деревни распределяет PlanAdventureMap после выбора стартов.
+        val planVillages = civilizations.isNotEmpty() && mapParameters.name.isEmpty() &&
+                !gameParameters.noBarbarians && "Peasant" in ruleset.units &&
+                com.unciv.pure.domain.city.CityFoundingRules.VILLAGE in ruleset.tileImprovements
+        if (!planVillages) runAndMeasure("spreadAncientRuins") { spreadAncientRuins(map) }
         // Преобразования и чудеса не должны прорезать стену или перекрыть охраняемый проход.
         MountainZoneGenerationAdapter.apply(map, mountainZones)
         return map
