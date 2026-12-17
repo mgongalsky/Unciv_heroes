@@ -84,4 +84,8 @@ class UiRenderTest {
     /** Проверяет отображение запаса и смену прогноза на настоящей панели карты. */
     @Test
     fun constructionResourcesRender() = capture("construction-resources")
+
+    /** Проверяет дорожный слой на открытой границе и на шве замкнутой карты. */
+    @Test
+    fun roadEdgesRender() = capture("road-edges")
 }

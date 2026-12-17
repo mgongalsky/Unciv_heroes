@@ -59,13 +59,14 @@ object UiGoldenTestRunner {
             "Run army-setup-laptop separately at its laptop resolution"
         }
         val projectRoot = File(System.getProperty("golden.projectRoot") ?: "../..").canonicalFile
-        // Проверка текста индикаторов не требует эталонного PNG и запускается отдельно.
+        // Проверки поведения без эталонного PNG запускаются отдельно.
         val allScenarios = when {
             armySetup -> listOf(Scenario("army-setup-laptop") {})
+            captureOnly && requestedScenarios == setOf("road-edges") ->
+                listOf(Scenario("road-edges", RoadEdgeRenderChecks::open))
+
             captureOnly && requestedScenarios == setOf("construction-resources") -> listOf(
-                Scenario(
-                    "construction-resources"
-                ) {})
+                Scenario("construction-resources") {})
 
             else -> scenarios()
         }

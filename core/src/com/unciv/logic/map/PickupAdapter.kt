@@ -13,10 +13,16 @@ internal object PickupAdapter {
         val civ = hero.civInfo
         val cities = civ.cities
         val input = CollectPickupUseCase.Input(
-            expected = place.improvement, actual = tile.improvement, sameObject = tile.visitable === place,
-            heroAlive = !hero.isDestroyed, heroOnTile = !hero.isDestroyed && hero.currentTile === tile,
-            cityCount = cities.size, hasResearch = civ.tech.currentTechnologyName() != null,
-            x = tile.position.x, y = tile.position.y
+            expected = place.improvement,
+            actual = tile.improvement,
+            sameObject = tile.visitable === place,
+            heroAlive = !hero.isDestroyed,
+            heroOnTile = !hero.isDestroyed && hero.currentTile === tile,
+            cityCount = cities.size,
+            hasResearch = civ.tech.currentTechnologyName() != null,
+            x = tile.position.x,
+            y = tile.position.y,
+            guarded = guards(tile, hero).any()
         )
         // Сохраняем прежний seed и порядок городов при выборе через Collection.random.
         val result = CollectPickupUseCase.execute(input) { count ->
@@ -31,16 +37,37 @@ internal object PickupAdapter {
         tile.removeImprovement()
         civ.lastSeenImprovement.remove(tile.position)
         when (result.event.kind) {
-            PickupKind.Gold -> civ.addNotification("We have received [${reward.gold}] Gold", NotificationIcon.Gold)
+            PickupKind.Gold -> civ.addNotification(
+                "We have received [${reward.gold}] Gold",
+                NotificationIcon.Gold
+            )
+
             PickupKind.Food -> if (city != null) civ.addNotification(
-                "[Your city ${city.name}] has extra food!", city.location, NotificationIcon.Food)
+                "[Your city ${city.name}] has extra food!", city.location, NotificationIcon.Food
+            )
+
             PickupKind.Production -> if (city != null) civ.addNotification(
-                "[Your city ${city.name}] has extra production!", city.location, NotificationIcon.Production)
+                "[Your city ${city.name}] has extra production!",
+                city.location,
+                NotificationIcon.Production
+            )
             // В M1-A зафиксирован именно этот текст, в том числе при пустой очереди исследований.
-            PickupKind.Science -> civ.addNotification("We have received [20] science points", NotificationIcon.Science)
+            PickupKind.Science -> civ.addNotification(
+                "We have received [20] science points",
+                NotificationIcon.Science
+            )
+
             PickupKind.Happiness -> Unit
         }
         civ.gameInfo.onPickupCollected?.invoke(result.event)
         return true
     }
+
+    /** Обычные герои тоже получают isMonster в BaseUnit.getMapUnit. Только у группы монстров задано исходное количество. */
+    fun guards(tile: TileInfo, hero: MapUnit): Sequence<MapUnit> = tile.neighbors
+        .mapNotNull { it.militaryUnit }
+        .filter { guard ->
+            guard.isMonster && guard.amount > 0 && !guard.isDestroyed && guard.civInfo !== hero.civInfo &&
+                    guard.army.getAllTroops().any { it != null && it.currentAmount > 0 }
+        }
 }

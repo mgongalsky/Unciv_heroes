@@ -46,4 +46,60 @@ class ResourcePickupRegressionTest {
             assertEquals(gold + 5, fixture.civilization.gold)
         }
     }
+
+    /** Даже прямое посещение не обходит живую охрану. После её снятия доступно одно начисление. */
+    @Test
+    fun guardedGoldSurvivesVisitUntilGuardIsRemoved() {
+        withResourceMap { fixture, hero ->
+            val target = hero.currentTile
+            val place = target.placeResource("Gold")
+            val adjacent = target.neighbors.first { it.getFirstUnit() == null }
+            val monster = com.unciv.logic.map.MapUnit(5, "Peasant", adjacent)
+            adjacent.militaryUnit = monster
+            monster.refreshProtectedTiles()
+            val gold = fixture.civilization.gold
+            var events = 0
+            fixture.game.observePickups { events++ }.use {
+                assertFalse(place.visit(hero))
+                assertSame(place, target.visitable)
+                assertEquals("Gold", target.improvement)
+                assertEquals(gold, fixture.civilization.gold)
+                assertEquals(0, events)
+                monster.removeProtectedTiles()
+                adjacent.militaryUnit = null
+                assertTrue(place.visit(hero))
+                assertFalse(place.visit(hero))
+                assertNull(target.improvement)
+                assertEquals(gold + 5, fixture.civilization.gold)
+                assertEquals(1, events)
+            }
+        }
+    }
+
+    /** Соседний герой другой стороны без группы монстров не закрывает одноразовую находку. */
+    @Test
+    fun ordinaryForeignHeroDoesNotGuardGold() {
+        withResourceMap { fixture, hero ->
+            val target = hero.currentTile
+            val place = target.placeResource("Gold")
+            val adjacent = target.neighbors.first { it.getFirstUnit() == null }
+            val other = com.unciv.testing.integration.support.FakeCivilizationInfo().apply {
+                civName = "Greece"
+                gameInfo = fixture.game
+                nation = fixture.ruleset.nations.getValue(civName)
+            }
+            fixture.game.civilizations.add(other)
+            other.setTransients()
+            val neighbor = fixture.ruleset.units.getValue("Warrior").getMapUnit(other)
+            neighbor.currentTile = adjacent
+            neighbor.assignOwner(other, false)
+            adjacent.militaryUnit = neighbor
+            neighbor.refreshProtectedTiles()
+            assertEquals(0, neighbor.amount)
+            assertTrue(neighbor.army.getAllTroops().any { it != null && it.currentAmount > 0 })
+            val gold = fixture.civilization.gold
+            assertTrue(place.visit(hero))
+            assertEquals(gold + 5, fixture.civilization.gold)
+        }
+    }
 }

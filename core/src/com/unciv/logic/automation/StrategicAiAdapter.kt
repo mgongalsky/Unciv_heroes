@@ -20,16 +20,18 @@ class StrategicAiAdapter(private val civ: CivilizationInfo) {
     private val style = AiStrategy.styleFor(civ)
     private val reserved = hashSetOf<TileInfo>()
 
-    /** Сначала бой, пополнение и поход. Если цели нет, продолжаем искать деревни и соперника. */
+    /** После похода сравниваем развитие, разведку и видимую добычу в одном списке целей. */
     fun act(unit: MapUnit): Boolean {
         if (style == null || unit.civInfo !== civ || unit.isDestroyed || unit.currentMovement <= 0f ||
             unit.isCivilian() || unit.isTransported || !unit.baseUnit.isLandUnit() || unit.health < 50 ||
-            unit.army.getAllTroops().none { it != null && it.currentAmount > 0 }) return false
+            unit.army.getAllTroops().none { it != null && it.currentAmount > 0 }
+        ) return false
         if (AiCampaign.advance(unit, reserved)) return true
         val origin = unit.currentTile
-        val armies = civ.getCivUnits().count { !it.isDestroyed && it.isMilitary() && it.baseUnit.isLandUnit() }
+        val armies = civ.getCivUnits()
+            .count { !it.isDestroyed && it.isMilitary() && it.baseUnit.isLandUnit() }
         val canFound = unit.hasUnique(UniqueType.FoundCity) && (civ.cities.isEmpty() || armies > 1)
-        val goals = mutableListOf<Goal>()
+        val goals = AdventureAiAdapter.goals(unit, reserved).toMutableList()
         for (tile in game.tileMap.values) {
             if (tile in reserved || !civ.hasExplored(tile) || !tile.isLand || tile.isImpassible()) continue
             if (tile !== origin && (!unit.movement.canMoveTo(tile) || unit.getDamageFromTerrain(tile) > 0)) continue
@@ -39,12 +41,20 @@ class StrategicAiAdapter(private val civ: CivilizationInfo) {
             if (canFound && allowedVillage(unit, tile)) {
                 goals.add(Goal(Task.FOUND, x, y, distance))
             } else if (tile !== origin) {
+                // Разведка не должна повторно выбрать отвергнутую награду как обычную границу тумана.
+                if (tile in civ.viewableTiles && tile.visitable?.visitability == com.unciv.logic.map.Visitability.takeable) continue
                 val unseen = tile.neighbors.count { !civ.hasExplored(it) }
                 if (unseen > 0) goals.add(Goal(Task.EXPLORE, x, y, distance, unseen))
             }
         }
         for (goal in PlanAiTurn.rank(style, civ.cities.size, armies, goals)) {
             val tile = game.tileMap[goal.x, goal.y]
+            if (goal.task == Task.COLLECT || goal.task == Task.CLEAR_GUARD) {
+                if (!AdventureAiAdapter.act(unit, goal.task, tile)) continue
+                reserved.add(tile)
+                game.aiMatchReport?.record(civ.civName, goal.task.name, game.turns)
+                return true
+            }
             if (tile !== origin) {
                 if (!unit.movement.canReach(tile)) continue
                 unit.movement.headTowards(tile)
@@ -54,7 +64,8 @@ class StrategicAiAdapter(private val civ: CivilizationInfo) {
                 game.aiMatchReport?.record(civ.civName, goal.task.name, game.turns)
             }
             if (goal.task == Task.FOUND && unit.currentTile === tile &&
-                allowedVillage(unit, tile) && CityFounding.canFoundHere(unit)) {
+                allowedVillage(unit, tile) && CityFounding.canFoundHere(unit)
+            ) {
                 val adapter = WorldCommandAdapter(game)
                 adapter.execute(civ.civName, adapter.foundCity(unit))
             }

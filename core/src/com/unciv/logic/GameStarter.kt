@@ -437,7 +437,7 @@ private class GameSessionFactory(request: GameSetupInfo) {
         return preferredTiles.randomOrNull(setupRandom) ?: freeTiles.random(setupRandom)
     }
 
-    /** На случайной карте даём каждой стороне место для первой столицы без исключений в правилах основания. */
+    /** На случайной карте готовим места первых столиц до выбора дорожных узлов и охраны. */
     private fun prepareStartingVillages(game: GameInfo) {
         val village = com.unciv.pure.domain.city.CityFoundingRules.VILLAGE
         if (gameSetupInfo.mapParameters.name.isNotEmpty() || village !in game.ruleSet.tileImprovements) return
@@ -449,5 +449,6 @@ private class GameSessionFactory(request: GameSetupInfo) {
                 ?: continue
             if (tile.improvement == null) tile.changeImprovement(village)
         }
+        com.unciv.logic.map.mapgenerator.AdventureMapAdapter.populate(game)
     }
 }

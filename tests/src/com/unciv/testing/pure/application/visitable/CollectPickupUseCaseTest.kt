@@ -58,4 +58,22 @@ class CollectPickupUseCaseTest {
     fun rejectsRecipientOutsideTheSnapshot() {
         CollectPickupUseCase.execute(food) { it }
     }
+
+    /** Закрытая добыча не расходует случайность даже при наличии получателя. После победы выбор доступен. */
+    @Test
+    fun guardPreventsRewardAndRecipientSelection() {
+        val guarded = food.copy(guarded = true)
+        assertNull(CollectPickupUseCase.execute(guarded) { error("Охрана ещё на месте") })
+        assertNull(
+            CollectPickupUseCase.execute(
+                guarded.copy(
+                    expected = "Gold",
+                    actual = "Gold"
+                )
+            ) { error("Лишний выбор") })
+        assertEquals(
+            1,
+            CollectPickupUseCase.execute(guarded.copy(guarded = false)) { 1 }?.cityIndex
+        )
+    }
 }
